@@ -1,37 +1,48 @@
 # Apps and websites Ultron can open by voice or text.
-# "open" = a program or link Windows knows how to start, "url" = a website.
+# "open" = a program or link Windows knows how to start, "url" = a website, "name" = how Ultron says it.
 # Add your own: copy a block, change the name, aliases and target.
 
 spotify:
+  name: "Spotify"
   aliases: [spotify, ma musique, my music, music, musique]
   open: "spotify:"
 chrome:
+  name: "Chrome"
   aliases: [chrome, google chrome, browser, navigateur, internet]
   open: "chrome"
 youtube:
+  name: "YouTube"
   aliases: [youtube, you tube]
   url: "https://www.youtube.com"
 gmail:
+  name: "Gmail"
   aliases: [gmail, mail, email, mes mails, my mail]
   url: "https://mail.google.com"
 whatsapp:
+  name: "WhatsApp"
   aliases: [whatsapp, whats app]
   url: "https://web.whatsapp.com"
 calendar:
+  name: "Google Calendar"
   aliases: [calendar, google calendar, calendrier, agenda]
   url: "https://calendar.google.com"
 notepad:
+  name: "Notepad"
   aliases: [notepad, bloc-notes, bloc notes, notes]
   open: "notepad"
 calculator:
+  name: "Calculator"
   aliases: [calculator, calculatrice, calc]
   open: "calc"
 explorer:
+  name: "File Explorer"
   aliases: [file explorer, explorer, explorateur, mes fichiers, my files, files, fichiers]
   open: "explorer"
 settings:
+  name: "Settings"
   aliases: [settings, paramètres, parametres, réglages]
   open: "ms-settings:"
 task manager:
+  name: "Task Manager"
   aliases: [task manager, gestionnaire des tâches, gestionnaire de taches]
   open: "taskmgr"

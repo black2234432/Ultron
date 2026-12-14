@@ -14,20 +14,22 @@ import webview  # noqa: E402
 from api import Api  # noqa: E402
 
 
-def register_hotkey(window) -> None:
-    """Global Ctrl+Space: open the dashboard and focus the text box (optional dependency)."""
+def register_hotkeys(window, talk_key: str) -> None:
+    """Global shortcuts (work even when Ultron is minimised to the top bar).
+
+    Ctrl+Space         open the dashboard and type
+    Ctrl+Shift+Space   talk to Ultron (configurable: listen.hotkey in settings.yaml)
+    """
     try:
         import keyboard
     except ImportError:
         return
-
-    def on_hotkey():
-        window.evaluate_js("window.ultron && window.ultron.hotkey()")
-
-    try:
-        keyboard.add_hotkey("ctrl+space", on_hotkey)
-    except Exception as exc:  # noqa: BLE001
-        print(f"[hotkey] not available: {exc}")
+    for combo, js in (("ctrl+space", "window.ultron && window.ultron.hotkey()"),
+                      (talk_key, "window.ultron && window.ultron.listen()")):
+        try:
+            keyboard.add_hotkey(combo, lambda js=js: window.evaluate_js(js), suppress=False)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[hotkey] {combo} not available: {exc}")
 
 
 def main() -> None:
@@ -61,7 +63,7 @@ def main() -> None:
         else:
             api.collapse()
         window.show()
-        register_hotkey(window)
+        register_hotkeys(window, api._settings.get("listen", {}).get("hotkey", "ctrl+shift+space"))
 
     webview.start(on_start, debug=args.debug, private_mode=False,
                   storage_path=str(ROOT / "data" / "webview"))

@@ -22,6 +22,7 @@ from i18n import detect_lang, t
 from router import route, strip_wake
 from storage import Storage
 from voice import Voice
+from listen import Listener
 from weather import Weather
 
 try:
@@ -62,6 +63,7 @@ class Api:
             threads=b.get("threads"), ctx=b.get("context", 2048),
         )
         self._voice = Voice(self._root / "models" / "voices", self._settings.get("voice", {}))
+        self._listener = Listener(self._root / "models" / "whisper", self._settings.get("listen", {}))
         w = self._settings.get("weather", {})
         self._weather = Weather(w.get("cities", []), w.get("refresh_minutes", 15))
 
@@ -72,6 +74,7 @@ class Api:
     def _start_background(self) -> None:
         self._brain.load_async()
         self._voice.start()
+        self._listener.load_async()
         self._weather.start()
         if not self._store.messages_after(0, 1):
             self._store.add_message(
@@ -150,6 +153,7 @@ class Api:
             "activity": self._store.recent_activity(("app", "system", "phone", "security"), 5),
             "brain": {"status": self._brain.status, "model": self._brain.model_name},
             "voice": self._voice.snapshot(),
+            "listen": self._listener.snapshot(),
             "memory_count": self._store.memory_count(),
             "system": system,
             "speak": bool(self._settings.get("ui", {}).get("speak_replies", True)),
@@ -210,6 +214,23 @@ class Api:
     def stop_speaking(self) -> None:
         self._voice.stop()
 
+    # ------------------------------------------------------------------ ears (step 4)
+    def start_listening(self) -> dict:
+        """Start recording your voice. Ultron stops talking first so it doesn't hear itself."""
+        if self._locked:
+            return {"ok": False, "error": "locked"}
+        self._voice.stop()
+        return self._listener.start()
+
+    def stop_listening(self) -> None:
+        self._listener.stop()
+
+    def cancel_listening(self) -> None:
+        self._listener.cancel()
+
+    def listen_status(self) -> dict:
+        return self._listener.poll()
+
     def voice_level(self) -> dict:
         return {"speaking": self._voice.speaking, "level": round(self._voice.level, 3)}
 
@@ -243,7 +264,7 @@ class Api:
         for key, app in self._apps.items():
             names = [key.lower()] + [a.lower() for a in app.get("aliases", [])]
             if wanted in names or any(wanted.startswith(n + " ") for n in names):
-                display = key.title() if key.islower() else key
+                display = app.get("name") or (key.title() if key.islower() else key)
                 if app.get("url"):
                     self.open_url(app["url"])
                 else:

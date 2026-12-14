@@ -15,6 +15,7 @@
   <span class="bar-sep"></span>
   <span class="bar-time" id="barTime">--:--</span>
   <span class="bar-timer" id="barTimer"></span>
+  <span class="bar-status" id="barStatus"></span>
   <div class="mini-wave" id="barWave"><i></i><i></i><i></i><i></i><i></i><i></i></div>
 </div>
 
@@ -76,8 +77,8 @@
       <form class="chat-input pill glass" id="chatForm">
         <span class="caret">›</span>
         <input id="chatInput" placeholder="Type to Ultron…" autocomplete="off" maxlength="500">
-        <span class="kbd">Ctrl + Space</span>
-        <button type="button" class="mic" id="btnMic" title="Voice input arrives in step 5"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <span class="kbd" id="kbdHint">Ctrl + Space · talk: Ctrl + Shift + Space</span>
+        <button type="button" class="mic" id="btnMic" title="Talk to Ultron (Ctrl+Shift+Space)"><span class="mic-ring" id="micRing"></span><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
         <button class="send" title="Send (Enter)"><svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2-7z"/></svg></button>
       </form>
     </article>
@@ -116,7 +117,7 @@
   </section>
 
   <footer class="glass pill bottom">
-    <span id="ftWake"><i class="dot dim"></i>Wake word “Ultron” · step 6</span>
+    <span id="ftEars"><i class="dot dim"></i>Ears —</span>
     <span id="ftSys">CPU — · RAM —</span>
     <span id="ftVoice">Voice —</span>
     <span id="ftBrain">Brain —</span>

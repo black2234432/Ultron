@@ -20,6 +20,7 @@ On the first start, Ultron asks you to **create a PIN** (4–8 digits).
 |---|---|
 | Click the red bar at the top of the screen | The full dashboard opens: "Hello, sir." |
 | `Ctrl + Space` (anywhere) | Opens Ultron and puts the cursor in the chat box |
+| `Ctrl + Shift + Space` (anywhere) or the 🎙 button | **Talk to Ultron.** Speak, then pause: he answers out loud |
 | `Esc` or the **⌃** button | Back to the small bar |
 | 🔒 button or type "lock" | Locks Ultron; your PIN unlocks it |
 | `Esc` while Ultron talks, click the orb, or type "stop" / "tais-toi" | Ultron stops talking |
@@ -41,6 +42,24 @@ On the first start, Ultron asks you to **create a PIN** (4–8 digits).
 | *anything else* | the local AI brain answers |
 
 To add apps or websites Ultron can open, edit **`config\apps.yaml`** in Notepad. Other settings (cities, model, PIN rules) are in **`config\settings.yaml`**.
+
+## Talking to Ultron
+
+1. Press **`Ctrl + Shift + Space`** (works even when the dashboard is closed) or click the **🎙** button in the chat.
+2. You hear a short beep and the orb says **LISTENING**. Speak normally, in French or English.
+3. Stop talking: after about one second of silence Ultron writes what you said in the chat (**UNDERSTANDING**) and answers by voice.
+
+To finish early, press the shortcut or the 🎙 button again. `Esc` cancels. If you start talking while Ultron speaks, he goes quiet and listens.
+
+Speech recognition (Whisper) runs **offline** on your laptop. Nothing you say leaves the computer.
+
+| Setting (`listen:` in `config\settings.yaml`) | Effect |
+|---|---|
+| `model: small` | good French + English (default). `base` = faster but makes more mistakes |
+| `silence_seconds: 0.9` | how long a pause ends your sentence |
+| `max_seconds: 15` | longest sentence |
+| `hotkey: ctrl+shift+space` | the talk shortcut |
+| `device: null` | which microphone (`null` = Windows default) |
 
 ## Ultron's voice
 
@@ -77,7 +96,7 @@ If the voice files are missing, a normal Windows voice reads the answers instead
 Everything stays on your laptop:
 
 - `data\ultron.db`: chat, objectives, reminders, memory and your PIN (stored as a secure hash, never in plain text)
-- `models\`: the AI brain and the voices
+- `models\`: the AI brain, the voices and the speech recognition
 
 Only the weather (Open-Meteo), and searches you ask for, use the internet.
 
@@ -88,8 +107,8 @@ Only the weather (Open-Meteo), and searches you ask for, use the internet.
 | 1. Setup scripts | ✅ |
 | 2. Dashboard (liquid glass), top bar, PIN lock, typed chat, timers, reminders, objectives, weather, app opening, local AI brain | ✅ |
 | 3. Deep voice (Piper, FR + EN, offline) | ✅ |
-| 4. Voice input (Whisper) | ⏳ next |
-| 5. Wake word "Ultron" + voice ID + 3-strike lock | ⏳ |
+| 4. Voice input (Whisper, FR + EN, offline) | ✅ |
+| 5. Wake word "Ultron" + voice ID + 3-strike lock | ⏳ next |
 | 6. Spotify Premium control, volume, media keys | ⏳ |
 | 7. Background web search read aloud | ⏳ |
 | 8. Google Calendar + Telegram to your phone | ⏳ |
@@ -98,6 +117,9 @@ Only the weather (Open-Meteo), and searches you ask for, use the internet.
 
 - **"Brain not installed"** in the footer: run `setup.bat` again. If the AI engine fails to install, install Python **3.11** (not a newer version) and retry.
 - **Answers feel slow:** in `config\settings.yaml`, set `model_file: "qwen2.5-1.5b-instruct-q4_k_m.gguf"` and run `.venv\Scripts\python scripts\download_models.py --small`.
+- **Ultron doesn't hear you** (microphone error): Windows **Settings → Privacy → Microphone** → turn on *Allow desktop apps to access your microphone*. Check the right microphone is the default one in Windows sound settings.
+- **"Voice input not installed"** in the footer: run `setup.bat` again (it downloads Whisper, about 480 MB).
+- **Understanding is slow:** set `model: base` under `listen:` and run `.venv\Scripts\python scripts\download_whisper.py base`.
 - **Something looks wrong:** run `run_debug.bat` to see error messages.
 - **Run the tests:** `.venv\Scripts\python -m pytest tests`
 

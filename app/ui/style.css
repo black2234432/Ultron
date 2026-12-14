@@ -93,6 +93,10 @@ body.mode-bar #dash, body.mode-bar #lock { display: none !important; }
 .bar-time { font-size: 13px; color: var(--text-2); letter-spacing: .08em; }
 .bar-timer { font-size: 13px; color: #fff; font-weight: 600; }
 .bar-timer:not(:empty)::before { content: "⏱ "; color: var(--red-hi); }
+.bar-status { font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: #fff; white-space: nowrap; }
+.bar-status:empty { display: none; }
+body.listening .bar-time, body.listening .bar-timer, body.understanding .bar-time, body.understanding .bar-timer { display: none; }
+body.listening #bar { box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 0 38px rgba(255,0,0,.7); }
 .mini-wave { display: flex; gap: 3px; align-items: center; margin-left: auto; height: 20px; }
 .mini-wave i { width: 3px; height: 6px; border-radius: 3px; background: var(--red); box-shadow: 0 0 6px var(--red-glow); animation: eq 1.4s ease-in-out infinite; }
 .mini-wave i:nth-child(2) { animation-delay: -.2s } .mini-wave i:nth-child(3) { animation-delay: -.5s }
@@ -222,6 +226,8 @@ body.thinking .r2 { animation-duration: 1.6s; }
 body.thinking .r4 { animation-duration: 1.2s; }
 body.thinking .core { animation-duration: .9s; }
 body.speaking .core { animation: talk .35s ease-in-out infinite alternate; }
+body.listening .r2 { border-top-color: #ff6a6a; border-bottom-color: #ff6a6a; animation-duration: 5s; }
+body.listening .core { animation: none; transition: transform .08s linear; }
 body.voice-live .core { animation: none; transition: transform .08s linear, filter .08s linear; }
 
 /* ---------- chat ---------- */
@@ -250,7 +256,13 @@ body.voice-live .core { animation: none; transition: transform .08s linear, filt
 .kbd { font-size: 10px; letter-spacing: .12em; padding: 5px 10px; border-radius: 999px; color: var(--muted); white-space: nowrap;
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
 .mic, .send { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; flex: none; transition: transform .2s var(--ease); }
-.mic { color: var(--muted); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+.mic { color: var(--text-2); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); position: relative; }
+.mic-ring { position: absolute; inset: -3px; border-radius: 50%; pointer-events: none; opacity: 0;
+  box-shadow: 0 0 0 2px var(--red), 0 0 22px var(--red-glow); transition: transform .08s linear, opacity .2s; }
+body.listening .mic { color: #fff; background: radial-gradient(circle at 40% 30%, #ff7a7a, var(--red) 45%, #7a0000); }
+body.listening .mic-ring { opacity: 1; }
+body.understanding .mic { color: #fff; animation: blink 1s infinite; }
+body.listening .chat-input { box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 0 0 1px rgba(255,60,60,.5), 0 0 30px rgba(255,0,0,.35); }
 .send { color: #fff; background: radial-gradient(circle at 40% 30%, #ff7a7a, var(--red) 45%, #7a0000);
   box-shadow: 0 0 18px var(--red-glow), inset 0 1px 0 rgba(255,255,255,.4); }
 .send:hover, .mic:hover { transform: scale(1.07); }

@@ -57,7 +57,7 @@ async function collapse() {
   await api.collapse();
   setMode("bar");
 }
-window.ultron = { hotkey: async () => { await expand(); $("#chatInput").focus(); } };
+window.ultron = { hotkey: async () => { await expand(); $("#chatInput").focus(); }, listen: () => listen() };
 
 /* ------------------------------------------------------------------ polling */
 async function tick() {
@@ -218,6 +218,10 @@ function renderFooter() {
   const vl = { ready: "Deep voice · FR + EN", loading: "Voice loading…", not_installed: "Deep voice not installed · run setup", error: "Voice error", off: "Voice off", idle: "Voice idle" }[v.status] || "Voice —";
   $("#ftVoice").innerHTML = `<i class="dot ${v.status === "ready" ? "" : "dim"}"></i>${esc(vl)}`;
   $("#ftVoice").title = v.error || "";
+  const ears = state.listen || {};
+  const el = { ready: `Ears · Whisper ${ears.model || ""} · FR + EN`, loading: "Ears loading…", not_installed: "Voice input not installed", error: "Microphone / ears error", off: "Voice input off", idle: "Ears idle" }[ears.status] || "Ears —";
+  $("#ftEars").innerHTML = `<i class="dot ${ears.status === "ready" ? "" : "dim"}"></i>${esc(el)}`;
+  $("#ftEars").title = ears.error || "";
 }
 
 /* ------------------------------------------------------------------ lock */
@@ -286,7 +290,7 @@ async function send(text, source = "typed") {
   // optimistic bubble while Python works
   const box = $("#messages");
   const tmp = document.createElement("div");
-  tmp.className = "msg user"; tmp.innerHTML = `<small>You · ⌨ typed · now</small>${esc(text)}`;
+  tmp.className = "msg user"; tmp.innerHTML = `<small>You · ${source === "voice" ? "🎙 voice" : "⌨ typed"} · now</small>${esc(text)}`;
   const typing = document.createElement("div");
   typing.className = "msg ultron typing"; typing.innerHTML = "<span></span><span></span><span></span>";
   box.append(tmp, typing); scrollChat();
@@ -302,6 +306,74 @@ async function send(text, source = "typed") {
     document.body.classList.remove("thinking");
     setOrbLabel();
   }
+}
+
+/* ------------------------------------------------------------------ ears (step 4: you talk) */
+let listening = false, lastListenCall = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function setBarStatus(t) { $("#barStatus").textContent = t || ""; }
+
+async function listen() {
+  const now = Date.now();
+  if (now - lastListenCall < 400) return;           // the same key press can arrive twice
+  lastListenCall = now;
+  if (listening) { await api.stop_listening(); return; } // second press = "I'm done talking"
+  if (busy) return;
+  const ears = (state && state.listen) || {};
+  if (state && state.locked) return;
+  if (ears.status !== "ready") {
+    const why = { loading: "My ears are still loading, sir. One moment.", not_installed: "Voice input isn't installed, sir. Run setup.bat.",
+      off: "Voice input is turned off in settings, sir.", error: `My microphone failed, sir: ${ears.error || ""}` }[ears.status] || "Voice input isn't ready yet, sir.";
+    toast(why); return;
+  }
+  await stopSpeaking();
+  const r = await api.start_listening();
+  if (!r.ok) { toast(r.error === "busy" ? "Still listening, sir." : `I can't listen right now, sir (${r.error}).`); return; }
+  listening = true;
+  document.body.classList.add("listening");
+  setOrbLabel("LISTENING"); setBarStatus("Listening…");
+  beep(660);
+  let result = null;
+  while (true) {
+    let st;
+    try { st = await api.listen_status(); } catch (e) { break; }
+    const lvl = st.level || 0;
+    voiceLevel = lvl;
+    const ring = $("#micRing"); if (ring) ring.style.transform = `scale(${1 + lvl * 0.5})`;
+    const core = document.querySelector(".core"); if (core) core.style.transform = `scale(${1 + lvl * 0.25})`;
+    if (st.state === "transcribing" && !document.body.classList.contains("understanding")) {
+      document.body.classList.remove("listening"); document.body.classList.add("understanding", "thinking");
+      setOrbLabel("UNDERSTANDING"); setBarStatus("…"); beep(520);
+    }
+    if (st.state === "idle" && st.result && st.result.seq === r.seq) { result = st.result; break; }
+    await sleep(80);
+  }
+  listening = false; voiceLevel = 0;
+  document.body.classList.remove("listening", "understanding", "thinking");
+  const core = document.querySelector(".core"); if (core) core.style.transform = "";
+  setOrbLabel(); setBarStatus("");
+  if (!result) return;
+  if (result.reason === "ok" && result.text) {
+    if (mode === "bar") setBarStatus("Thinking…");
+    await send(result.text, "voice");
+    setBarStatus("");
+  } else if (result.reason === "no_speech") {
+    toast("I didn't catch that, sir. · Je n'ai pas entendu, monsieur.");
+  } else if (result.reason === "mic_error") {
+    toast("I can't reach the microphone, sir. Check Windows Settings → Privacy → Microphone.");
+  } else if (result.reason === "error") {
+    toast(`Speech recognition failed, sir: ${result.error || ""}`);
+  }
+}
+
+function beep(freq) {
+  try {
+    audio = audio || new AudioContext();
+    const o = audio.createOscillator(), g = audio.createGain(), t0 = audio.currentTime;
+    o.type = "sine"; o.frequency.value = freq; o.connect(g); g.connect(audio.destination);
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.14);
+    o.start(t0); o.stop(t0 + 0.15);
+  } catch (e) { /* no audio */ }
 }
 
 /* ------------------------------------------------------------------ voice (temporary: Windows voices) */
@@ -373,9 +445,9 @@ function buildWaves() {
   for (const id of ["#waveL", "#waveR"]) $(id).innerHTML = "<i></i>".repeat(14);
 }
 function animateWaves() {
-  const active = document.body.classList.contains("speaking") || document.body.classList.contains("thinking");
+  const active = document.body.classList.contains("speaking") || document.body.classList.contains("thinking") || listening;
   document.querySelectorAll(".wave i").forEach((i, n) => {
-    const amp = following ? 3 + voiceLevel * 26 : 20;
+    const amp = following || listening ? 3 + voiceLevel * 26 : 20;
     i.style.height = active ? `${4 + Math.random() * amp}px` : `${4 + Math.abs(Math.sin(Date.now() / 600 + n * 0.6)) * 5}px`;
   });
 }
@@ -408,7 +480,7 @@ function bindUI() {
     await api.lock(); await tick();
   });
   $("#chatForm").addEventListener("submit", (e) => { e.preventDefault(); const i = $("#chatInput"); send(i.value); i.value = ""; });
-  $("#btnMic").addEventListener("click", () => toast("Voice input arrives in step 5, sir. Typing works now."));
+  $("#btnMic").addEventListener("click", () => listen());
   $("#objForm").addEventListener("submit", async (e) => { e.preventDefault(); const i = $("#objInput"); if (i.value.trim()) { await api.add_objective(i.value); i.value = ""; tick(); } });
   $("#searchForm").addEventListener("submit", (e) => { e.preventDefault(); const i = $("#searchInput"); if (i.value.trim()) { send("search " + i.value); i.value = ""; } });
   document.querySelectorAll(".quick button").forEach((b) => b.addEventListener("click", async () => { await api.quick_timer(Number(b.dataset.min)); tick(); }));
@@ -429,10 +501,11 @@ function bindUI() {
       else if (e.key === "Backspace") { e.preventDefault(); pinKey("del"); }
       return;
     }
+    if (e.key === "Escape" && listening) { api.cancel_listening(); return; }
     if (e.key === "Escape" && mode === "full") {
       if (document.body.classList.contains("speaking")) stopSpeaking(); else collapse();
     }
-    if (e.ctrlKey && e.code === "Space") { e.preventDefault(); window.ultron.hotkey(); }
+    if (e.ctrlKey && e.code === "Space") { e.preventDefault(); if (e.shiftKey) listen(); else window.ultron.hotkey(); }
   });
 }
 
@@ -465,15 +538,24 @@ class DemoApi {
       activity: [{ text: "Opened Spotify", ts: now - 355 }, { text: "Unknown voice → ignored", ts: now - 6000 }, { text: "Started with Windows", ts: now - 9800 }],
       brain: { status: "ready", model: "qwen2.5-3b-instruct-q4_k_m" }, memory_count: 12,
       voice: { status: "ready", voices: { en: "en_GB-alan-medium", fr: "fr_FR-tom-medium" } },
+      listen: { status: "ready", state: "idle", model: "small" },
       system: { cpu: 41, ram_used: 5.6, ram_total: 7.9 }, speak: false,
     };
   }
-  async send_message(text) {
+  async send_message(text, source) {
     const now = Date.now() / 1000, id = this.msgs.length + 1;
-    this.msgs.push({ id, role: "user", text, source: "typed", ts: now });
+    this.msgs.push({ id, role: "user", text, source: source || "typed", ts: now });
     this.msgs.push({ id: id + 1, role: "ultron", text: "(Demo mode) In the real app my local brain answers here, sir.", source: "typed", ts: now });
     return { ok: true, reply: "", lang: "en" };
   }
+  async start_listening() { this.lseq = (this.lseq || 0) + 1; this.lt = Date.now(); return { ok: true, seq: this.lseq }; }
+  async listen_status() {
+    const t = Date.now() - this.lt;
+    if (t < 2200) return { state: "listening", level: 0.3 + 0.5 * Math.abs(Math.sin(t / 130)), seq: this.lseq, result: null };
+    if (t < 3000) return { state: "transcribing", level: 0, seq: this.lseq, result: null };
+    return { state: "idle", level: 0, seq: this.lseq, result: { seq: this.lseq, reason: "ok", text: "Ultron, quelle est la météo demain ?", lang: "fr" } };
+  }
+  async stop_listening() { this.lt -= 2200; } async cancel_listening() {}
   async say() { return false; } async stop_speaking() {} async voice_level() { return { speaking: false, level: 0 }; }
   async expand() {} async collapse() {} async greeting() { return { lang: "en", text: "Hello, sir." }; }
   async lock() { this.locked = true; } async unlock() { this.locked = false; return { ok: true }; } async set_pin() { this.hasPin = true; return { ok: true }; }
