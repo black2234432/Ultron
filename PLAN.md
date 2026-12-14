@@ -1,0 +1,159 @@
+# ULTRON — Build Plan (v1.0)
+
+Personal voice assistant with a red & black dashboard, running locally on a Windows laptop.
+
+Concept images: `ultron-dashboard-final.png`, `ultron-compact-mode-concept.png`, `ultron-locked-screen.png`.
+
+---
+
+## 1. Target machine
+
+| Part | Value | Consequence |
+|---|---|---|
+| CPU | Intel Core i5 (laptop) | All AI runs on the CPU |
+| GPU | Intel UHD 620 (integrated) | Not used for AI |
+| RAM | 8 GB | Small models only, ~3.5 GB budget for Ultron |
+| OS | Windows 10 (Windows 11 recommended, both supported) | |
+| Phone | Android | Telegram + Google Calendar notifications |
+
+## 2. What Ultron does
+
+| Feature | How |
+|---|---|
+| Talk FR / EN | Auto-detects language. Says "monsieur" in French and "sir" in English. Polite butler personality. |
+| Wake word "Ultron" | Always listening, on-device |
+| Owner-only voice | Other voices are ignored |
+| Lock | 3 failed voice checks → dashboard opens **locked** → unlock with typed PIN |
+| Keyboard backup | `Ctrl + Space` opens a text box |
+| Timer | Spoken and on the dashboard |
+| Reminders | Added to **Google Calendar** → your Android phone notifies you |
+| Objectives | Daily to-do list with a progress bar |
+| Memory | Remembers facts you tell it (stored locally) |
+| Web search | Searches in the background and reads a short answer aloud, or opens Chrome |
+| Weather | Rabat + Salé |
+| Messages to phone | **Telegram bot** (only your chat can use it) |
+| Open apps / sites | "Open Spotify / Chrome / YouTube / …" (the list is in an editable file) |
+| Spotify (Premium) | Play a playlist, song or artist; pause, next, volume |
+| YouTube (free) | Opens YouTube, or a search for what you asked, in Chrome |
+| PC control | Volume, media keys, close window, lock PC, screenshot |
+| Startup | Starts with Windows and shows the small top bar |
+| UI | Small top bar → click or say "Ultron" → full dashboard + "Hello, sir." |
+
+## 3. Technology choices
+
+| Part | Choice | Why |
+|---|---|---|
+| Language | Python 3.11 | Every AI library is available |
+| Dashboard window | **pywebview** (uses Edge WebView2, built into Windows) + HTML/CSS/JS | Much lighter than Electron (~80 MB vs ~300 MB) |
+| Brain (LLM) | **Qwen2.5-3B-Instruct**, GGUF Q4_K_M, run with **llama-cpp-python** | ~2.2 GB RAM, good French and English, can call tools |
+| Fallback brain | Qwen2.5-1.5B-Instruct Q4 | If the 3B model feels slow |
+| Speech → text | **faster-whisper** `small` (int8), with `base` as fallback | Multilingual, runs on the CPU |
+| Wake word | **openWakeWord**, custom "Ultron" model | Tiny, always on |
+| Voice ID | ECAPA speaker-embedding model (ONNX) | Recognises your voice from ~5 short recordings |
+| Voice output | **Piper** TTS: a deep male English voice and a male French voice, pitch lowered with a light "metal" filter | Fast on the CPU, sounds the same in both languages |
+| Memory | **SQLite** in `C:\Ultron\data` | Simple, local, one file |
+| PIN | Stored as an argon2 hash, never in plain text | |
+| Weather | Open-Meteo API | Free, no account |
+| Search | DuckDuckGo search + page reader | Free, no account |
+| Calendar | Google Calendar API (OAuth, token stored locally) | Reminders reach the phone |
+| Phone messages | Telegram Bot API | Free and official |
+| Spotify | Spotify Web API (spotipy) | Needs Premium (you have it) |
+| PC control | Windows commands + pycaw (volume) + media keys | |
+
+## 4. How a request flows
+
+```
+ mic ─► wake word "Ultron" ─► voice ID check ──✗ (3x) ─► LOCK + PIN
+                                   │✓
+                                   ▼
+                         speech → text (whisper)
+                                   │
+                                   ▼
+               ┌──── fast router (simple commands) ────┐
+               │  "open spotify", "timer 10 min"…      │  → instant
+               └─────────────── else ──────────────────┘
+                                   ▼
+                    LLM (Qwen 3B) + tools + memory
+                                   │
+                ┌──────────┬───────┴───────┬──────────────┐
+             timer    calendar/telegram   search/weather   apps/spotify
+                                   │
+                                   ▼
+                  answer → Piper deep voice + dashboard chat
+```
+
+The **fast router** handles common commands without the LLM, so they take about 1–2 seconds. Only questions and complex requests use the LLM.
+
+## 5. Speed and memory budget
+
+| Step | Expected time |
+|---|---|
+| Wake word + voice ID | < 0.5 s |
+| Speech → text (short sentence) | 1–3 s |
+| Fast-router command | < 0.5 s |
+| LLM answer (short) | 3–10 s |
+| Web search + summary | 8–20 s |
+| Voice output starts | < 1 s |
+| **Typical total** | **~5–15 s (always under 1 minute)** |
+
+| Component | RAM |
+|---|---|
+| Qwen 3B Q4 | ~2.2 GB |
+| Whisper small int8 | ~0.5 GB |
+| Wake word + voice ID + Piper | ~0.3 GB |
+| Dashboard + Python | ~0.3 GB |
+| **Total** | **~3.3 GB**, which leaves room for Windows and Chrome |
+
+## 6. Folder layout (on the laptop)
+
+```
+C:\Ultron\
+  app\            program code
+  models\         AI models (~3 GB download)
+  data\
+    ultron.db     memory, objectives, chat history
+    voiceprint    your voice ID
+    secrets\      Google/Spotify/Telegram tokens (local only)
+  config\
+    apps.yaml     apps & websites Ultron can open
+    settings.yaml city, language, PIN rules, voice
+  logs\
+```
+
+## 7. Build phases
+
+Each phase ends with something you can test on your laptop.
+
+| # | Phase | You can test |
+|---|---|---|
+| 0 | Setup: Python, folders, model downloads script | `setup.bat` installs everything |
+| 1 | **Dashboard UI**: top bar, full dashboard, lock screen (static data) | The look matches the images |
+| 2 | **Brain + typed chat**: LLM, butler personality, FR/EN, memory | Type to Ultron (Ctrl+Space) and get answers |
+| 3 | **Voice out**: deep Piper voice, "Hello, sir." on open | Ultron speaks |
+| 4 | **Voice in**: Whisper, push-to-talk first | Talk instead of typing |
+| 5 | **Wake word + voice ID + lock**: enrolment, 3-strike rule, PIN | Only you can wake it |
+| 6 | **Local tools**: timer, objectives, open apps, volume/media, Spotify | "Ultron, play my Focus playlist" |
+| 7 | **Online tools**: weather (Rabat/Salé), web search, YouTube search | "Ultron, météo demain ?" |
+| 8 | **Phone**: Google Calendar reminders and Telegram messages | Reminder arrives on your phone |
+| 9 | **Autostart + polish**: starts with Windows, sounds, animations, settings | Reboot and Ultron is there |
+
+## 8. What you will need to prepare (I'll guide you step by step)
+
+1. About **6 GB free disk space** and a working microphone.
+2. **Telegram:** create a bot with @BotFather and keep the bot token.
+3. **Google Cloud:** a free project with the Calendar API enabled and an OAuth "desktop app" credential.
+4. **Spotify Developer:** a free app (Client ID and Secret). Your Premium account is used for playback.
+5. A **PIN** of your choice, which you type during setup and which is never stored in plain text.
+6. About 2 minutes reading short sentences to record your voice ID.
+
+## 9. Honest limits
+
+- **No free-form mouse control by "looking" at the screen.** A local model this small can't do it reliably. Ultron uses fixed, reliable commands instead.
+- **Search, weather, Calendar, Telegram and Spotify need internet.** The AI, your voice and your memory stay offline.
+- **TV or YouTube voices** may count as "unknown voice" attempts.
+- **The laptop must be on** for Ultron to act. Calendar reminders still reach the phone even when the laptop is off.
+- Risky actions (deleting files, shutting down) always ask for confirmation.
+
+## 10. Open items
+
+- Apps list: Spotify, Chrome and YouTube to start; more can be added in `apps.yaml` at any time.
