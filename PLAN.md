@@ -2,7 +2,9 @@
 
 Personal voice assistant with a red & black dashboard, running locally on a Windows laptop.
 
-Concept images: `ultron-dashboard-final.png`, `ultron-compact-mode-concept.png`, `ultron-locked-screen.png`.
+Concept images: `docs/concepts/`. Screenshots of the real app: `docs/screenshots/`.
+
+**Status:** steps 1–2 built (setup, liquid-glass dashboard, top bar, PIN lock, typed chat, timers, reminders, objectives, weather, app opening, local AI brain). Next: step 3, the deep voice.
 
 ---
 

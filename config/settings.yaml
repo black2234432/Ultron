@@ -1,0 +1,29 @@
+# Ultron settings. Edit with Notepad, then restart Ultron.
+
+owner:
+  title_en: "sir"
+  title_fr: "monsieur"
+
+weather:
+  refresh_minutes: 15
+  cities:
+    - { name: "Rabat", lat: 34.0209, lon: -6.8416 }
+    - { name: "Salé",  lat: 34.0331, lon: -6.7985 }
+
+brain:
+  # File inside the models/ folder. setup.bat downloads it.
+  model_file: "qwen2.5-3b-instruct-q4_k_m.gguf"
+  # Lighter fallback if answers feel slow: "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+  threads: 4          # your i5 has 4 physical cores
+  context: 2048
+
+security:
+  pin_min_length: 4
+  pin_max_length: 8
+  lock_on_start: false     # becomes true once voice ID is installed (step 6)
+  max_pin_attempts: 5      # then wait 60 seconds
+
+ui:
+  bar_width: 360
+  bar_height: 56
+  speak_replies: true      # temporary Windows voice until the deep Piper voice (step 3)
