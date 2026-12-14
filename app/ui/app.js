@@ -340,7 +340,6 @@ async function listen() {
     const lvl = st.level || 0;
     voiceLevel = lvl;
     const ring = $("#micRing"); if (ring) ring.style.transform = `scale(${1 + lvl * 0.5})`;
-    const core = document.querySelector(".core"); if (core) core.style.transform = `scale(${1 + lvl * 0.25})`;
     if (st.state === "transcribing" && !document.body.classList.contains("understanding")) {
       document.body.classList.remove("listening"); document.body.classList.add("understanding", "thinking");
       setOrbLabel("UNDERSTANDING"); setBarStatus("…"); beep(520);
@@ -350,7 +349,6 @@ async function listen() {
   }
   listening = false; voiceLevel = 0;
   document.body.classList.remove("listening", "understanding", "thinking");
-  const core = document.querySelector(".core"); if (core) core.style.transform = "";
   setOrbLabel(); setBarStatus("");
   if (!result) return;
   if (result.reason === "ok" && result.text) {
@@ -410,6 +408,8 @@ async function speak(text, l = "en") {
 
 /* follow the real loudness of the deep voice to animate the orb and waves */
 let voiceLevel = 0, following = false;
+// read by crystal.js every frame: loudness of Ultron's voice or of your microphone (null = unknown)
+window.ultronLevel = () => (following || listening ? voiceLevel : null);
 async function followVoice() {
   if (following) return;
   following = true;
@@ -420,7 +420,7 @@ async function followVoice() {
     let r;
     try { r = await api.voice_level(); } catch (e) { break; }
     voiceLevel = r.level || 0;
-    const core = document.querySelector(".core");
+    const core = document.querySelector("#orb:not(.crystal) .core");
     if (core) { core.style.transform = `scale(${1 + voiceLevel * 0.28})`; core.style.filter = `brightness(${1 + voiceLevel * 0.8})`; }
     if (!r.speaking) { if (++quiet > 4 && Date.now() - started > 600) break; } else quiet = 0;
     await new Promise((res) => setTimeout(res, 80));

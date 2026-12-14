@@ -220,6 +220,11 @@ header.top { grid-column: 1 / 4; display: flex; align-items: center; gap: 18px; 
 .orb-state { display: flex; align-items: center; gap: 14px; margin-top: 8px; font-size: 11px; letter-spacing: .4em; color: var(--red-hi); height: 24px; }
 .wave { display: flex; gap: 3px; align-items: center; height: 24px; }
 .wave i { width: 3px; border-radius: 3px; background: var(--red); box-shadow: 0 0 6px var(--red-glow); height: 4px; transition: height .12s; }
+/* WebGL crystal ball (crystal.js); the CSS orb above is the fallback */
+#orbCanvas { display: none; position: absolute; left: -16%; top: -16%; width: 132%; height: 132%; pointer-events: none; }
+.orb.crystal { cursor: pointer; }
+.orb.crystal #orbCanvas { display: block; }
+.orb.crystal > .ring, .orb.crystal > .glass-sphere, .orb.crystal > .orb-letter { display: none; }
 #orbState.greet { color: #fff; letter-spacing: .2em; font-size: 13px; }
 
 body.thinking .r2 { animation-duration: 1.6s; }
