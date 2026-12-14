@@ -41,10 +41,11 @@ function setMode(m) {
   document.body.classList.toggle("mode-full", m === "full");
 }
 
-async function expand() {
+async function expand(opts = {}) {
   if (mode === "full") return;
   await api.expand();
   setMode("full");
+  if (opts.greet === false) { scrollChat(); return; }
   const g = await api.greeting();
   const st = $("#orbState");
   st.textContent = g.text; st.classList.add("greet");
@@ -57,7 +58,34 @@ async function collapse() {
   await api.collapse();
   setMode("bar");
 }
-window.ultron = { hotkey: async () => { await expand(); $("#chatInput").focus(); }, listen: () => listen() };
+window.ultron = {
+  hotkey: async () => { await expand(); $("#chatInput").focus(); },
+  listen: () => listen(),
+  /* step 5: pushed by Python the moment "Ultron" is heard */
+  wake: async (p) => {
+    if (p.unlocked) await voiceUnlocked(!p.text);
+    if (p.mode === "command" && p.text) { if (mode === "bar") setBarStatus("Thinking…"); await send(p.text, "voice"); setBarStatus(""); }
+    else listen({ fromWake: true });
+  },
+  /* an unknown voice: shut the dashboard; after the last strike open it locked (PIN only) */
+  intruder: async (p) => {
+    await stopSpeaking();
+    beep(220);
+    await tick();
+    if (p.final) {
+      await expand({ greet: false }); await tick();
+      toast(`Voice not recognised ${p.strikes} times. PIN required. · Voix non reconnue, code PIN requis.`);
+    } else {
+      if (mode === "full") await collapse();
+      setBarStatus(`Unknown voice · ${p.strikes}/${p.max}`);
+    }
+  },
+};
+async function voiceUnlocked(sayIt) {
+  await tick();
+  await expand({ greet: false });
+  if (sayIt) speak("Welcome back, sir.", "en"); else toast("Welcome back, sir. · Bon retour, monsieur.");
+}
 
 /* ------------------------------------------------------------------ polling */
 async function tick() {
@@ -74,6 +102,7 @@ async function tick() {
   renderLists();
   renderMessages(state.messages || []);
   renderFooter();
+  renderGuard();
   for (const ev of state.events || []) onEvent(ev);
 }
 
@@ -220,7 +249,9 @@ function renderFooter() {
   $("#ftVoice").title = v.error || "";
   const ears = state.listen || {};
   const el = { ready: `Ears · Whisper ${ears.model || ""} · FR + EN`, loading: "Ears loading…", not_installed: "Voice input not installed", error: "Microphone / ears error", off: "Voice input off", idle: "Ears idle" }[ears.status] || "Ears —";
-  $("#ftEars").innerHTML = `<i class="dot ${ears.status === "ready" ? "" : "dim"}"></i>${esc(el)}`;
+  const g = state.guard || {};
+  const wakeTxt = g.status === "ready" ? " · say “Ultron”" : "";
+  $("#ftEars").innerHTML = `<i class="dot ${ears.status === "ready" ? "" : "dim"}"></i>${esc(el + wakeTxt)}`;
   $("#ftEars").title = ears.error || "";
 }
 
@@ -230,6 +261,7 @@ function renderLock() {
   const needSetup = !state.has_pin;
   const locked = needSetup || state.locked;
   document.body.classList.toggle("locked", locked);
+  document.body.classList.toggle("voice-unlock", !!(locked && !needSetup && state.voice_unlock));
   if (!locked) { pinStage = "unlock"; return; }
   if (needSetup && pinStage === "unlock") { pinStage = "create"; pin = ""; }
   const T = $("#lockTitle"), S = $("#lockSub"), H = $("#lockHint");
@@ -238,7 +270,14 @@ function renderLock() {
   } else if (pinStage === "confirm") {
     T.textContent = "CONFIRM PIN"; S.textContent = "ONE MORE TIME · ENCORE UNE FOIS"; H.textContent = "RETYPE YOUR PIN · RETAPEZ LE CODE";
   } else {
-    T.textContent = "ULTRON · LOCKED"; S.textContent = "VOICE NOT RECOGNISED · VOIX NON RECONNUE"; H.textContent = "ENTER PIN TO UNLOCK · ENTREZ LE CODE PIN";
+    const why = state.lock_reason, mx = state.max_strikes || 3;
+    T.textContent = "ULTRON · LOCKED";
+    S.textContent = why === "strikes" ? `VOICE NOT RECOGNISED ${mx} TIMES · VOIX NON RECONNUE`
+      : why === "voice" ? "UNKNOWN VOICE · VOIX INCONNUE"
+      : why === "start" ? "SECURE START · DÉMARRAGE SÉCURISÉ" : "LOCKED BY OWNER · VERROUILLÉ";
+    H.textContent = listening ? "LISTENING… · J'ÉCOUTE…"
+      : state.voice_unlock ? "SAY “ULTRON” OR ENTER PIN · DITES « ULTRON »"
+      : "ENTER PIN TO UNLOCK · ENTREZ LE CODE PIN";
     if (state.pin_blocked_for > 0) $("#pinErr").textContent = `TOO MANY TRIES · WAIT ${state.pin_blocked_for}s`;
   }
   drawPin();
@@ -298,7 +337,11 @@ async function send(text, source = "typed") {
     const r = await api.send_message(text, source);
     tmp.remove(); typing.remove();
     await tick();
-    if (r && r.ok) { lang = r.lang; if (!r.silent) speak(r.reply, r.lang); }
+    if (r && r.ok) {
+      lang = r.lang;
+      if (r.action === "dashboard" && mode !== "full") expand();
+      else if (!r.silent) speak(r.reply, r.lang);
+    }
   } catch (e) {
     typing.remove(); console.error(e);
   } finally {
@@ -313,14 +356,14 @@ let listening = false, lastListenCall = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function setBarStatus(t) { $("#barStatus").textContent = t || ""; }
 
-async function listen() {
+async function listen(opts = {}) {
   const now = Date.now();
   if (now - lastListenCall < 400) return;           // the same key press can arrive twice
   lastListenCall = now;
   if (listening) { await api.stop_listening(); return; } // second press = "I'm done talking"
   if (busy) return;
   const ears = (state && state.listen) || {};
-  if (state && state.locked) return;
+  if (state && state.locked && !(opts.fromWake || state.voice_unlock)) return;
   if (ears.status !== "ready") {
     const why = { loading: "My ears are still loading, sir. One moment.", not_installed: "Voice input isn't installed, sir. Run setup.bat.",
       off: "Voice input is turned off in settings, sir.", error: `My microphone failed, sir: ${ears.error || ""}` }[ears.status] || "Voice input isn't ready yet, sir.";
@@ -332,6 +375,7 @@ async function listen() {
   listening = true;
   document.body.classList.add("listening");
   setOrbLabel("LISTENING"); setBarStatus("Listening…");
+  if (document.body.classList.contains("locked")) $("#lockHint").textContent = "LISTENING… · J'ÉCOUTE…";
   beep(660);
   let result = null;
   while (true) {
@@ -351,7 +395,13 @@ async function listen() {
   document.body.classList.remove("listening", "understanding", "thinking");
   setOrbLabel(); setBarStatus("");
   if (!result) return;
-  if (result.reason === "ok" && result.text) {
+  if (result.unlocked) await voiceUnlocked(!result.text);
+  if (result.reason === "unknown_voice") {
+    return;                                   // Python already told the dashboard (intruder)
+  } else if (result.reason === "locked") {
+    toast("I'm locked, sir. Please enter your PIN. · Entrez votre code PIN.");
+    await tick();
+  } else if (result.reason === "ok" && result.text) {
     if (mode === "bar") setBarStatus("Thinking…");
     await send(result.text, "voice");
     setBarStatus("");
@@ -470,6 +520,125 @@ function toast(text) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 6000);
 }
 
+/* ------------------------------------------------------------------ voice ID (step 5) */
+function renderGuard() {
+  const g = state.guard || {}, chip = $("#chipVoice");
+  let txt, on = false, setup = false;
+  if (g.status === "off") txt = "Voice ID · off";
+  else if (g.status === "not_installed") txt = "Voice ID · not installed";
+  else if (g.status === "loading" || g.status === "idle") txt = "Voice ID · loading";
+  else if (g.status === "error" || g.status === "mic_error") txt = "Voice ID · mic error";
+  else if (!g.enrolled) { txt = "Voice ID · set up"; setup = true; }
+  else { txt = "Voice ID · on"; on = true; }
+  chip.innerHTML = `<i class="dot ${on ? "" : "dim"}"></i>${esc(txt)}`;
+  chip.classList.toggle("setup", setup);
+  chip.title = g.error || "Set up or test your voice ID";
+  if (mode === "bar" && state.locked && !listening && !busy && !$("#barStatus").textContent)
+    setBarStatus(state.lock_reason === "strikes" ? "Locked · PIN" : "Locked · say “Ultron”");
+  if (mode === "bar" && !state.locked && /^Locked|^Unknown voice/.test($("#barStatus").textContent)) setBarStatus("");
+}
+
+const vid = { stage: "pin", prompts: [], idx: 0, seq: 0, timer: null };
+function openVoiceId() {
+  const g = (state && state.guard) || {};
+  if (state.locked) return;
+  if (g.status === "not_installed") return toast("Voice ID isn't installed yet, sir. Run setup.bat. · Lancez setup.bat.");
+  if (g.status !== "ready") return toast(g.error ? `Voice ID problem, sir: ${g.error}` : "Voice ID is still loading, sir.");
+  stopSpeaking();
+  document.body.classList.add("vid-open");
+  vidSet(state.has_pin ? "pin" : "intro");
+}
+function closeVoiceId() {
+  clearTimeout(vid.timer);
+  if (vid.stage !== "pin" && vid.stage !== "done") api.voiceid_cancel();
+  document.body.classList.remove("vid-open");
+  vid.stage = "pin";
+}
+function vidSteps() {
+  $("#vidSteps").innerHTML = vid.prompts.map((_, i) =>
+    `<i class="${(vid.done || [])[i] ? "done" : i === vid.idx && vid.stage === "record" ? "cur" : ""}"></i>`).join("");
+}
+function vidSet(stage, extra = {}) {
+  vid.stage = stage;
+  const card = $(".vid-card"), P = $("#vidPrompt"), H = $("#vidHint"), go = $("#vidGo"), orb = $("#vidOrb");
+  const enrolled = !!(state.guard && state.guard.enrolled);
+  card.classList.toggle("need-pin", stage === "pin");
+  card.classList.toggle("can-forget", stage === "pin" && enrolled);
+  orb.classList.remove("rec", "ok"); $("#vidErr").textContent = extra.err || "";
+  go.disabled = false;
+  if (stage !== "recording") P.classList.remove("word");
+  if (stage === "pin" || stage === "intro") {
+    vid.prompts = []; $("#vidSteps").innerHTML = "";
+    P.textContent = enrolled ? "Record your voice again?" : "Teach Ultron your voice";
+    H.textContent = "7 SHORT RECORDINGS · ABOUT 1 MINUTE · QUIET ROOM";
+    go.textContent = "Start";
+    if (stage === "pin") { $("#vidPin").value = ""; setTimeout(() => $("#vidPin").focus(), 50); }
+  } else if (stage === "record") {
+    const p = vid.prompts[vid.idx];
+    P.textContent = p.kind === "wake" ? "Ultron" : `“${p.text}”`;
+    P.classList.toggle("word", p.kind === "wake");
+    H.textContent = p.kind === "wake" ? `SAY IT THE WAY YOU'LL CALL HIM · ${vid.idx + 1}/${vid.prompts.length}`
+      : `READ IT ALOUD, NATURALLY · LISEZ À VOIX HAUTE · ${vid.idx + 1}/${vid.prompts.length}`;
+    go.textContent = extra.err ? "Try again" : "Record";
+    vidSteps();
+  } else if (stage === "recording") {
+    orb.classList.add("rec"); go.textContent = "Recording…"; go.disabled = true;
+    $("#vidHint").textContent = "SPEAK NOW… · PARLEZ…";
+  } else if (stage === "saving") {
+    P.textContent = "Analysing your voice…"; H.textContent = "ONE MOMENT · UN INSTANT"; go.disabled = true; go.textContent = "…";
+  } else if (stage === "done") {
+    orb.classList.add("ok"); vidSteps();
+    P.textContent = "Done, sir. I'll answer only to you.";
+    H.textContent = extra.hint || "";
+    go.textContent = "Close";
+  }
+}
+async function vidGo() {
+  if (vid.stage === "done") return closeVoiceId();
+  if (vid.stage === "pin" || vid.stage === "intro") {
+    const r = await api.voiceid_begin($("#vidPin").value);
+    if (!r.ok) return vidSet(vid.stage, { err: r.error === "wrong_pin" ? "WRONG PIN · CODE INCORRECT" : String(r.error).toUpperCase() });
+    vid.prompts = r.prompts; vid.idx = 0; vid.done = r.prompts.map(() => false);
+    return vidSet("record");
+  }
+  if (vid.stage !== "record") return;
+  const r = await api.voiceid_record(vid.idx);
+  if (!r.ok) return vidSet("record", { err: String(r.error).toUpperCase() });
+  vid.seq = r.seq; beep(660); vidSet("recording"); vidPoll();
+}
+async function vidPoll() {
+  const st = await api.voiceid_status();
+  $("#vidOrb span").style.transform = `scale(${1 + (st.level || 0) * 1.4})`;
+  if (st.state === "recording" || !st.result || st.result.seq !== vid.seq) { vid.timer = setTimeout(vidPoll, 70); return; }
+  $("#vidOrb span").style.transform = "";
+  vid.done = st.done;
+  const res = st.result;
+  if (!res.ok) {
+    const why = { too_short: "I DIDN'T HEAR ENOUGH · TRY AGAIN", too_long: "JUST THE WORD “ULTRON”, PLEASE", too_quiet: "TOO QUIET · A LITTLE LOUDER",
+      mic_error: "MICROPHONE ERROR · CHECK WINDOWS PRIVACY SETTINGS" }[res.reason] || String(res.reason).toUpperCase();
+    beep(220); return vidSet("record", { err: why });
+  }
+  const next = vid.done.findIndex((d) => !d);
+  if (next === -1) return vidFinish();
+  vid.idx = next; vidSet("record");
+  $("#vidOrb").classList.add("ok");
+  vid.timer = setTimeout(() => { if (vid.stage === "record") vidGo(); }, 900);   // flows on by itself
+}
+async function vidFinish() {
+  vidSet("saving");
+  const r = await api.voiceid_finish();
+  if (!r.ok) { vid.idx = 0; return vidSet("record", { err: `COULD NOT SAVE: ${String(r.error).toUpperCase()}` }); }
+  await tick();
+  const kws = r.kws_hits >= 2 ? "BOTH WAKE DETECTORS KNOW YOUR “ULTRON”" : "WAKE WORD MATCHED TO YOUR OWN PRONUNCIATION";
+  vidSet("done", { hint: `${kws} · VOICE MATCH ${(r.consistency * 100).toFixed(0)}%` });
+  speak("Voice ID complete. From now on, I answer only to you, sir.", "en");
+}
+async function vidForget() {
+  const r = await api.voiceid_forget($("#vidPin").value);
+  if (!r.ok) return vidSet("pin", { err: "TYPE YOUR PIN FIRST · TAPEZ VOTRE CODE" });
+  await tick(); closeVoiceId(); toast("Voice ID deleted, sir. · Empreinte vocale supprimée.");
+}
+
 /* ------------------------------------------------------------------ events */
 function bindUI() {
   $("#bar").addEventListener("click", expand);
@@ -481,6 +650,12 @@ function bindUI() {
   });
   $("#chatForm").addEventListener("submit", (e) => { e.preventDefault(); const i = $("#chatInput"); send(i.value); i.value = ""; });
   $("#btnMic").addEventListener("click", () => listen());
+  $("#lockMic").addEventListener("click", () => listen());
+  $("#chipVoice").addEventListener("click", openVoiceId);
+  $("#vidGo").addEventListener("click", vidGo);
+  $("#vidCancel").addEventListener("click", closeVoiceId);
+  $("#vidForget").addEventListener("click", vidForget);
+  $("#vidPin").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); vidGo(); } e.stopPropagation(); });
   $("#objForm").addEventListener("submit", async (e) => { e.preventDefault(); const i = $("#objInput"); if (i.value.trim()) { await api.add_objective(i.value); i.value = ""; tick(); } });
   $("#searchForm").addEventListener("submit", (e) => { e.preventDefault(); const i = $("#searchInput"); if (i.value.trim()) { send("search " + i.value); i.value = ""; } });
   document.querySelectorAll(".quick button").forEach((b) => b.addEventListener("click", async () => { await api.quick_timer(Number(b.dataset.min)); tick(); }));
@@ -496,6 +671,7 @@ function bindUI() {
   });
   $("#pinInput").addEventListener("input", (e) => { const v = e.target.value.replace(/\D/g, ""); e.target.value = ""; for (const c of v) pinKey(c); });
   document.addEventListener("keydown", (e) => {
+    if (document.body.classList.contains("vid-open")) { if (e.key === "Escape") closeVoiceId(); return; }
     if (document.body.classList.contains("locked") && mode === "full") {
       if (e.key === "Enter") { e.preventDefault(); pinKey("ok"); }
       else if (e.key === "Backspace") { e.preventDefault(); pinKey("del"); }
@@ -514,6 +690,7 @@ class DemoApi {
   constructor() {
     const now = Date.now() / 1000, p = new URLSearchParams(location.search);
     this.locked = p.get("mode") === "lock"; this.hasPin = p.get("mode") !== "setup";
+    this.enrolled = p.get("enrolled") !== "0";
     this.msgs = [
       [1, "user", "Ultron, ouvre Spotify et mets ma playlist focus.", "voice", null, now - 360],
       [2, "ultron", "Bien sûr, monsieur. Spotify est ouvert, la playlist « Focus » est en lecture.", "typed", "launched Spotify · playlist Focus", now - 355],
@@ -539,6 +716,10 @@ class DemoApi {
       brain: { status: "ready", model: "qwen2.5-3b-instruct-q4_k_m" }, memory_count: 12,
       voice: { status: "ready", voices: { en: "en_GB-alan-medium", fr: "fr_FR-tom-medium" } },
       listen: { status: "ready", state: "idle", model: "small" },
+      guard: { status: "ready", enrolled: this.enrolled, id_on: this.enrolled, kws: true, enrolling: false },
+      lock_reason: this.locked ? (new URLSearchParams(location.search).get("reason") || "voice") : null,
+      voice_unlock: this.locked && (new URLSearchParams(location.search).get("reason") || "voice") !== "strikes",
+      strikes: 0, max_strikes: 3,
       system: { cpu: 41, ram_used: 5.6, ram_total: 7.9 }, speak: false,
     };
   }
@@ -565,4 +746,19 @@ class DemoApi {
   async toggle_objective(id) { const o = this.objs.find((x) => x.id === id); if (o) o.done = o.done ? 0 : 1; }
   async delete_objective(id) { this.objs = this.objs.filter((x) => x.id !== id); }
   async delete_reminder(id) { this.rems = this.rems.filter((x) => x.id !== id); }
+  async voiceid_begin() {
+    this.vdone = Array(7).fill(false);
+    const P = ["Ultron", "Ultron", "Ultron", "Ultron, what's the weather in Rabat today?", "Ultron, mets un minuteur de dix minutes, s'il te plaît.",
+      "I'd like to listen to some music while I work tonight.", "Bonjour, c'est moi. Tu reconnais ma voix maintenant ?"];
+    return { ok: true, prompts: P.map((text, i) => ({ kind: i < 3 ? "wake" : i < 5 ? "cmd" : "other", text })) };
+  }
+  async voiceid_record(i) { this.vi = i; this.vt = Date.now(); this.vseq = (this.vseq || 0) + 1; return { ok: true, seq: this.vseq }; }
+  async voiceid_status() {
+    const t = Date.now() - this.vt;
+    if (t < 1500) return { state: "recording", level: 0.3 + 0.4 * Math.abs(Math.sin(t / 120)), result: null, done: this.vdone };
+    this.vdone[this.vi] = true;
+    return { state: "idle", level: 0, result: { seq: this.vseq, index: this.vi, ok: true, reason: "ok" }, done: this.vdone };
+  }
+  async voiceid_finish() { this.enrolled = true; return { ok: true, threshold: 0.45, consistency: 0.72, kws_hits: 4, kws_total: 5 }; }
+  async voiceid_cancel() {} async voiceid_forget() { this.enrolled = false; return { ok: true }; }
 }

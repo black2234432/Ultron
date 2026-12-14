@@ -166,6 +166,8 @@ class Listener:
         self.seq = 0
         self.result: dict | None = None
         self._transcribe = None
+        self._model_lock = threading.Lock()   # the wake word path also uses the model
+        self.last_audio: np.ndarray | None = None
         self._stop = threading.Event()
         self._cancel = threading.Event()
         self._lock = threading.Lock()
@@ -210,6 +212,14 @@ class Listener:
         self._cancel.set()
         self._stop.set()
 
+    def transcribe(self, audio: np.ndarray) -> tuple[str, str | None]:
+        """Transcribe a clip outside a session (used for "Ultron, <command>" in one breath)."""
+        if self.status != "ready":
+            return "", None
+        with self._model_lock:
+            text, lang = self._transcribe(np.asarray(audio, dtype=np.float32))
+        return clean_transcript(text), lang
+
     def poll(self) -> dict:
         return {"state": self.state, "level": round(self.level, 3), "seq": self.seq, "result": self.result}
 
@@ -248,9 +258,11 @@ class Listener:
 
         self.state, self.level = "transcribing", 0.0
         audio = np.concatenate(frames).astype(np.float32)
+        self.last_audio = audio
         try:
             t0 = time.time()
-            text, lang = self._transcribe(audio)
+            with self._model_lock:
+                text, lang = self._transcribe(audio)
             text = clean_transcript(text)
             print(f"[listen] {audio.size / SR:.1f}s of audio → {time.time() - t0:.1f}s: {text!r} ({lang})")
             self._finish(seq, text=text, lang=lang, reason="ok" if text else "no_speech",

@@ -7,6 +7,7 @@ Attributes start with "_" so pywebview does not try to expose them.
 from __future__ import annotations
 
 import itertools
+import json
 import os
 import subprocess
 import sys
@@ -22,7 +23,8 @@ from i18n import detect_lang, t
 from router import route, strip_wake
 from storage import Storage
 from voice import Voice
-from listen import Listener
+from listen import Listener, SR
+from guard import Gatekeeper
 from weather import Weather
 
 try:
@@ -56,6 +58,13 @@ class Api:
 
         sec = self._settings.get("security", {})
         self._locked = bool(sec.get("lock_on_start")) and self.has_pin()
+        # why it is locked: manual | start | voice (unknown voice, your voice unlocks) | strikes (PIN only)
+        self._lock_reason: str | None = "start" if self._locked else None
+        self._strikes = 0
+        self._pending_wake: tuple[float, object] | None = None   # "Ultron" heard, waiting for the command
+        self._vetted: dict | None = None
+        self._wake_busy = False
+        self._last_spoke = 0.0
 
         b = self._settings.get("brain", {})
         self._brain = Brain(
@@ -64,6 +73,8 @@ class Api:
         )
         self._voice = Voice(self._root / "models" / "voices", self._settings.get("voice", {}))
         self._listener = Listener(self._root / "models" / "whisper", self._settings.get("listen", {}))
+        self._gate = Gatekeeper(self._root, self._settings.get("wake", {}), self._settings.get("voice_id", {}),
+                                device=self._settings.get("listen", {}).get("device"))
         w = self._settings.get("weather", {})
         self._weather = Weather(w.get("cities", []), w.get("refresh_minutes", 15))
 
@@ -75,6 +86,7 @@ class Api:
         self._brain.load_async()
         self._voice.start()
         self._listener.load_async()
+        self._gate.start(on_wake=self._on_wake, paused=self._wake_paused)
         self._weather.start()
         if not self._store.messages_after(0, 1):
             self._store.add_message(
@@ -109,6 +121,7 @@ class Api:
         self._window.on_top = True
 
     def quit(self) -> None:
+        self._gate.stop()
         if self._window:
             self._window.destroy()
 
@@ -141,6 +154,11 @@ class Api:
             "now": now,
             "mode": self._mode,
             "locked": self._locked,
+            "lock_reason": self._lock_reason if self._locked else None,
+            "strikes": self._strikes,
+            "max_strikes": self._max_strikes,
+            "voice_unlock": self._voice_can_unlock(),
+            "guard": self._gate.snapshot(),
             "has_pin": self.has_pin(),
             "pin_blocked_for": max(0, round(self._pin_block_until - now)),
             "timers": timers,
@@ -216,8 +234,9 @@ class Api:
 
     # ------------------------------------------------------------------ ears (step 4)
     def start_listening(self) -> dict:
-        """Start recording your voice. Ultron stops talking first so it doesn't hear itself."""
-        if self._locked:
+        """Start recording your voice. Ultron stops talking first so it doesn't hear itself.
+        While locked by an unknown voice, this is how you prove it's you."""
+        if self._locked and not self._voice_can_unlock():
             return {"ok": False, "error": "locked"}
         self._voice.stop()
         return self._listener.start()
@@ -229,7 +248,34 @@ class Api:
         self._listener.cancel()
 
     def listen_status(self) -> dict:
-        return self._listener.poll()
+        st = self._listener.poll()
+        res = st.get("result")
+        if res and res.get("reason") == "ok":
+            if not self._vetted or self._vetted.get("seq") != res.get("seq"):
+                self._vetted = self._vet_listen(dict(res))
+            st["result"] = self._vetted
+        elif res and self._locked:
+            st["result"] = {k: v for k, v in res.items() if k != "text"}
+        return st
+
+    def _vet_listen(self, res: dict) -> dict:
+        """Push-to-talk / after "Ultron": is it really you?"""
+        audio = self._listener.last_audio
+        pend, self._pending_wake = self._pending_wake, None
+        if pend and time.time() - pend[0] < 20 and audio is not None:
+            import numpy as np
+            audio = np.concatenate([pend[1], audio])
+        verdict, score = self._gate.verify(audio) if audio is not None else (None, None)
+        res["voice_score"] = score
+        if verdict is False:
+            self._strike("listen", score)
+            return {**res, "text": "", "reason": "unknown_voice", "strikes": self._strikes,
+                    "final": self._lock_reason == "strikes"}
+        if verdict is True:
+            res["unlocked"] = self._owner_heard()
+        if self._locked:                      # no voice ID: only the PIN unlocks
+            return {**res, "text": "", "reason": "locked"}
+        return res
 
     def voice_level(self) -> dict:
         return {"speaking": self._voice.speaking, "level": round(self._voice.level, 3)}
@@ -252,7 +298,7 @@ class Api:
 
     def lock(self) -> None:
         if self.has_pin():
-            self._locked = True
+            self._locked, self._lock_reason = True, "manual"
 
     def open_url(self, url: str) -> None:
         threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
@@ -302,6 +348,126 @@ class Api:
     def delete_reminder(self, rem_id: int) -> None:
         self._store.delete_reminder(int(rem_id))
 
+    # ------------------------------------------------------------------ wake word, voice ID, strikes (step 5)
+    @property
+    def _max_strikes(self) -> int:
+        return int(self._gate.id_cfg.get("max_strikes", 3))
+
+    def _voice_can_unlock(self) -> bool:
+        return self._locked and self._lock_reason != "strikes" and self._gate.id_active
+
+    def _wake_paused(self) -> bool:
+        """The always-on ear rests while Ultron talks (so it can't hear itself) or is busy."""
+        now = time.time()
+        if self._voice.speaking:
+            self._last_spoke = now
+        return (now - self._last_spoke < 0.8 or self._listener.state != "idle" or self._wake_busy
+                or self._gate.enrolling or (self._locked and self._lock_reason == "strikes"))
+
+    def _push_js(self, name: str, payload: dict) -> None:
+        """Tell the dashboard something right away (no need to wait for the next poll)."""
+        if self._window:
+            try:
+                self._window.evaluate_js(f"window.ultron && window.ultron.{name}({json.dumps(payload)})")
+            except Exception as exc:  # noqa: BLE001
+                print(f"[ui] {name}: {exc}")
+
+    def _strike(self, source: str, score=None) -> None:
+        self._strikes += 1
+        mx = self._max_strikes
+        self._store.log("security", f"Unknown voice ({self._strikes}/{mx})")
+        print(f"[guard] unknown voice via {source}, score {score}, strike {self._strikes}/{mx}")
+        if not self.has_pin():
+            return
+        if self._strikes >= mx:
+            self._locked, self._lock_reason = True, "strikes"
+            self._store.log("security", "Voice locked: PIN required")
+            self._push_js("intruder", {"final": True, "strikes": self._strikes, "max": mx})
+        else:
+            if not (self._locked and self._lock_reason == "strikes"):
+                self._locked, self._lock_reason = True, "voice"
+            self._push_js("intruder", {"final": False, "strikes": self._strikes, "max": mx})
+
+    def _owner_heard(self) -> bool:
+        """Your voice was recognised: reset the strikes; unlock unless the PIN is required."""
+        self._strikes = 0
+        if self._locked and self._lock_reason != "strikes":
+            self._locked, self._lock_reason = False, None
+            self._store.log("security", "Unlocked by voice")
+            return True
+        return False
+
+    def _on_wake(self, audio, info: dict) -> None:
+        """Called by the always-on ear when a sentence starts with "Ultron"."""
+        if self._locked and self._lock_reason == "strikes":
+            return
+        self._wake_busy = True
+        try:
+            seconds = len(audio) / SR
+            wake_len = self._gate.print.wake_seconds if self._gate.print else 0.8
+            if seconds < wake_len + 0.7:
+                # just "Ultron": too short to judge the voice; ask for the command, judge both together
+                if self._locked and not self._voice_can_unlock():
+                    return
+                self._pending_wake = (time.time(), audio)
+                self._push_js("wake", {"mode": "listen", "locked": self._locked})
+                return
+            verdict, score = self._gate.verify(audio)
+            if verdict is False:
+                # a stranger: count it only if they clearly said "Ultron" (keyword spotter)
+                if info.get("kws"):
+                    self._strike("wake", score)
+                return
+            unlocked = self._owner_heard() if verdict else False
+            if self._locked:
+                return
+            text, lang = self._listener.transcribe(audio)
+            command = strip_wake(text) if text else ""
+            print(f"[guard] wake ({'kws' if info.get('kws') else 'match'}), voice {score}: {text!r}")
+            self._push_js("wake", {"mode": "command" if command else "listen", "text": text, "lang": lang,
+                                   "unlocked": unlocked})
+        finally:
+            self._wake_busy = False
+
+    def voiceid_begin(self, pin: str = "") -> dict:
+        """Voice set-up needs the PIN, so nobody else can register their voice."""
+        if self.has_pin():
+            if self._locked:
+                return {"ok": False, "error": "locked"}
+            try:
+                self._hasher.verify(self._store.get_setting("pin_hash"), pin or "")
+            except Exception:  # noqa: BLE001
+                return {"ok": False, "error": "wrong_pin"}
+        self._voice.stop()
+        return self._gate.enroll_begin()
+
+    def voiceid_record(self, index: int) -> dict:
+        self._voice.stop()
+        return self._gate.enroll_record(int(index))
+
+    def voiceid_status(self) -> dict:
+        return self._gate.enroll_status()
+
+    def voiceid_finish(self) -> dict:
+        r = self._gate.enroll_finish()
+        if r.get("ok"):
+            self._strikes = 0
+            self._store.log("security", "Voice ID set up")
+        return r
+
+    def voiceid_cancel(self) -> None:
+        self._gate.enroll_cancel()
+
+    def voiceid_forget(self, pin: str = "") -> dict:
+        if self.has_pin():
+            try:
+                self._hasher.verify(self._store.get_setting("pin_hash"), pin or "")
+            except Exception:  # noqa: BLE001
+                return {"ok": False, "error": "wrong_pin"}
+        self._gate.forget()
+        self._store.log("security", "Voice ID deleted")
+        return {"ok": True}
+
     # ------------------------------------------------------------------ PIN / lock
     def has_pin(self) -> bool:
         return bool(self._store.get_setting("pin_hash"))
@@ -325,7 +491,7 @@ class Api:
             return {"ok": False, "error": "blocked", "wait": round(self._pin_block_until - now)}
         stored = self._store.get_setting("pin_hash")
         if not stored or not self._hasher:
-            self._locked = False
+            self._locked, self._lock_reason, self._strikes = False, None, 0
             return {"ok": True}
         try:
             self._hasher.verify(stored, pin or "")
@@ -342,6 +508,6 @@ class Api:
         except Exception:  # noqa: BLE001 - corrupted hash etc.
             return {"ok": False, "error": "wrong", "left": 0}
         self._pin_fail = 0
-        self._locked = False
+        self._locked, self._lock_reason, self._strikes = False, None, 0
         self._store.log("security", "Unlocked with PIN")
         return {"ok": True}

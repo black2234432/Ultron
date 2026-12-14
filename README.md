@@ -43,6 +43,33 @@ On the first start, Ultron asks you to **create a PIN** (4–8 digits).
 
 To add apps or websites Ultron can open, edit **`config\apps.yaml`** in Notepad. Other settings (cities, model, PIN rules) are in **`config\settings.yaml`**.
 
+## Only your voice: wake word and voice ID
+
+**Set it up once** (about 1 minute, in a quiet room): click **Voice ID** at the top of the dashboard, type your PIN, then:
+1. say **"Ultron"** 3 times, the way you'll call him;
+2. read 4 short sentences (French and English) aloud.
+
+After that:
+
+| You do this | What happens |
+|---|---|
+| Say **"Ultron, ouvre Spotify"** (no key needed) | He checks it's your voice, then does it |
+| Say **"Ultron"**, wait for the beep, then speak | Same, in two steps |
+| Say **"Ultron, montre-toi"** / "show yourself" | Opens the dashboard |
+| Someone else says "Ultron…" | Ignored. The dashboard closes and locks; your voice ("Ultron") opens it again |
+| 3 unknown voices in a row | Voice unlocking stops. The dashboard opens **locked**: only your **PIN** unlocks it |
+
+- He only reacts when a sentence **starts** with "Ultron". He doesn't listen while he's talking.
+- The push-to-talk shortcut and the 🎙 button also check your voice.
+- Your voiceprint stays on your laptop (`data\voiceprint.npz`). To record it again or delete it: click **Voice ID** and type your PIN.
+
+| Setting (`config\settings.yaml`) | Effect |
+|---|---|
+| `wake: enabled: false` | turn off the "Ultron" wake word (keys and mic button still work) |
+| `voice_id: threshold: 0.5` | stricter voice check (default `auto`, tuned when you record your voice) |
+| `voice_id: max_strikes: 3` | unknown voices before only the PIN works |
+| `security: lock_on_start: true` | start locked: say "Ultron" or type the PIN |
+
 ## Talking to Ultron
 
 1. Press **`Ctrl + Shift + Space`** (works even when the dashboard is closed) or click the **🎙** button in the chat.
@@ -96,7 +123,8 @@ If the voice files are missing, a normal Windows voice reads the answers instead
 Everything stays on your laptop:
 
 - `data\ultron.db`: chat, objectives, reminders, memory and your PIN (stored as a secure hash, never in plain text)
-- `models\`: the AI brain, the voices and the speech recognition
+- `data\voiceprint.npz`: your voice ID (numbers describing your voice, not a recording)
+- `models\`: the AI brain, the voices, speech recognition and the wake word
 
 Only the weather (Open-Meteo), and searches you ask for, use the internet.
 
@@ -108,8 +136,8 @@ Only the weather (Open-Meteo), and searches you ask for, use the internet.
 | 2. Dashboard (liquid glass), top bar, PIN lock, typed chat, timers, reminders, objectives, weather, app opening, local AI brain | ✅ |
 | 3. Deep voice (Piper, FR + EN, offline) | ✅ |
 | 4. Voice input (Whisper, FR + EN, offline) | ✅ |
-| 5. Wake word "Ultron" + voice ID + 3-strike lock | ⏳ next |
-| 6. Spotify Premium control, volume, media keys | ⏳ |
+| 5. Wake word "Ultron" + voice ID + 3-strike lock | ✅ |
+| 6. Spotify Premium control, volume, media keys | ⏳ next |
 | 7. Background web search read aloud | ⏳ |
 | 8. Google Calendar + Telegram to your phone | ⏳ |
 
@@ -120,6 +148,9 @@ Only the weather (Open-Meteo), and searches you ask for, use the internet.
 - **Ultron doesn't hear you** (microphone error): Windows **Settings → Privacy → Microphone** → turn on *Allow desktop apps to access your microphone*. Check the right microphone is the default one in Windows sound settings.
 - **"Voice input not installed"** in the footer: run `setup.bat` again (it downloads Whisper, about 480 MB).
 - **Understanding is slow:** set `model: base` under `listen:` and run `.venv\Scripts\python scripts\download_whisper.py base`.
+- **"Ultron" isn't heard:** click **Voice ID** and record again, saying "Ultron" exactly as you do normally. Speak from where you usually sit.
+- **It doesn't recognise you** (you get locked out): record your voice ID again in the same room you use it in; or set `voice_id: threshold: 0.35` (more tolerant).
+- **"Voice ID · not installed"** at the top: run `setup.bat` again (step 7 downloads about 45 MB).
 - **Something looks wrong:** run `run_debug.bat` to see error messages.
 - **Run the tests:** `.venv\Scripts\python -m pytest tests`
 

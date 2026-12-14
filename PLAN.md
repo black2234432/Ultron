@@ -4,7 +4,7 @@ Personal voice assistant with a red & black dashboard, running locally on a Wind
 
 Concept images: `docs/concepts/`. Screenshots of the real app: `docs/screenshots/`.
 
-**Status:** steps 1–2 built (setup, liquid-glass dashboard, top bar, PIN lock, typed chat, timers, reminders, objectives, weather, app opening, local AI brain). Step 3 (deep Piper voice, FR + EN, deep & metallic filter, streaming, orb follows the voice) built. Step 4 (voice input: offline Whisper small, FR + EN, push-to-talk with Ctrl+Shift+Space or the mic button, silence endpointing) built. Next: step 5, wake word + voice ID + 3-strike lock.
+**Status:** steps 1–2 built (setup, liquid-glass dashboard, top bar, PIN lock, typed chat, timers, reminders, objectives, weather, app opening, local AI brain). Step 3 (deep Piper voice, FR + EN, deep & metallic filter, streaming, orb follows the voice) built. Step 4 (voice input: offline Whisper small, FR + EN, push-to-talk with Ctrl+Shift+Space or the mic button, silence endpointing) built. Step 5 (wake word "Ultron": English keyword spotter + match against your own recorded "Ultron" so French pronunciation works; CAM++ voice ID; unknown voice → dashboard closes and locks; 3 strikes → PIN only; voice set-up screen) built. Next: step 6, Spotify Premium control, volume, media keys.
 
 ---
 
@@ -50,8 +50,8 @@ Concept images: `docs/concepts/`. Screenshots of the real app: `docs/screenshots
 | Brain (LLM) | **Qwen2.5-3B-Instruct**, GGUF Q4_K_M, run with **llama-cpp-python** | ~2.2 GB RAM, good French and English, can call tools |
 | Fallback brain | Qwen2.5-1.5B-Instruct Q4 | If the 3B model feels slow |
 | Speech → text | **faster-whisper** `small` (int8), with `base` as fallback | Multilingual, runs on the CPU |
-| Wake word | **openWakeWord**, custom "Ultron" model | Tiny, always on |
-| Voice ID | ECAPA speaker-embedding model (ONNX) | Recognises your voice from ~5 short recordings |
+| Wake word | **sherpa-onnx keyword spotter** (English) + DTW match with your own recorded "Ultron" | Tiny, always on, no training needed |
+| Voice ID | CAM++ speaker-embedding model (ONNX, via sherpa-onnx) | Recognises your voice from 7 short recordings |
 | Voice output | **Piper** TTS: a deep male English voice and a male French voice, pitch lowered with a light "metal" filter | Fast on the CPU, sounds the same in both languages |
 | Memory | **SQLite** in `C:\Ultron\data` | Simple, local, one file |
 | PIN | Stored as an argon2 hash, never in plain text | |

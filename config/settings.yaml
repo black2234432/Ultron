@@ -43,10 +43,25 @@ listen:
   threads: 4
   device: null              # microphone: null = Windows default, or its name / number
 
+wake:
+  # Say "Ultron" (step 5). Always listening, fully offline; pauses while Ultron talks.
+  enabled: true
+  silence_seconds: 0.7      # pause that ends "Ultron, …"
+  max_seconds: 10
+  threads: 1
+  kws_threshold: auto       # English keyword spotter: 0.05 (hears more) – 0.4 (stricter); auto = tuned to your voice
+  match: auto               # match with your own recorded "Ultron"; auto = tuned during voice set-up
+
+voice_id:
+  # Only your voice commands Ultron. Click "Voice ID" at the top of the dashboard to record it.
+  enabled: true
+  threshold: auto           # 0.25 – 0.7, higher = stricter; auto = tuned during voice set-up
+  max_strikes: 3            # unknown voices in a row before only the PIN can unlock
+
 security:
   pin_min_length: 4
   pin_max_length: 8
-  lock_on_start: false     # becomes true once voice ID is installed (step 6)
+  lock_on_start: false     # true = start locked: say "Ultron" (your voice) or type the PIN
   max_pin_attempts: 5      # then wait 60 seconds
 
 ui:

@@ -15,7 +15,9 @@ from urllib.parse import quote_plus
 
 from i18n import detect_lang, fmt_duration, t
 
-WAKE_RE = re.compile(r"^\s*(?:hey\s+|ok\s+|dis\s+)?ultron\b[\s,!.:;-]*", re.IGNORECASE)
+# how Whisper may write "Ultron" (French and English pronunciations)
+WAKE_RE = re.compile(r"^\s*(?:hey\s+|ok\s+|dis\s+|eh\s+)?(?:ultr?ons?e?|altrons?|oultrons?|hultron)\b[\s,!.:;-]*",
+                     re.IGNORECASE)
 
 _UNITS = {
     "s": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1, "seconde": 1, "secondes": 1,
@@ -112,7 +114,7 @@ def route(raw: str, ctx: Context) -> Result | None:
     lang = detect_lang(text)
     low = text.lower()
 
-    for handler in (_stop, _lock, _timer, _reminder, _objective, _remember, _youtube, _search, _open):
+    for handler in (_stop, _lock, _show, _timer, _reminder, _objective, _remember, _youtube, _search, _open):
         res = handler(text, low, lang, ctx)
         if res:
             return res
@@ -134,6 +136,14 @@ def _lock(text, low, lang, ctx):
         ctx.lock()
         ctx.log("security", "Locked by owner")
         return Result(t(lang, "Locking down, sir.", "Verrouillage, monsieur."), lang, ["locked"])
+    return None
+
+
+def _show(text, low, lang, ctx):
+    if re.fullmatch(r"(show yourself|show (?:me )?(?:the |your )?dashboard|open (?:the |your )?dashboard|wake up|"
+                    r"montre[- ]toi|affiche[- ]toi|réveille[- ]toi|reveille[- ]toi|"
+                    r"(?:ouvre|affiche|montre)(?:[- ]moi)? (?:le |ton )?tableau de bord)[ .!]*", low):
+        return Result(t(lang, "At your service, sir.", "À votre service, monsieur."), lang, ["dashboard"], silent=True)
     return None
 
 

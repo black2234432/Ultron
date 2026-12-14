@@ -26,7 +26,7 @@
   <header class="glass pill top">
     <div class="logo">ULTRON<small>personal system · v1.0</small></div>
     <div class="chips">
-      <span class="chip" id="chipVoice"><i class="dot dim"></i>Voice ID · step 6</span>
+      <button class="chip" id="chipVoice" title="Set up or test your voice ID"><i class="dot dim"></i>Voice ID</button>
       <span class="chip"><i class="dot"></i>Core · local</span>
       <span class="chip">FR · EN</span>
       <span class="chip clock" id="clock">--</span>
@@ -141,6 +141,28 @@
     <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" maxlength="8">
     <p class="err" id="pinErr"></p>
     <div class="keypad" id="keypad"></div>
+    <button class="lock-mic" id="lockMic" type="button">
+      <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      <span>Speak to unlock · Parler</span></button>
+  </div>
+</div>
+
+<!-- ============ VOICE ID SET-UP (step 5) ============ -->
+<div id="vid">
+  <div class="glass lock-card vid-card">
+    <div class="vid-orb" id="vidOrb"><span></span></div>
+    <h1>VOICE ID</h1>
+    <p id="vidSub">ONLY YOUR VOICE WILL COMMAND ULTRON · SEULE VOTRE VOIX</p>
+    <div class="vid-steps" id="vidSteps"></div>
+    <div class="vid-prompt" id="vidPrompt"></div>
+    <p class="hint" id="vidHint"></p>
+    <input id="vidPin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN">
+    <p class="err" id="vidErr"></p>
+    <div class="vid-btns">
+      <button class="vbtn" id="vidCancel" type="button">Cancel</button>
+      <button class="vbtn primary" id="vidGo" type="button">Start</button>
+    </div>
+    <button class="vid-forget" id="vidForget" type="button">Delete my voice ID · Supprimer</button>
   </div>
 </div>
 
