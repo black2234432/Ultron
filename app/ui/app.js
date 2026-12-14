@@ -209,13 +209,33 @@ function renderWeather() {
 
 function renderLists() {
   const s = state.searches || [], a = state.activity || [];
+  const busyNow = s.some((x) => x.status === "searching" || x.status === "reading");
+  if (busyNow !== document.body.classList.contains("searching")) {
+    document.body.classList.toggle("searching", busyNow);
+    setOrbLabel();
+    if (mode === "bar" && !listening) setBarStatus(busyNow ? "Searching the web…" : "");
+  }
   const sig = JSON.stringify([s, a]);
   if ($("#searches").dataset.sig === sig) return;
   $("#searches").dataset.sig = sig;
-  $("#searches").innerHTML = s.length ? s.map((x) => `<div class="row"><b>${esc(x.text)}</b><span>${hhmm(x.ts)}</span></div>`).join("")
-    : `<div class="empty">Say “search …” or type below.</div>`;
+  $("#searches").innerHTML = s.length ? s.map(searchItem).join("")
+    : `<div class="empty">Say “Ultron, search …” or type below: he reads you the answer.</div>`;
   $("#activity").innerHTML = a.length ? a.map((x) => `<div class="row"><span>${esc(x.text)}</span><span>${hhmm(x.ts)}</span></div>`).join("")
     : `<div class="empty">Opened apps, phone messages and security events appear here.</div>`;
+}
+
+const openSearches = new Set();
+function searchItem(x) {
+  const n = (x.sources || []).length;
+  let body;
+  if (x.status === "searching") body = `<span class="srch-wait">Searching the web…</span>`;
+  else if (x.status === "reading") body = `<span class="srch-wait">Reading ${n} source${n === 1 ? "" : "s"}…</span>`;
+  else body = esc(x.answer || "");
+  const src = (x.sources || []).slice(0, 4).map((r) =>
+    `<button type="button" class="srch-src" data-src="${esc(r.url)}" title="${esc(r.title)}">${esc(r.source)}</button>`).join("");
+  return `<div class="srch ${esc(x.status)} ${openSearches.has(x.id) ? "open" : ""}" data-sid="${x.id}">
+    <div class="srch-q"><b>${esc(x.text)}</b><span>${hhmm(x.ts)}</span></div>
+    <div class="srch-a">${body}</div>${src && x.status === "done" ? `<div class="srch-links">${src}</div>` : ""}</div>`;
 }
 
 function renderMessages(msgs) {
@@ -489,7 +509,8 @@ async function stopSpeaking() {
 function setOrbLabel(txt) {
   const el = $("#orbState");
   if (el.classList.contains("greet") && !txt) return;
-  el.textContent = txt || (document.body.classList.contains("speaking") ? "SPEAKING" : "STANDING BY");
+  el.textContent = txt || (document.body.classList.contains("speaking") ? "SPEAKING"
+    : document.body.classList.contains("searching") ? "SEARCHING THE WEB" : "STANDING BY");
 }
 
 /* ------------------------------------------------------------------ waves, sounds, toast */
@@ -785,6 +806,15 @@ function bindUI() {
   $("#vidForget").addEventListener("click", vidForget);
   $("#vidPin").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); vidGo(); } e.stopPropagation(); });
   $("#objForm").addEventListener("submit", async (e) => { e.preventDefault(); const i = $("#objInput"); if (i.value.trim()) { await api.add_objective(i.value); i.value = ""; tick(); } });
+  $("#searches").addEventListener("click", (e) => {
+    const src = e.target.closest("[data-src]");
+    if (src) { e.stopPropagation(); api.open_source(src.dataset.src); return; }
+    const item = e.target.closest("[data-sid]");
+    if (!item) return;
+    const id = Number(item.dataset.sid);
+    if (openSearches.has(id)) openSearches.delete(id); else openSearches.add(id);
+    item.classList.toggle("open");
+  });
   $("#searchForm").addEventListener("submit", (e) => { e.preventDefault(); const i = $("#searchInput"); if (i.value.trim()) { send("search " + i.value); i.value = ""; } });
   document.querySelectorAll(".quick button").forEach((b) => b.addEventListener("click", async () => { await api.quick_timer(Number(b.dataset.min)); tick(); }));
   document.addEventListener("click", async (e) => {
@@ -820,6 +850,16 @@ class DemoApi {
     const now = Date.now() / 1000, p = new URLSearchParams(location.search);
     this.locked = p.get("mode") === "lock"; this.hasPin = p.get("mode") !== "setup";
     this.enrolled = p.get("enrolled") !== "0";
+    this.searches = [
+      { id: 2, text: "Qui a gagné le match du Raja hier ?", status: "done", ts: now - 4000, lang: "fr",
+        answer: "Le Raja a battu le Wydad 2-1 dimanche soir au stade Mohammed V, monsieur, grâce à un but dans les dernières minutes.",
+        sources: [{ source: "hespress.com", url: "https://www.hespress.com", title: "Raja 2-1 Wydad" }, { source: "le360.ma", url: "https://le360.ma", title: "Botola Pro" },
+          { source: "MAP Express", url: "https://www.mapexpress.ma", title: "Derby" }] },
+      { id: 1, text: "Price of RTX 5060 Morocco", status: "done", ts: now - 9000, lang: "en",
+        answer: "The RTX 5060 sells for about 3,900 to 4,400 dirhams in Moroccan shops, sir.",
+        sources: [{ source: "ultrapc.ma", url: "https://www.ultrapc.ma", title: "RTX 5060" }] },
+    ];
+    if (p.get("search") === "busy") this.searches.unshift({ id: 3, text: "Prix du bitcoin aujourd'hui", status: "reading", ts: now - 3, sources: [{}, {}, {}, {}, {}] });
     this.sp = p.get("spotify") !== "0"; this.playing = true; this.vol = 42; this.muted = false; this.pos = 74000; this.t0 = Date.now();
     this.msgs = [
       [1, "user", "Ultron, ouvre Spotify et mets ma playlist focus.", "voice", null, now - 360],
@@ -841,7 +881,7 @@ class DemoApi {
       weather: { cities: [
         { name: "Rabat", temp: 17, humidity: 72, wind: 14, desc_en: "Partly cloudy", tomorrow_min: 10, tomorrow_max: 18 },
         { name: "Salé", temp: 16, humidity: 78, wind: 15, desc_en: "Light rain", tomorrow_min: 9, tomorrow_max: 18 }] },
-      searches: [{ text: "Match Raja ce soir ?", ts: now - 4000 }, { text: "Price of RTX 5060 Morocco", ts: now - 9000 }],
+      searches: this.searches,
       activity: [{ text: "Opened Spotify", ts: now - 355 }, { text: "Unknown voice → ignored", ts: now - 6000 }, { text: "Started with Windows", ts: now - 9800 }],
       brain: { status: "ready", model: "qwen2.5-3b-instruct-q4_k_m" }, memory_count: 12,
       voice: { status: "ready", voices: { en: "en_GB-alan-medium", fr: "fr_FR-tom-medium" } },
@@ -910,5 +950,6 @@ class DemoApi {
     if (Date.now() - this.spAt < 2500) return { stage: "waiting" };
     this.sp = true; return { stage: "done", connected: true };
   }
+  async open_source() {}
   async spotify_cancel() {} async spotify_disconnect() { this.sp = false; return { ok: true }; } async open_spotify_dashboard() {}
 }

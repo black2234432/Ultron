@@ -28,6 +28,7 @@ from guard import Gatekeeper
 from pc import PC
 from spotify import Spotify, SpotifyError
 from weather import Weather
+from websearch import SearchError, WebSearch, fallback_answer, tidy_answer
 from urllib.parse import quote_plus
 
 try:
@@ -86,6 +87,9 @@ class Api:
                                 open_url=lambda url: self.open_url(url),
                                 launch_app=lambda: self._launch("spotify:"))
         self._vol_cache: tuple[float, dict] = (0.0, {"level": None, "muted": None})
+        # step 7: web search read aloud
+        self._web = WebSearch(self._settings.get("search", {}))
+        self._last_search: str | None = None
 
         if psutil:
             psutil.cpu_percent(None)  # prime the CPU counter
@@ -176,7 +180,7 @@ class Api:
             "messages": self._store.messages_after(int(after_msg_id or 0)) if not self._locked else [],
             "events": events if not self._locked else [],
             "weather": self._weather.snapshot(),
-            "searches": self._store.recent_activity(("search",), 4),
+            "searches": self._store.recent_searches(4),
             "activity": self._store.recent_activity(("app", "system", "phone", "security", "music", "pc"), 5),
             "music": {**self._spotify.cached_now(), "connected": self._spotify.connected} if not self._locked else {},
             "volume": self._volume_snapshot(),
@@ -454,6 +458,72 @@ class Api:
         finally:
             if hidden:
                 self._window.show()
+
+    # ------------------------------------------------------------------ web search + weather (step 7)
+    def web_search(self, query: str, lang: str = "en") -> dict:
+        """Start a search in the background. The answer arrives later as a chat message, read aloud."""
+        if not self._web.enabled:
+            return {"ok": False, "error": "disabled"}
+        sid = self._store.add_search(query, lang)
+        self._last_search = query
+        threading.Thread(target=self._run_search, args=(sid, query, lang), daemon=True, name="web-search").start()
+        return {"ok": True, "id": sid}
+
+    def _run_search(self, sid: int, query: str, lang: str) -> None:
+        t0 = time.time()
+        sources: list[dict] = []
+        try:
+            found = self._web.search(query, lang)
+            sources = [{k: r[k] for k in ("title", "url", "source", "date")} for r in found["results"]]
+            self._store.update_search(sid, "reading", sources=sources)
+            answer = None
+            try:
+                answer = self._brain.summarize(query, self._web.context(found["results"]), lang)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[search] brain failed: {exc}")
+            answer = tidy_answer(answer) if answer else fallback_answer(query, found["results"], lang)
+            status = "done"
+        except SearchError as e:
+            status = "error"
+            answer = {
+                "no_results": t(lang, f"I found nothing about {query}, sir.",
+                                f"Je n'ai rien trouvé sur « {query} », monsieur."),
+                "missing": t(lang, "Web search isn't installed yet, sir. Please run setup.bat again.",
+                             "La recherche web n'est pas encore installée, monsieur. Relancez setup.bat."),
+            }.get(e.code, t(lang, "I can't reach the internet right now, sir.",
+                            "Je n'arrive pas à joindre Internet pour le moment, monsieur."))
+        n = len(sources)
+        action = f"web · {n} sources" if status == "done" else "web search"
+        self._store.add_message("ultron", answer, source="system", action=action, lang=lang)
+        self.log("search", query)
+        self._push_event({"type": "search_done", "text": answer, "lang": lang, "id": sid, "ok": status == "done",
+                          "seconds": round(time.time() - t0, 1)})
+        self._store.update_search(sid, status, answer=answer, sources=sources)   # last: marks it finished
+
+    def open_last_search(self) -> str | None:
+        rows = self._store.recent_searches(1)
+        if not rows:
+            return None
+        url = "https://duckduckgo.com/?q=" + quote_plus(rows[0]["query"])
+        self.open_url(url)
+        return url
+
+    def open_source(self, url: str) -> None:
+        """Dashboard: a source link under a search answer."""
+        if isinstance(url, str) and url.startswith(("https://", "http://")):
+            self.open_url(url)
+
+    def weather(self, place: str | None = None, lang: str = "en") -> dict:
+        if not place:
+            cities = self._weather.snapshot().get("cities") or []
+            return {"ok": bool(cities), "cities": cities, **({} if cities else {"error": "offline"})}
+        try:
+            c = self._weather.lookup(place, lang)
+        except Exception:  # noqa: BLE001
+            return {"ok": False, "error": "offline"}
+        if not c:
+            return {"ok": False, "error": "not_found"}
+        return {"ok": True, "cities": [c]}
 
     # dashboard: the music strip and the Spotify set-up window
     def media_button(self, cmd: str) -> dict:

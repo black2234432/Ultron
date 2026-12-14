@@ -40,6 +40,9 @@ On the first start, Ultron asks you to **create a PIN** (4–8 digits).
 | volume 40 · louder · mute | volume à 40 · monte le son · coupe le son |
 | close Chrome · lock the computer · take a screenshot | ferme Chrome · verrouille l'ordinateur · fais une capture d'écran |
 | search best restaurants in Rabat | cherche meilleurs restaurants à Rabat |
+| who won the Raja match yesterday? | qui a gagné le match du Raja hier ? |
+| what's the news? · latest news about Morocco | les actualités · les dernières nouvelles du Raja |
+| what's the weather in Paris tomorrow? | quel temps fait-il à Marrakech demain ? |
 | search youtube tajine recipe | cherche sur youtube recette tajine |
 | remember that my mom's birthday is 3 January | souviens-toi que l'anniversaire de maman est le 3 janvier |
 | lock | verrouille |
@@ -158,6 +161,26 @@ No password or secret is stored: only a login token in `secrets\` on your laptop
 - The **music bar** under the orb shows the song, play / pause / next buttons and a Windows volume slider.
 - Apps Ultron can close are in `config\apps.yaml` (`process:` line). He won't close File Explorer: Windows needs it.
 
+## Web search, read aloud
+
+Ask anything that needs today's information. Ultron says "One moment, sir. I'm looking it up.", searches in the background (DuckDuckGo, Bing, Brave, Wikipedia… no account, no API key), reads the top results with the local AI brain and **tells you the answer in one or two sentences**, with the sources it used. You can keep talking to him meanwhile.
+
+| Say or type | What happens |
+|---|---|
+| "search best restaurants in Rabat" / "cherche meilleurs restaurants à Rabat" | Searches and reads the answer aloud |
+| "who won the Raja match yesterday?" / "qui a gagné le match du Raja hier ?" | Questions about results, prices, news or "today" go to the web by themselves |
+| "what's the news?" / "les actualités" | Today's top news (in French when you ask in French) |
+| "latest news about Morocco" / "les dernières nouvelles du Raja" | News from the past week first |
+| "open the results" / "ouvre les résultats" | Opens the full results page in your browser |
+| "what's the weather in Paris tomorrow?" / "météo à Marrakech" | Weather for any city, not only Rabat and Salé |
+
+![The web search card](docs/screenshots/web-search.png)
+
+- The **Web search** card shows each search: *Searching… → Reading 5 sources… → the answer*. Click an answer to see it all; click a source (e.g. `hespress.com`) to open that page.
+- Ordinary questions ("tell me a joke", "what's 5 plus 3?") stay with the offline brain: only the search goes online.
+- Only the words of your search leave the laptop. Answers and the search history are stored in `data\ultron.db`.
+- To turn web search off, set `enabled: false` under `search:` in `config\settings.yaml`: "search …" then just opens DuckDuckGo in your browser.
+
 ## Where your data lives
 
 Everything stays on your laptop:
@@ -179,8 +202,8 @@ Only the weather (Open-Meteo), Spotify, and searches you ask for, use the intern
 | 4. Voice input (Whisper, FR + EN, offline) | ✅ |
 | 5. Wake word "Ultron" + voice ID + 3-strike lock | ✅ |
 | 6. Spotify Premium control, volume, media keys, close apps, lock PC, screenshots | ✅ |
-| 7. Background web search read aloud | ⏳ next |
-| 8. Google Calendar + Telegram to your phone | ⏳ |
+| 7. Background web search read aloud, news, weather for any city | ✅ |
+| 8. Google Calendar + Telegram to your phone | ⏳ next |
 
 ## Troubleshooting
 
@@ -197,6 +220,9 @@ Only the weather (Open-Meteo), Spotify, and searches you ask for, use the intern
 - **Spotify: "needs Premium"** or **"refused":** Spotify only lets Premium accounts control playback, and since February 2026 the developer app's owner must have Premium too. Log in to the developer page with your Premium account.
 - **"Spotify isn't open on any device":** open Spotify once and log in; Ultron can then wake it up by himself.
 - **Volume doesn't change:** run `setup.bat` again (it installs `pycaw`); without it Ultron uses the volume keys, in steps of 2 %.
+- **Search says "I can't reach the internet right now":** check the Wi-Fi. If it keeps happening, a search engine may be refusing for a while: wait a minute and retry, or say "open the results".
+- **Search answers are slow** (more than 30 seconds): set `results: 3` under `search:` in `config\settings.yaml`, or use the smaller brain (see "Answers feel slow").
+- **"Web search isn't installed":** run `setup.bat` again (it installs `ddgs`).
 - **Something looks wrong:** run `run_debug.bat` to see error messages.
 - **Run the tests:** `.venv\Scripts\python -m pytest tests`
 

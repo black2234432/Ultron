@@ -4,6 +4,7 @@ Everything lives in one file (data/ultron.db) on the owner's laptop.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -44,6 +45,15 @@ CREATE TABLE IF NOT EXISTS activity (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     kind    TEXT NOT NULL,          -- 'app' | 'search' | 'system' | 'phone' | 'security'
     text    TEXT NOT NULL,
+    ts      REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS searches (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    query   TEXT NOT NULL,
+    lang    TEXT DEFAULT 'en',
+    status  TEXT DEFAULT 'searching', -- 'searching' | 'reading' | 'done' | 'error'
+    answer  TEXT,
+    sources TEXT,                     -- JSON list of {title, url, source, date}
     ts      REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (
@@ -182,3 +192,25 @@ class Storage:
             f"SELECT kind, text, ts FROM activity WHERE kind IN ({marks}) ORDER BY id DESC LIMIT ?",
             (*kinds, limit),
         )
+
+    # -- web searches (step 7) -------------------------------------------
+    def add_search(self, query: str, lang: str = "en") -> int:
+        cur = self._exec("INSERT INTO searches(query, lang, status, ts) VALUES(?,?,?,?)",
+                         (query, lang, "searching", time.time()))
+        return cur.lastrowid
+
+    def update_search(self, sid: int, status: str, answer: str | None = None,
+                      sources: list[dict] | None = None) -> None:
+        self._exec("UPDATE searches SET status=?, answer=COALESCE(?, answer), sources=COALESCE(?, sources) WHERE id=?",
+                   (status, answer, json.dumps(sources, ensure_ascii=False) if sources is not None else None, sid))
+
+    def recent_searches(self, limit: int = 4) -> list[dict]:
+        rows = self._all("SELECT id, query, lang, status, answer, sources, ts FROM searches ORDER BY id DESC LIMIT ?",
+                         (limit,))
+        for r in rows:
+            r["text"] = r["query"]  # the dashboard list shows "text"
+            try:
+                r["sources"] = json.loads(r["sources"]) if r["sources"] else []
+            except ValueError:
+                r["sources"] = []
+        return rows

@@ -65,6 +65,12 @@ spotify:
   redirect_uri: "http://127.0.0.1:8765/callback"   # paste exactly this in your Spotify app
   device: ""                # play on this device by name; empty = the active one, else this PC
 
+search:
+  # Step 7. "Ultron, search …" / "cherche …": Ultron looks it up and reads you a short answer.
+  enabled: true             # false = open the results in your browser instead
+  results: 5                # snippets the brain reads (more = slower answers)
+  timeout: 6                # seconds per search engine
+
 security:
   pin_min_length: 4
   pin_max_length: 8

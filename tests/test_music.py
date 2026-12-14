@@ -157,6 +157,7 @@ def api(tmp_path, monkeypatch):
     a._opened = []
     monkeypatch.setattr(a, "open_url", lambda url: a._opened.append(url))
     monkeypatch.setattr(a, "_launch", lambda target: a._opened.append(target))
+    a._web._search = lambda *args, **kw: []   # never search the real web in tests
     a._pc = FakePC()
     return a
 

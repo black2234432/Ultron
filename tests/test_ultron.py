@@ -24,6 +24,7 @@ def api(tmp_path, monkeypatch):
     a._opened = []
     monkeypatch.setattr(a, "open_url", lambda url: a._opened.append(url))
     monkeypatch.setattr(a, "_launch", lambda target: a._opened.append(target))
+    a._web._search = lambda *args, **kw: []   # never search the real web in tests
     return a
 
 
@@ -104,6 +105,7 @@ def test_open_app_and_unknown(api):
 
 
 def test_search_and_youtube_search(api):
+    api._web.enabled = False   # search switched off: results open in the browser (step 7 tests cover the rest)
     route("search best restaurants in Rabat", api)
     assert api._opened[-1].startswith("https://duckduckgo.com/?q=best+restaurants")
     route("cherche sur youtube recette tajine", api)

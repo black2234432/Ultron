@@ -93,6 +93,10 @@ class Context(Protocol):
     def music(self, cmd: str, value=None) -> dict: ...
     def set_volume(self, level: int | None = None, delta: int | None = None, mute: bool | None = None) -> dict: ...
     def pc_command(self, cmd: str, target: str | None = None) -> dict: ...
+    # step 7: the web and the weather
+    def web_search(self, query: str, lang: str) -> dict: ...
+    def open_last_search(self) -> str | None: ...
+    def weather(self, place: str | None, lang: str) -> dict: ...
 
 
 @dataclass
@@ -120,7 +124,7 @@ def route(raw: str, ctx: Context) -> Result | None:
     low = text.lower()
 
     for handler in (_stop, _pc, _lock, _show, _volume, _media, _timer, _reminder, _objective, _remember,
-                    _youtube, _music, _search, _close, _open):
+                    _weather, _youtube, _music, _results, _search, _live, _close, _open):
         res = handler(text, low, lang, ctx)
         if res:
             return res
@@ -589,19 +593,135 @@ def _youtube(text, low, lang, ctx):
                   lang, ["opened YouTube search"])
 
 
+SEARCH_RE = re.compile(
+    r"^(?:search(?:\s+(?:the web|the internet|online|on the internet|on google))?(?:\s+for)?|google|look up|"
+    r"find out(?:\s+about)?|check online|"
+    r"cherche(?:\s+sur\s+(?:internet|le web|google))?|recherche(?:\s+sur\s+(?:internet|le web|google))?|"
+    r"trouve(?:[- ]moi)?\s+sur\s+internet|renseigne[- ]toi\s+sur|regarde\s+sur\s+internet)\s+(.+)$", re.I)
+NEWS_ABOUT_RE = re.compile(
+    r"^(?:what(?:'s| is| are) the (?:latest )?news (?:about|on|from|in)|any news (?:about|on|from)|"
+    r"(?:the )?latest (?:news )?(?:about|on)|news (?:about|on|from)|"
+    r"(?:quelles sont |donne[- ]moi )?les (?:dernières |dernieres )?(?:nouvelles|actualités|actualites|actus|infos) "
+    r"(?:de|du|des|d'|sur|concernant|à propos de)|quoi de neuf (?:sur|avec|chez|à|au))\s*(.+)$", re.I)
+NEWS_BARE_RE = re.compile(
+    r"^(?:what(?:'s| is) the news|(?:the |today's )?news|(?:the )?headlines|what's new(?: in the world)?|"
+    r"(?:quelles sont )?les (?:dernières |dernieres )?(?:nouvelles|actualités|actualites|actus|infos)(?: du jour)?|"
+    r"quoi de neuf(?: dans le monde)?|les infos)[ ?.!]*$", re.I)
+LIVE_RE = re.compile(
+    r"\b(?:score|who won|who is winning|qui a gagné|qui a gagne|qui gagne|résultat du match|resultat du match|"
+    r"price of|prix (?:du|de la|de l'|des|d')|combien (?:coûte|coute|vaut)|how much (?:is|does|are|do)|exchange rate|"
+    r"taux de change|cours (?:du|de l'|de la|des)|stock price|latest|news|actualités?|actualites?|"
+    r"dernières nouvelles|dernieres nouvelles|release date|date de sortie)\b", re.I)
+QUESTION_RE = re.compile(
+    r"(?:\?\s*$)|^(?:what|who|when|where|which|how|is|are|did|does|do|quel|quelle|quels|quelles|qui|quand|où|ou|"
+    r"combien|est-ce|c'est quoi|comment)\b", re.I)
+RESULTS_RE = re.compile(
+    r"^(?:(?:open|show)(?: me)? (?:the |those )?(?:search )?(?:results|sources?|links?)|more details|"
+    r"(?:ouvre|montre)(?:[- ]moi)? (?:les |la )?(?:résultats|resultats|sources?|liens?)|plus de détails|plus de details)[ .!]*$",
+    re.I)
+
+
 def _search(text, low, lang, ctx):
-    m = re.match(
-        r"^(?:search(?:\s+the web)?(?:\s+for)?|google|look up|cherche(?:\s+sur\s+(?:internet|le web))?|recherche)\s+(.+)$",
-        text, re.IGNORECASE,
-    )
+    q = None
+    m = SEARCH_RE.match(text)
+    if m:
+        q = m.group(1).strip(" ?.!")
+    else:
+        m = NEWS_ABOUT_RE.match(text.strip(" ?.!"))
+        if m and m.group(1).strip():
+            q = t(lang, f"latest news {m.group(1).strip()}", f"actualités {m.group(1).strip()}")
+        elif NEWS_BARE_RE.match(text.strip()):
+            q = t(lang, "today's top news", "actualités du jour")
+    if not q:
+        return None
+    return _start_search(q, lang, ctx)
+
+
+def _live(text, low, lang, ctx):
+    """Questions only the internet can answer ("who won Raja's match?", "prix du bitcoin ?") -> search."""
+    if not (LIVE_RE.search(text) and QUESTION_RE.search(text.strip())):
+        return None
+    if re.search(r"\b(?:calendar|agenda|reminder|rappel|timer|minuteur|objective|objectif)\b", low):
+        return None
+    if re.search(r"\d\s*(?:[-+*/x×]|plus|minus|times|fois|moins|divided|divisé)\s*\d", low):
+        return None   # arithmetic: the brain does that instantly
+    return _start_search(text.strip(" ?.!"), lang, ctx)
+
+
+def _start_search(q: str, lang: str, ctx) -> Result:
+    res = ctx.web_search(q, lang)
+    if not res.get("ok"):
+        # search switched off (or not installed): the old way, in the browser
+        ctx.open_url("https://duckduckgo.com/?q=" + quote_plus(q))
+        ctx.log("search", q)
+        return Result(t(lang, f"Here are the results for {q}, sir.", f"Voici les résultats pour « {q} », monsieur."),
+                      lang, ["opened web search"])
+    return Result(t(lang, "One moment, sir. I'm looking it up.", "Un instant, monsieur, je me renseigne."),
+                  lang, ["searching the web"])
+
+
+def _results(text, low, lang, ctx):
+    if not RESULTS_RE.match(low.strip()):
+        return None
+    url = ctx.open_last_search()
+    if not url:
+        return Result(t(lang, "I haven't searched anything yet, sir.", "Je n'ai encore rien cherché, monsieur."), lang)
+    return Result(t(lang, "Here are the results, sir.", "Voici les résultats, monsieur."), lang, ["opened results"],
+                  silent=True)
+
+
+WEATHER_RE = re.compile(
+    r"\b(?:weather|météo|meteo|temperature|température|forecast|prévisions?|previsions?|quel temps|"
+    r"il (?:va )?fai(?:t|re) (?:chaud|froid|beau|combien)|is it (?:hot|cold|raining)|will it rain|rain(?:ing)? (?:today|tomorrow)|"
+    r"(?:va-t-il|est-ce qu'il va|il va) pleuvoir|il pleut|umbrella|parapluie)\b", re.I)
+_NOT_PLACE = {"ce", "cette", "the", "this", "today", "tomorrow", "tonight", "demain", "aujourd'hui", "moment",
+              "ce soir", "now", "maintenant", "la", "le", "my", "ma", "mon", "dehors", "outside"}
+_TIME_TAIL = re.compile(r"\s+(?:today|tomorrow|tonight|now|right now|this (?:morning|evening|week)|demain|"
+                        r"aujourd'hui|ce soir|maintenant|en ce moment|cette semaine)$", re.I)
+
+
+def parse_place(text: str) -> str | None:
+    m = re.search(r"\b(?:in|at|for|à|a|au|en|sur|pour|de)\s+([^\s?.!,;]+(?:[ -][^\s?.!,;]+){0,2})", text, re.I)
     if not m:
         return None
-    q = m.group(1).strip(" ?")
-    # Step 7 will search in the background and read the answer aloud.
-    ctx.open_url("https://duckduckgo.com/?q=" + quote_plus(q))
-    ctx.log("search", q)
-    return Result(t(lang, f"Here are the results for {q}, sir.", f"Voici les résultats pour « {q} », monsieur."),
-                  lang, ["opened web search"])
+    place = _TIME_TAIL.sub("", m.group(1).strip()).strip()
+    place = _TIME_TAIL.sub("", place).strip()
+    first = place.split()[0].lower() if place else ""
+    if not place or first in _NOT_PLACE or place.lower() in _NOT_PLACE:
+        return None
+    return place
+
+
+def _weather(text, low, lang, ctx):
+    if not WEATHER_RE.search(text) or len(text.split()) > 16:
+        return None
+    if re.match(r"^(?:search|cherche|recherche|google|look up)\b", low):
+        return None
+    place = parse_place(text)
+    tomorrow = bool(re.search(r"\b(?:tomorrow|demain)\b", low))
+    res = ctx.weather(place, lang)
+    if not res.get("ok"):
+        if res.get("error") == "not_found":
+            return Result(t(lang, f"I couldn't find a place called {place}, sir.",
+                            f"Je ne trouve pas de lieu appelé {place}, monsieur."), lang)
+        return Result(t(lang, "The weather isn't available right now, sir. I may be offline.",
+                        "La météo n'est pas disponible pour le moment, monsieur. Je suis peut-être hors ligne."), lang)
+    parts = [_weather_line(c, lang, tomorrow) for c in res["cities"]]
+    reply = " ".join(parts)
+    reply = reply[:-1] + t(lang, ", sir.", ", monsieur.") if reply.endswith(".") else reply
+    return Result(reply, lang, ["weather"])
+
+
+def _weather_line(c: dict, lang: str, tomorrow: bool) -> str:
+    name = c["name"]
+    if tomorrow:
+        desc = (c.get("tomorrow_fr") if lang == "fr" else c.get("tomorrow_en")) or ""
+        desc = f"{desc.lower()}, " if desc and desc != "—" else ""
+        return t(lang, f"Tomorrow in {name}: {desc}{c['tomorrow_min']} to {c['tomorrow_max']} degrees.",
+                 f"Demain à {name} : {desc}de {c['tomorrow_min']} à {c['tomorrow_max']} degrés.")
+    desc = (c.get("desc_fr") if lang == "fr" else c.get("desc_en")) or ""
+    return t(lang, f"In {name} it's {c['temp']} degrees, {desc.lower()}.",
+             f"À {name}, il fait {c['temp']} degrés, {desc.lower()}.")
 
 
 def _open(text, low, lang, ctx):
