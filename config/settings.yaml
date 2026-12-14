@@ -58,6 +58,13 @@ voice_id:
   threshold: auto           # 0.25 – 0.7, higher = stricter; auto = tuned during voice set-up
   max_strikes: 3            # unknown voices in a row before only the PIN can unlock
 
+spotify:
+  # Step 6. Click "Spotify" at the top of the dashboard to connect it (one time, needs Premium).
+  enabled: true
+  client_id: ""             # filled in for you when you connect from the dashboard
+  redirect_uri: "http://127.0.0.1:8765/callback"   # paste exactly this in your Spotify app
+  device: ""                # play on this device by name; empty = the active one, else this PC
+
 security:
   pin_min_length: 4
   pin_max_length: 8

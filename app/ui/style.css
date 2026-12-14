@@ -346,7 +346,7 @@ body.locked #lock { display: grid; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 
 /* ---------- step 5: voice ID chip, lock-screen mic, voice set-up ---------- */
-button.chip { font: inherit; color: inherit; cursor: pointer; }
+button.chip { font-family: inherit; color: var(--text-2); cursor: pointer; border: 0; }
 button.chip:hover { border-color: rgba(255,90,90,.55); color: #fff; }
 .chip.setup .dot { animation: blink 1.2s infinite; }
 .lock-mic { display: none; white-space: nowrap; margin: 22px auto 0; align-items: center; gap: 10px; padding: 12px 22px; border-radius: 999px; cursor: pointer;
@@ -391,3 +391,67 @@ body.mode-bar #vid { display: none !important; }
 .vid-forget { display: none; margin: 16px auto 0; background: none; border: 0; color: var(--text-3, rgba(255,255,255,.4)); font: inherit;
   font-size: 11px; letter-spacing: .14em; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
 .vid-card.can-forget .vid-forget { display: block; }
+
+/* ---------- step 6: now playing + volume strip, Spotify connection ---------- */
+.np { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; margin-top: 12px; height: 52px;
+  padding: 0 16px 0 7px; width: min(560px, 100%); }
+.np-art { width: 38px; height: 38px; flex: none; border-radius: 50%; display: grid; place-items: center; color: var(--red-hi);
+  background: radial-gradient(circle at 50% 60%, rgba(255,40,40,.3), rgba(40,0,0,.6) 70%) center / cover no-repeat;
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.25), 0 0 16px rgba(255,0,0,.25); border: 1px solid rgba(255,90,90,.35); }
+.np-art svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.np-art.has-art svg { display: none; }
+.np.playing .np-art.has-art { animation: spin 14s linear infinite; }
+.np-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; cursor: default; }
+.np-text b { font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-text small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .02em; }
+.np.off .np-text { cursor: pointer; }
+.np.off .np-text small { color: var(--red-hi); }
+.np-ctl { display: flex; align-items: center; gap: 4px; flex: none; }
+.np button { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--text-2); cursor: pointer;
+  background: transparent; border: 0; transition: color .15s, background .15s; }
+.np button:hover { color: #fff; background: rgba(255,255,255,.07); }
+.np button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; }
+.np .np-play { width: 36px; height: 36px; color: #fff; background: radial-gradient(circle at 40% 30%, #ff7a7a, var(--red) 45%, #7a0000);
+  box-shadow: 0 0 16px var(--red-glow), inset 0 1px 0 rgba(255,255,255,.4); }
+.np .np-play:hover { background: radial-gradient(circle at 40% 30%, #ff9a9a, var(--red) 50%, #8a0000); }
+.np .np-play svg { fill: currentColor; stroke-width: 2.4; }
+.np .np-play .i-pause { display: none; fill: none; }
+.np.playing .np-play .i-pause { display: block; } .np.playing .np-play .i-play { display: none; }
+.np-sep { width: 1px; height: 22px; background: rgba(255,255,255,.12); flex: none; }
+.np-mute .x { display: none; }
+.np.muted .np-mute .x { display: block; } .np.muted .np-mute .w { display: none; } .np.muted .np-mute { color: var(--red-hi); }
+#npVol { -webkit-appearance: none; appearance: none; width: 92px; height: 4px; border-radius: 4px; flex: none; cursor: pointer; outline: none;
+  background: linear-gradient(90deg, var(--red) 0 var(--v, 50%), rgba(255,255,255,.14) var(--v, 50%) 100%); }
+#npVol::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px var(--red); }
+#npVol:disabled { opacity: .35; cursor: default; }
+.np-pct { width: 34px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; flex: none; }
+.np-prog { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: linear-gradient(90deg, #7a0000, var(--red), #ff8080);
+  box-shadow: 0 0 8px var(--red-glow); transition: width 1s linear; }
+@media (max-height: 800px) { .np { height: 46px; margin-top: 8px; } .np-art { width: 32px; height: 32px; } }
+
+#spm { position: fixed; inset: 0; display: none; place-items: center; z-index: 60;
+  background: rgba(8,0,0,.55); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); }
+body.spm-open #spm { display: grid; }
+body.mode-bar #spm { display: none !important; }
+.sp-card { width: min(620px, 94vw); padding-top: 32px; }
+.sp-orb { width: 80px; height: 80px; margin-bottom: 16px; color: #fff; }
+.sp-orb svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 1.6; filter: drop-shadow(0 0 8px #f00); }
+.sp-orb.wait { animation: alertPulse 1.6s ease-in-out infinite; }
+.sp-steps { list-style: none; margin: 22px 0 0; padding: 0; text-align: left; display: flex; flex-direction: column; gap: 10px; }
+.sp-steps li { display: flex; align-items: center; gap: 12px; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.sp-steps li > b { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 12px; color: #fff;
+  background: rgba(255,40,40,.22); border: 1px solid rgba(255,90,90,.45); }
+.sp-steps li > span { flex: 1; }
+.sp-steps em { font-style: normal; color: #fff; }
+.sp-steps li.uri { padding-left: 36px; }
+.sp-steps code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; color: #fff; padding: 6px 12px; border-radius: 10px;
+  background: rgba(0,0,0,.4); border: 1px solid rgba(255,90,90,.3); user-select: all; }
+.vbtn.small { min-width: 78px; padding: 8px 14px; font-size: 11px; flex: none; }
+#spmId { display: block; margin: 18px auto 0; width: min(380px, 100%); text-align: center; font: inherit; font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 15px; letter-spacing: .06em; color: #fff; padding: 12px 16px; border-radius: 16px; background: rgba(0,0,0,.35);
+  border: 1px solid rgba(255,90,90,.35); outline: none; }
+#spmId:focus { border-color: var(--red); box-shadow: 0 0 18px rgba(255,0,0,.35); }
+.sp-msg { display: none; font-size: 21px; min-height: 0; margin-top: 18px; }
+.sp-card.busy .sp-steps, .sp-card.busy #spmId, .sp-card.ok .sp-steps, .sp-card.ok #spmId { display: none; }
+.sp-card.busy .sp-msg, .sp-card.ok .sp-msg { display: grid; }
+.sp-card.ok .vid-forget { display: block; }

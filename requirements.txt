@@ -9,4 +9,8 @@ sounddevice>=0.4.6
 numpy>=1.24
 faster-whisper>=1.1
 sherpa-onnx>=1.10
+spotipy>=2.24
+pycaw>=20240210; sys_platform == "win32"
+comtypes>=1.2; sys_platform == "win32"
+Pillow>=10.0
 pytest>=8.0

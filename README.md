@@ -35,6 +35,10 @@ On the first start, Ultron asks you to **create a PIN** (4–8 digits).
 | remind me in 20 minutes to stretch | rappelle-moi dans 20 minutes de m'étirer |
 | add objective read 30 pages | ajoute l'objectif lire 30 pages |
 | open spotify / chrome / youtube | ouvre spotify / chrome / youtube |
+| play my Focus playlist | mets ma playlist Focus |
+| pause · next · previous | pause · suivant · chanson précédente |
+| volume 40 · louder · mute | volume à 40 · monte le son · coupe le son |
+| close Chrome · lock the computer · take a screenshot | ferme Chrome · verrouille l'ordinateur · fais une capture d'écran |
 | search best restaurants in Rabat | cherche meilleurs restaurants à Rabat |
 | search youtube tajine recipe | cherche sur youtube recette tajine |
 | remember that my mom's birthday is 3 January | souviens-toi que l'anniversaire de maman est le 3 janvier |
@@ -118,15 +122,52 @@ When you like a sound, copy the printed values into `config\settings.yaml` (sect
 
 If the voice files are missing, a normal Windows voice reads the answers instead.
 
+## Music and PC control
+
+**Connect Spotify once** (about 3 minutes, needs your Premium account):
+1. Click **Spotify · connect** at the top of the dashboard (or the music bar under the orb).
+2. Click **Open**: the Spotify developer page opens. Log in and click **Create app** (any name and description).
+3. In **Redirect URIs** paste `http://127.0.0.1:8765/callback` (the **Copy** button copies it), tick **Web API**, save.
+4. Open the app's **Settings**, copy the **Client ID**, paste it in Ultron and click **Connect**.
+5. A Spotify page asks you to agree: click **Agree**. Done. Ultron says "Spotify is connected, sir."
+
+![Connecting Spotify](docs/screenshots/spotify-connect.png)
+
+No password or secret is stored: only a login token in `secrets\` on your laptop. To disconnect, click **Spotify · on**.
+
+| Say or type | What happens |
+|---|---|
+| "Ultron, play my Focus playlist" / "mets ma playlist Focus" | Your own playlist (Ultron finds the closest name) |
+| "play Daft Punk" / "joue Get Lucky de Daft Punk" | The artist, or the song |
+| "play the album Discovery" / "mets l'album Discovery" | The album |
+| "play some jazz" / "mets du rap" | A matching playlist |
+| "play my liked songs" / "mets mes titres likés" | Your Liked Songs |
+| "pause", "resume", "next", "previous" / "pause", "reprends", "suivant", "précédent" | Controls the music |
+| "what's playing?" / "c'est quoi cette chanson ?" | He tells you the song and artist |
+| "like this song" / "j'aime cette chanson" | Adds it to your Liked Songs |
+| "shuffle on" / "mode aléatoire" | Shuffle |
+| "ouvre Spotify et mets ma playlist Focus" | Both at once |
+| "volume 40", "louder", "a bit quieter", "mute" / "volume à 40", "monte le son", "baisse un peu le son", "coupe le son" | Windows volume |
+| "close Chrome" / "ferme Spotify" | Closes the app (like clicking its ✕) |
+| "lock the computer" / "verrouille l'ordinateur" | Locks Windows (`Win + L`) |
+| "take a screenshot" / "fais une capture d'écran" | Saved in **Pictures › Ultron** |
+| "hide" / "ferme-toi" | Back to the small bar |
+
+- If Spotify isn't open anywhere, Ultron starts it on your laptop and plays there. If it's playing on your phone, he controls the phone.
+- **Before you connect Spotify** (or with no internet): pause / next / previous still work with the keyboard media keys, and "play …" opens the search inside the Spotify app.
+- The **music bar** under the orb shows the song, play / pause / next buttons and a Windows volume slider.
+- Apps Ultron can close are in `config\apps.yaml` (`process:` line). He won't close File Explorer: Windows needs it.
+
 ## Where your data lives
 
 Everything stays on your laptop:
 
 - `data\ultron.db`: chat, objectives, reminders, memory and your PIN (stored as a secure hash, never in plain text)
 - `data\voiceprint.npz`: your voice ID (numbers describing your voice, not a recording)
+- `secrets\`: your Spotify Client ID and login token (delete the folder to disconnect)
 - `models\`: the AI brain, the voices, speech recognition and the wake word
 
-Only the weather (Open-Meteo), and searches you ask for, use the internet.
+Only the weather (Open-Meteo), Spotify, and searches you ask for, use the internet.
 
 ## Build progress
 
@@ -137,8 +178,8 @@ Only the weather (Open-Meteo), and searches you ask for, use the internet.
 | 3. Deep voice (Piper, FR + EN, offline) | ✅ |
 | 4. Voice input (Whisper, FR + EN, offline) | ✅ |
 | 5. Wake word "Ultron" + voice ID + 3-strike lock | ✅ |
-| 6. Spotify Premium control, volume, media keys | ⏳ next |
-| 7. Background web search read aloud | ⏳ |
+| 6. Spotify Premium control, volume, media keys, close apps, lock PC, screenshots | ✅ |
+| 7. Background web search read aloud | ⏳ next |
 | 8. Google Calendar + Telegram to your phone | ⏳ |
 
 ## Troubleshooting
@@ -151,6 +192,11 @@ Only the weather (Open-Meteo), and searches you ask for, use the internet.
 - **"Ultron" isn't heard:** click **Voice ID** and record again, saying "Ultron" exactly as you do normally. Speak from where you usually sit.
 - **It doesn't recognise you** (you get locked out): record your voice ID again in the same room you use it in; or set `voice_id: threshold: 0.35` (more tolerant).
 - **"Voice ID · not installed"** at the top: run `setup.bat` again (step 7 downloads about 45 MB).
+- **Spotify: "INVALID_CLIENT: Invalid redirect URI"** in the browser: in your Spotify app settings the redirect URI must be exactly `http://127.0.0.1:8765/callback` (not `localhost`).
+- **Spotify: "port 8765 is busy":** another program uses that port. In `config\settings.yaml` change `redirect_uri` to e.g. `http://127.0.0.1:8777/callback`, and add the same address in your Spotify app.
+- **Spotify: "needs Premium"** or **"refused":** Spotify only lets Premium accounts control playback, and since February 2026 the developer app's owner must have Premium too. Log in to the developer page with your Premium account.
+- **"Spotify isn't open on any device":** open Spotify once and log in; Ultron can then wake it up by himself.
+- **Volume doesn't change:** run `setup.bat` again (it installs `pycaw`); without it Ultron uses the volume keys, in steps of 2 %.
 - **Something looks wrong:** run `run_debug.bat` to see error messages.
 - **Run the tests:** `.venv\Scripts\python -m pytest tests`
 

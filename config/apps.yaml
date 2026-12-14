@@ -1,15 +1,18 @@
 # Apps and websites Ultron can open by voice or text.
 # "open" = a program or link Windows knows how to start, "url" = a website, "name" = how Ultron says it.
+# "process" = its .exe name(s), so "Ultron, close Spotify" works (see Task Manager > Details).
 # Add your own: copy a block, change the name, aliases and target.
 
 spotify:
   name: "Spotify"
   aliases: [spotify, ma musique, my music, music, musique]
   open: "spotify:"
+  process: [Spotify.exe]
 chrome:
   name: "Chrome"
   aliases: [chrome, google chrome, browser, navigateur, internet]
   open: "chrome"
+  process: [chrome.exe]
 youtube:
   name: "YouTube"
   aliases: [youtube, you tube]
@@ -30,19 +33,24 @@ notepad:
   name: "Notepad"
   aliases: [notepad, bloc-notes, bloc notes, notes]
   open: "notepad"
+  process: [notepad.exe]
 calculator:
   name: "Calculator"
   aliases: [calculator, calculatrice, calc]
   open: "calc"
+  process: [CalculatorApp.exe, Calculator.exe]
 explorer:
   name: "File Explorer"
   aliases: [file explorer, explorer, explorateur, mes fichiers, my files, files, fichiers]
   open: "explorer"
+  protected: true   # closing explorer.exe would also close the taskbar
 settings:
   name: "Settings"
   aliases: [settings, paramètres, parametres, réglages]
   open: "ms-settings:"
+  process: [SystemSettings.exe]
 task manager:
   name: "Task Manager"
   aliases: [task manager, gestionnaire des tâches, gestionnaire de taches]
   open: "taskmgr"
+  process: [Taskmgr.exe]

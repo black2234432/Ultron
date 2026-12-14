@@ -88,6 +88,11 @@ class Context(Protocol):
     def lock(self) -> None: ...
     def stop_speaking(self) -> None: ...
     def log(self, kind: str, text: str) -> None: ...
+    # step 6: music and PC control. Each returns {"ok": bool, ...}
+    def play_music(self, query: str, kind: str | None, by: str | None, mine: bool) -> dict: ...
+    def music(self, cmd: str, value=None) -> dict: ...
+    def set_volume(self, level: int | None = None, delta: int | None = None, mute: bool | None = None) -> dict: ...
+    def pc_command(self, cmd: str, target: str | None = None) -> dict: ...
 
 
 @dataclass
@@ -114,7 +119,8 @@ def route(raw: str, ctx: Context) -> Result | None:
     lang = detect_lang(text)
     low = text.lower()
 
-    for handler in (_stop, _lock, _show, _timer, _reminder, _objective, _remember, _youtube, _search, _open):
+    for handler in (_stop, _pc, _lock, _show, _volume, _media, _timer, _reminder, _objective, _remember,
+                    _youtube, _music, _search, _close, _open):
         res = handler(text, low, lang, ctx)
         if res:
             return res
@@ -144,7 +150,346 @@ def _show(text, low, lang, ctx):
                     r"montre[- ]toi|affiche[- ]toi|réveille[- ]toi|reveille[- ]toi|"
                     r"(?:ouvre|affiche|montre)(?:[- ]moi)? (?:le |ton )?tableau de bord)[ .!]*", low):
         return Result(t(lang, "At your service, sir.", "À votre service, monsieur."), lang, ["dashboard"], silent=True)
+    if re.fullmatch(r"(hide|hide yourself|minimi[sz]e(?: yourself)?|close (?:the |your )?dashboard|go away|"
+                    r"cache[- ]toi|réduis[- ]toi|reduis[- ]toi|ferme[- ]toi|"
+                    r"(?:ferme|cache|réduis|reduis) (?:le |ton )?tableau de bord)[ .!]*", low):
+        return Result(t(lang, "As you wish, sir.", "Comme vous voudrez, monsieur."), lang, ["collapse"], silent=True)
     return None
+
+
+# --- step 6: volume, music, PC ------------------------------------------------
+
+_POLITE = re.compile(r"[\s,]*(?:please|s'il te pla[iî]t|s'il vous pla[iî]t|stp|svp|merci)[\s.!]*$", re.I)
+_NUM = r"(\d{1,3})\s*(?:%|pour ?cents?|percent|per ?cent)?"
+VOL_SET_RE = re.compile(
+    r"^(?:(?:set|put|turn|change)\s+(?:the\s+)?(?:volume|sound)\s+(?:to|at)\s+|volume\s+(?:to\s+|at\s+|à\s+|a\s+|sur\s+)?|"
+    r"(?:mets?|mettre|règle|regle|régler|regler)\s+(?:le\s+)?(?:volume|son)\s+(?:à|a|sur)\s+|(?:son|volume)\s+(?:à|a)\s+)"
+    + _NUM + r"[\s.!]*$", re.I)
+VOL_MAX_RE = re.compile(r"^(?:max(?:imum)? volume|volume (?:au |to )?max(?:imum)?|(?:mets? )?(?:le )?(?:son|volume) à fond|"
+                        r"(?:mets? )?(?:le )?(?:son|volume) au max(?:imum)?|full volume)[\s.!]*$", re.I)
+VOL_UP_RE = re.compile(
+    r"\b(?:volume up|turn (?:it |the (?:volume|music|sound) )?up|turn up the (?:volume|music|sound)|louder|"
+    r"(?:increase|raise) (?:the )?(?:volume|sound)|monte[rz]? (?:un peu |encore )?(?:le )?(?:son|volume)|plus fort|"
+    r"augmente[rz]? (?:un peu |encore )?(?:le )?(?:son|volume))\b", re.I)
+VOL_DOWN_RE = re.compile(
+    r"\b(?:volume down|turn (?:it |the (?:volume|music|sound) )?down|turn down the (?:volume|music|sound)|quieter|softer|"
+    r"(?:decrease|lower|reduce) (?:the )?(?:volume|sound)|baisse[rz]? (?:un peu |encore )?(?:le )?(?:son|volume)|moins fort|"
+    r"diminue[rz]? (?:un peu |encore )?(?:le )?(?:son|volume))\b", re.I)
+MUTE_RE = re.compile(r"^(?:mute(?: (?:the )?(?:sound|volume|pc|computer|audio))?|coupe[rz]? le son|"
+                     r"(?:mets?|mettre) (?:le son |le pc )?en sourdine|sourdine)[\s.!]*$", re.I)
+UNMUTE_RE = re.compile(r"^(?:unmute(?: (?:the )?(?:sound|volume|pc|computer|audio))?|sound on|"
+                       r"(?:remets?|réactive|reactive|rétablis|retablis|rallume) le son|"
+                       r"(?:enlève|enleve|retire|désactive|desactive) (?:la )?sourdine)[\s.!]*$", re.I)
+
+
+def parse_volume(text: str) -> dict | None:
+    """-> {"level": n} | {"delta": ±n} | {"mute": bool} | None"""
+    low = _POLITE.sub("", text.lower()).strip(" .!")
+    if UNMUTE_RE.match(low):
+        return {"mute": False}
+    if MUTE_RE.match(low):
+        return {"mute": True}
+    m = VOL_SET_RE.match(low)
+    if m:
+        return {"level": max(0, min(100, int(m.group(1))))}
+    if VOL_MAX_RE.match(low):
+        return {"level": 100}
+    up, down = VOL_UP_RE.search(low), VOL_DOWN_RE.search(low)
+    if not (up or down) or len(low.split()) > 9:
+        return None
+    # bare "plus fort" / "louder" only as a short command, not inside a question ("qui est plus fort, Messi ou…")
+    if re.fullmatch(r"louder|quieter|softer|plus fort|moins fort", (up or down).group(0)) and len(low.split()) > 5:
+        return None
+    step = 10
+    m = re.search(r"\b(?:by|de)\s+" + _NUM, low)
+    if m:
+        step = int(m.group(1))
+    elif re.search(r"\b(?:a lot|much|way|beaucoup|bien plus|vraiment)\b", low):
+        step = 25
+    elif re.search(r"\b(?:a bit|a little|slightly|un peu|légèrement|legerement)\b", low):
+        step = 5
+    return {"delta": step if up else -step}
+
+
+def _volume(text, low, lang, ctx):
+    v = parse_volume(text)
+    if not v:
+        return None
+    res = ctx.set_volume(**v)
+    if not res.get("ok"):
+        return Result(t(lang, "I can't reach the volume on this system, sir.",
+                        "Je n'ai pas accès au volume sur ce système, monsieur."), lang)
+    level = res.get("level")
+    if "mute" in v:
+        reply = (t(lang, "Muted, sir.", "Son coupé, monsieur.") if v["mute"]
+                 else t(lang, "Sound is back, sir.", "Le son est rétabli, monsieur."))
+        return Result(reply, lang, ["muted" if v["mute"] else "unmuted"], silent=v["mute"])
+    if level is None:
+        reply = t(lang, "Louder, sir." if v.get("delta", 0) > 0 else "Quieter, sir.",
+                  "Plus fort, monsieur." if v.get("delta", 0) > 0 else "Moins fort, monsieur.")
+        return Result(reply, lang, ["volume"])
+    return Result(t(lang, f"Volume at {level} %, sir.", f"Volume à {level} %, monsieur."), lang, [f"volume {level}%"])
+
+
+_MEDIA = [
+    ("pause", re.compile(
+        r"^(?:pause|pause (?:the |la |le )?(?:music|song|track|musique|chanson|morceau|titre|spotify)|"
+        r"stop (?:the )?(?:music|song|track|spotify)|(?:mets?|mettre) (?:la musique |la chanson |spotify )?en pause|"
+        r"(?:arrête|arrete|arrêter|coupe|couper|stoppe) (?:la |le )?(?:musique|chanson|spotify|morceau)|"
+        r"pause (?:la )?musique)$")),
+    ("resume", re.compile(
+        r"^(?:resume|unpause|play|continue|resume (?:the )?(?:music|song|playback)|continue (?:the )?(?:music|song)|"
+        r"play (?:some )?music|(?:reprends|reprend|reprendre)(?:[- ]la)?(?: la)?(?: musique| lecture| chanson)?|"
+        r"(?:relance|remets|remet|rallume)[sz]? la musique|enlève la pause|enleve la pause|lecture|"
+        r"(?:mets?|mettre|joue) (?:de la |la )?musique)$")),
+    ("next", re.compile(
+        r"^(?:next|skip|next (?:song|track|one)|skip (?:this |the )?(?:song|track|one)?|play the next (?:song|track|one)|"
+        r"(?:la |le )?suivante?|(?:chanson|musique|titre|morceau|piste) suivante?|"
+        r"passe(?:r)? (?:à la suivante|au suivant|à la chanson suivante|cette chanson|la chanson|ce morceau|ce titre)|"
+        r"change (?:de|la) (?:chanson|musique|morceau)|"
+        r"(?:mets?|joue) (?:la |le )?(?:chanson |musique |titre |morceau )?suivante?)$")),
+    ("prev", re.compile(
+        r"^(?:previous|back|go back|previous (?:song|track|one)|last song|play the previous (?:song|track|one)|"
+        r"go back (?:a|one) (?:song|track)|(?:la |le )?précédente?|(?:la |le )?precedente?|"
+        r"(?:chanson|musique|titre|morceau|piste) (?:précédente?|precedente?|d'avant)|"
+        r"(?:reviens|revenir|retourne) (?:à la |a la )?(?:chanson |musique )?(?:précédente?|precedente?|d'avant)|"
+        r"(?:remets?|joue) (?:la |le )?(?:chanson |morceau |titre )?(?:précédente?|precedente?|d'avant))$")),
+    ("now", re.compile(
+        r"^(?:what(?:'s| is) (?:this|playing|this song|that song|the song)|what song is (?:this|that|playing)|"
+        r"which song is (?:this|that|playing)|who(?:'s| is) (?:singing|this)|who sings (?:this|that)(?: song)?|"
+        r"(?:what's|what is) playing(?: right now| now)?|"
+        r"c'est quoi (?:cette|la|ce) (?:chanson|musique|morceau|titre)|quelle est (?:cette|la) chanson|"
+        r"qu'est-ce qui (?:joue|passe)|qui chante(?: ça| ca| cette chanson)?|c'est quoi (?:le|ce) titre)$")),
+    ("like", re.compile(
+        r"^(?:(?:like|save|love) (?:this|the|that) (?:song|track)|i (?:like|love) this (?:song|track)|"
+        r"add (?:this|the) (?:song|track) to (?:my )?(?:liked songs|likes|favou?rites|library)|"
+        r"j'aime (?:bien |beaucoup )?(?:cette|la) chanson|j'adore (?:cette|la) chanson|"
+        r"(?:like|sauvegarde|enregistre|garde) (?:cette|la) chanson|(?:like|sauvegarde|enregistre) ce (?:titre|morceau)|"
+        r"ajoute (?:cette|la) chanson (?:à|a|aux|dans) (?:mes )?(?:titres likés|titres likes|favoris|coups de c(?:oe|œ)ur))$")),
+    ("shuffle", re.compile(
+        r"^(?:shuffle(?: on| off)?|turn (?:on|off) shuffle|shuffle (?:mode )?(?:on|off)|(?:stop|no) shuffl(?:e|ing)|"
+        r"(?:active|désactive|desactive|arrête|arrete|mets|enlève|enleve)?\s*(?:le |la )?(?:mode |lecture )?(?:aléatoire|aleatoire)"
+        r"(?: activée?| désactivée?)?)$")),
+]
+
+
+def parse_media(text: str) -> tuple[str, object] | None:
+    low = _POLITE.sub("", text.lower()).strip(" .!?")
+    low = re.sub(r"\s+(?:on|sur) spotify$", "", low)
+    for cmd, rx in _MEDIA:
+        if rx.match(low):
+            value = None
+            if cmd == "shuffle":
+                value = not re.search(r"\b(?:off|stop|no|désactive|desactive|arrête|arrete|enlève|enleve|désactivée?)\b", low)
+            return cmd, value
+    return None
+
+
+def _media(text, low, lang, ctx):
+    p = parse_media(text)
+    if not p:
+        return None
+    cmd, value = p
+    res = ctx.music(cmd, value)
+    if not res.get("ok"):
+        return Result(_music_error(res.get("error"), lang, cmd), lang)
+    if cmd == "now":
+        if not res.get("track"):
+            return Result(t(lang, "Nothing is playing on Spotify, sir.", "Rien ne joue sur Spotify, monsieur."), lang)
+        by = res.get("artist") or ""
+        return Result(t(lang, f"This is {res['track']} by {by}, sir.", f"C'est {res['track']}, de {by}, monsieur."),
+                      lang, ["now playing"])
+    if cmd == "like":
+        return Result(t(lang, f"Added {res.get('track') or 'it'} to your Liked Songs, sir.",
+                        f"{res.get('track') or 'Le titre'} est ajouté à vos titres likés, monsieur."), lang, ["♥ saved"])
+    if cmd == "shuffle":
+        return Result(t(lang, "Shuffle on, sir." if value else "Shuffle off, sir.",
+                        "Lecture aléatoire activée, monsieur." if value else "Lecture aléatoire désactivée, monsieur."),
+                      lang, ["shuffle " + ("on" if value else "off")])
+    replies = {
+        "pause": ("Paused, sir.", "En pause, monsieur."),
+        "resume": ("Resuming, sir.", "Je relance la musique, monsieur."),
+        "next": ("Next track, sir.", "Titre suivant, monsieur."),
+        "prev": ("Previous track, sir.", "Titre précédent, monsieur."),
+    }
+    en, fr = replies[cmd]
+    icons = {"pause": "⏸ pause", "resume": "▶ play", "next": "⏭ next", "prev": "⏮ previous"}
+    # quiet replies for quick media actions: the music says it all
+    return Result(t(lang, en, fr), lang, [icons[cmd]], silent=True)
+
+
+_PLAY_RE = re.compile(
+    r"^(?:play|put on|listen to|i want to (?:hear|listen to)|joue|jouer|mets|mettre|met|écoute|ecoute|"
+    r"je veux écouter|je veux ecouter|lance|lancer|start)\s+(.+)$", re.I)
+_NOT_MUSIC = re.compile(
+    r"^(?:un |une |le |la |l'|a |an |the )?(?:minuteur|timer|rappel|reminder|alarme|alarm|réveil|reveil|volume|son\b|"
+    r"pause|en pause|chrono|compte)", re.I)
+_MUSIC_CUE = re.compile(r"\b(?:playlist|album|song|track|music|chanson|musique|titre|morceau|artist|artiste|spotify|"
+                        r"liked|favou?rites|favoris|likés|likes)\b", re.I)
+
+
+def parse_play(text: str) -> dict | None:
+    """"play my Focus playlist" -> {"query": "Focus", "kind": "playlist", "by": None, "mine": True}"""
+    text = _POLITE.sub("", text.strip()).strip(" .!?")
+    m = _PLAY_RE.match(text)
+    if not m:
+        return None
+    verb = text.split()[0].lower()
+    rest = m.group(1).strip()
+    on_spotify = bool(re.search(r"\s+(?:on|sur|with|avec)\s+spotify$", rest, re.I))
+    rest = re.sub(r"\s+(?:on|sur|with|avec)\s+spotify$", "", rest, flags=re.I).strip()
+    if not rest or _NOT_MUSIC.match(rest):
+        return None
+    if verb in ("lance", "lancer", "start") and not (on_spotify or _MUSIC_CUE.search(rest)):
+        return None  # "lance Chrome" is for opening apps
+    low = rest.lower()
+    mine = bool(re.match(r"^(?:my|ma|mon|mes)\b", low))
+    bare = re.sub(r"^(?:my|ma|mon|mes|the|la|le|les|l')\s*", "", rest, flags=re.I)
+    from spotify import LIKED, norm  # noqa: PLC0415
+    if norm(bare) in {norm(x) for x in LIKED} or norm(rest) in {norm(x) for x in LIKED}:
+        return {"query": "liked songs", "kind": "liked", "by": None, "mine": True}
+    kind, by = None, None
+    if re.search(r"\bplaylist\b", low):
+        kind = "playlist"
+        q = re.sub(r"\b(?:my|ma|mon|the|la|le|a|une|un)\b\s*", "", rest, count=1, flags=re.I)
+        q = re.sub(r"\bplaylists?\b", "", q, flags=re.I)
+        q = re.sub(r"^\s*(?:called|named|appelée|appelee|nommée|nommee|qui s'appelle)\s+", "", q, flags=re.I)
+        q = re.sub(r"^\s*(?:de|d')\s*(?=\S)", "", q, flags=re.I) if re.match(r"^\s*(?:de|d')\s", q) else q
+        return {"query": q.strip(" '\"“”«»"), "kind": kind, "by": None, "mine": mine}
+    m = re.match(r"^(?:the |l'|l’|un |an |a )?album\s+(.+)$", rest, re.I)
+    if m:
+        kind, rest = "album", m.group(1)
+    else:
+        m = re.match(r"^(?:the |l'|l’)?(?:artist|artiste)\s+(.+)$", rest, re.I)
+        if m:
+            return {"query": m.group(1).strip(" '\""), "kind": "artist", "by": None, "mine": False}
+        m = re.match(r"^(?:the |la |le |this |cette |ce )?(?:song|track|chanson|titre|morceau)\s+(.+)$", rest, re.I)
+        if m:
+            kind, rest = "track", m.group(1)
+        else:
+            # "some jazz", "du rap", "de la musique classique", "songs by Daft Punk"
+            m = re.match(r"^(?:some|du|de la|de l'|des)\s+(?:music by |songs by |musique de |chansons de )?(.+)$",
+                         rest, re.I)
+            if m:
+                return {"query": m.group(1).strip(" '\""), "kind": "playlist", "by": None, "mine": False}
+            m = re.match(r"^(?:music|songs|something|musique|chansons|quelque chose) (?:by|de|d')\s*(.+)$", rest, re.I)
+            if m:
+                return {"query": m.group(1).strip(" '\""), "kind": "artist", "by": None, "mine": False}
+    parts = re.split(r"\s+(?:by|from|de|d'|par)\s+", rest, maxsplit=1, flags=re.I)
+    if len(parts) == 2 and parts[0] and parts[1] and len(parts[1].split()) <= 5:
+        rest, by = parts[0], parts[1]
+        kind = kind or "track"
+    q = rest.strip(" '\"“”«»")
+    if not q:
+        return None
+    return {"query": q, "kind": kind, "by": by.strip(" '\"") if by else None, "mine": mine}
+
+
+def _music(text, low, lang, ctx):
+    p = parse_play(text)
+    if not p:
+        return None
+    res = ctx.play_music(p["query"], p["kind"], p["by"], p["mine"])
+    return _music_result(res, p, lang)
+
+
+def _music_result(res: dict, p: dict, lang: str) -> Result:
+    what = p["query"] + (f" {t(lang, 'by', 'de')} {p['by']}" if p.get("by") else "")
+    if not res.get("ok"):
+        if res.get("error") == "not_found":
+            return Result(t(lang, f"I couldn't find {what} on Spotify, sir.",
+                            f"Je n'ai pas trouvé « {what} » sur Spotify, monsieur."), lang)
+        return Result(_music_error(res.get("error"), lang), lang)
+    if res.get("via") == "search":
+        return Result(t(lang, f"Spotify isn't connected to me yet, sir, so I've opened the search for {what}. "
+                              "Connect it from the dashboard and I'll press play myself.",
+                        f"Spotify n'est pas encore connecté, monsieur : j'ai ouvert la recherche « {what} ». "
+                        "Connectez-le depuis le tableau de bord et je lancerai la lecture moi-même."),
+                      lang, ["Spotify search"])
+    name, by, kind = res.get("name") or p["query"], res.get("by") or "", res.get("kind")
+    if kind == "liked":
+        reply = t(lang, "Playing your Liked Songs, sir.", "Je lance vos titres likés, monsieur.")
+    elif kind == "playlist":
+        reply = (t(lang, f"Playing your {name} playlist, sir.", f"Je lance votre playlist {name}, monsieur.")
+                 if res.get("mine") else
+                 t(lang, f"Playing the playlist {name}, sir.", f"Je lance la playlist {name}, monsieur."))
+    elif kind == "album":
+        reply = t(lang, f"Playing the album {name}" + (f" by {by}" if by else "") + ", sir.",
+                  f"Je lance l'album {name}" + (f" de {by}" if by else "") + ", monsieur.")
+    elif kind == "artist":
+        reply = t(lang, f"Playing {name}, sir.", f"Je lance {name}, monsieur.")
+    else:
+        reply = t(lang, f"Playing {name}" + (f" by {by}" if by else "") + ", sir.",
+                  f"Je lance {name}" + (f" de {by}" if by else "") + ", monsieur.")
+    return Result(reply, lang, [f"♫ {name}"])
+
+
+def _music_error(code: str | None, lang: str, cmd: str | None = None) -> str:
+    msgs = {
+        "no_device": ("Spotify isn't open on any device, sir. I've tried to start it; ask me again in a moment.",
+                      "Spotify n'est ouvert sur aucun appareil, monsieur. J'ai essayé de le lancer ; redemandez-moi dans un instant."),
+        "premium": ("Spotify says this needs a Premium account, sir.",
+                    "Spotify indique qu'il faut un compte Premium, monsieur."),
+        "auth": ("My access to Spotify has expired, sir. Please reconnect it from the dashboard.",
+                 "Mon accès à Spotify a expiré, monsieur. Reconnectez-le depuis le tableau de bord."),
+        "offline": ("I can't reach Spotify, sir. Is the internet connected?",
+                    "Je n'arrive pas à joindre Spotify, monsieur. Internet est-il connecté ?"),
+        "not_connected": ("That needs Spotify to be connected, sir. Click “Spotify” at the top of the dashboard.",
+                          "Il faut d'abord connecter Spotify, monsieur. Cliquez sur « Spotify » en haut du tableau de bord."),
+        "no_keys": ("I can't reach the media keys on this system, sir.",
+                    "Je n'ai pas accès aux touches multimédia sur ce système, monsieur."),
+        "not_found": ("Nothing is playing, sir.", "Rien ne joue, monsieur."),
+    }
+    en, fr = msgs.get(code or "", ("Spotify refused that request, sir.", "Spotify a refusé cette demande, monsieur."))
+    return t(lang, en, fr)
+
+
+LOCK_PC_RE = re.compile(
+    r"^(?:lock|verrouille[rz]?|bloque[rz]?)\s+(?:the |my |this |l'|l’|le |la |mon |ma |cet |cette |ce )?"
+    r"(?:computer|pc|laptop|screen|session|windows|ordinateur|ordi|écran|ecran|portable)\b", re.I)
+SHOT_RE = re.compile(r"\b(?:screenshot|screen ?shot|capture (?:d'|d’)?(?:é|e)cran|capture (?:de |l'|l’)(?:é|e)cran|"
+                     r"(?:take|grab) a (?:picture|capture) of (?:the|my) screen|"
+                     r"(?:fais|prends|faire|prendre) une capture)\b", re.I)
+
+
+def _pc(text, low, lang, ctx):
+    if LOCK_PC_RE.match(low):
+        res = ctx.pc_command("lock")
+        if not res.get("ok"):
+            return Result(t(lang, "I can't lock this computer, sir.", "Je ne peux pas verrouiller cet ordinateur, monsieur."),
+                          lang)
+        return Result(t(lang, "Locking the computer, sir.", "Je verrouille l'ordinateur, monsieur."), lang, ["PC locked"])
+    if SHOT_RE.search(low) and len(low.split()) <= 10:
+        res = ctx.pc_command("screenshot")
+        if not res.get("ok"):
+            return Result(t(lang, "I couldn't take the screenshot, sir.", "Je n'ai pas pu faire la capture, monsieur."), lang)
+        return Result(t(lang, "Screenshot saved in Pictures, Ultron folder, sir.",
+                        "Capture enregistrée dans Images, dossier Ultron, monsieur."), lang, ["screenshot"])
+    return None
+
+
+def _close(text, low, lang, ctx):
+    m = re.match(r"^(?:close|quit|exit|kill|ferme|fermer|quitte|quitter)\s+(.+)$", text, re.IGNORECASE)
+    if not m:
+        return None
+    target = _POLITE.sub("", m.group(1)).strip(" .!?")
+    res = ctx.pc_command("close", target)
+    if res.get("ok"):
+        return Result(t(lang, f"{res['name']} is closed, sir.", f"{res['name']} est fermé, monsieur."), lang,
+                      [f"closed {res['name']}"])
+    err = res.get("error")
+    if err == "not_running":
+        return Result(t(lang, f"{res['name']} isn't open, sir.", f"{res['name']} n'est pas ouvert, monsieur."), lang)
+    if err == "website":
+        return Result(t(lang, f"{res['name']} is a website, sir: I can only close apps, not browser tabs.",
+                        f"{res['name']} est un site web, monsieur : je ne ferme que les applications, pas les onglets."),
+                      lang)
+    if err == "protected":
+        return Result(t(lang, f"I'd rather not close {res['name']}, sir: Windows needs it.",
+                        f"Je préfère ne pas fermer {res['name']}, monsieur : Windows en a besoin."), lang)
+    return Result(t(lang, f"I don't know how to close “{target}” yet, sir. Add its process to config/apps.yaml.",
+                    f"Je ne sais pas encore fermer « {target} », monsieur. Ajoutez son processus dans config/apps.yaml."),
+                  lang)
 
 
 def _timer(text, low, lang, ctx):
@@ -275,10 +620,15 @@ def _open(text, low, lang, ctx):
         )
     ctx.log("app", f"Opened {opened}")
     reply = t(lang, f"{opened} is open, sir.", f"{opened} est ouvert, monsieur.")
-    if extra and re.search(r"playlist|song|music|chanson|musique|titre", extra, re.I):
-        reply += t(lang, " Playlist control arrives once Spotify is connected.",
-                   " Le contrôle des playlists arrivera quand Spotify sera connecté.")
-    return Result(reply, lang, [f"launched {opened}"])
+    actions = [f"launched {opened}"]
+    # "ouvre Spotify et mets ma playlist Focus", "open Spotify and play Daft Punk"
+    p = parse_play(extra) if extra else None
+    if p is None and extra and re.search(r"playlist|album|song|chanson|titre|morceau", extra, re.I):
+        p = parse_play("play " + extra)
+    if p:
+        music = _music_result(ctx.play_music(p["query"], p["kind"], p["by"], p["mine"]), p, lang)
+        return Result(music.reply, lang, actions + music.actions)
+    return Result(reply, lang, actions)
 
 
 def _split_and(rest: str) -> tuple[str, str]:

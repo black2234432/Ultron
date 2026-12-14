@@ -95,7 +95,8 @@ def test_objective_fr_and_en(api):
 
 def test_open_app_and_unknown(api):
     r = route("Ultron, ouvre Spotify et mets ma playlist focus", api)
-    assert "Spotify" in r.reply and api._opened == ["spotify:"]
+    # Spotify not connected: the app opens, then its own search for the playlist
+    assert "Spotify" in r.reply and api._opened == ["spotify:", "spotify:search:focus"]
     r = route("open youtube", api)
     assert api._opened[-1] == "https://www.youtube.com"
     r = route("open banana app", api)

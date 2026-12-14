@@ -27,6 +27,7 @@
     <div class="logo">ULTRON<small>personal system · v1.0</small></div>
     <div class="chips">
       <button class="chip" id="chipVoice" title="Set up or test your voice ID"><i class="dot dim"></i>Voice ID</button>
+      <button class="chip" id="chipSpotify" title="Connect Spotify"><i class="dot dim"></i>Spotify</button>
       <span class="chip"><i class="dot"></i>Core · local</span>
       <span class="chip">FR · EN</span>
       <span class="chip clock" id="clock">--</span>
@@ -70,6 +71,25 @@
         <canvas id="orbCanvas"></canvas>
       </div>
       <div class="orb-state"><div class="wave" id="waveL"></div><span id="orbState">STANDING BY</span><div class="wave" id="waveR"></div></div>
+
+      <!-- step 6: now playing + volume -->
+      <div class="np glass pill off" id="np">
+        <div class="np-art" id="npArt"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></div>
+        <div class="np-text" id="npText"><b id="npTitle">Spotify</b><small id="npSub">Not connected · click to connect</small></div>
+        <div class="np-ctl">
+          <button type="button" data-media="prev" title="Previous · Précédent"><svg viewBox="0 0 24 24"><path d="M7 6v12M18 6l-8 6 8 6z"/></svg></button>
+          <button type="button" data-media="toggle" class="np-play" id="npPlay" title="Play / pause">
+            <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>
+            <svg class="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+          <button type="button" data-media="next" title="Next · Suivant"><svg viewBox="0 0 24 24"><path d="M17 6v12M6 6l8 6-8 6z"/></svg></button>
+        </div>
+        <span class="np-sep"></span>
+        <button type="button" class="np-mute" id="npMute" title="Mute · Couper le son">
+          <svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="w" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="x" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+        <input type="range" id="npVol" min="0" max="100" step="1" value="50" title="Windows volume">
+        <span class="np-pct" id="npPct">--</span>
+        <i class="np-prog" id="npProg"></i>
+      </div>
     </div>
 
     <article class="glass card chat">
@@ -163,6 +183,32 @@
       <button class="vbtn primary" id="vidGo" type="button">Start</button>
     </div>
     <button class="vid-forget" id="vidForget" type="button">Delete my voice ID · Supprimer</button>
+  </div>
+</div>
+
+<!-- ============ SPOTIFY CONNECTION (step 6) ============ -->
+<div id="spm">
+  <div class="glass lock-card sp-card">
+    <div class="vid-orb sp-orb" id="spmOrb"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></div>
+    <h1>SPOTIFY</h1>
+    <p id="spmSub">LET ULTRON PRESS PLAY FOR YOU · PREMIUM</p>
+    <ol class="sp-steps" id="spmSteps">
+      <li><b>1</b><span>Open the Spotify developer dashboard and log in with your Premium account.</span>
+        <button class="vbtn small" id="spmOpen" type="button">Open</button></li>
+      <li><b>2</b><span>Create an app (any name). Under <em>Redirect URIs</em> add this address, tick <em>Web API</em>, then save.</span>
+        <button class="vbtn small" id="spmCopy" type="button" title="Copy">Copy</button></li>
+      <li class="uri"><code id="spmUri">http://127.0.0.1:8765/callback</code></li>
+      <li><b>3</b><span>Open the app's settings, copy its <em>Client ID</em> and paste it below. No secret needed.</span></li>
+    </ol>
+    <input id="spmId" placeholder="Client ID" maxlength="40" autocomplete="off" spellcheck="false">
+    <div class="vid-prompt sp-msg" id="spmMsg"></div>
+    <p class="hint" id="spmHint"></p>
+    <p class="err" id="spmErr"></p>
+    <div class="vid-btns">
+      <button class="vbtn" id="spmCancel" type="button">Cancel</button>
+      <button class="vbtn primary" id="spmGo" type="button">Connect</button>
+    </div>
+    <button class="vid-forget" id="spmForget" type="button">Disconnect Spotify · Déconnecter</button>
   </div>
 </div>
 

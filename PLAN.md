@@ -4,7 +4,7 @@ Personal voice assistant with a red & black dashboard, running locally on a Wind
 
 Concept images: `docs/concepts/`. Screenshots of the real app: `docs/screenshots/`.
 
-**Status:** steps 1–2 built (setup, liquid-glass dashboard, top bar, PIN lock, typed chat, timers, reminders, objectives, weather, app opening, local AI brain). Step 3 (deep Piper voice, FR + EN, deep & metallic filter, streaming, orb follows the voice) built. Step 4 (voice input: offline Whisper small, FR + EN, push-to-talk with Ctrl+Shift+Space or the mic button, silence endpointing) built. Step 5 (wake word "Ultron": English keyword spotter + match against your own recorded "Ultron" so French pronunciation works; CAM++ voice ID; unknown voice → dashboard closes and locks; 3 strikes → PIN only; voice set-up screen) built. Next: step 6, Spotify Premium control, volume, media keys.
+**Status:** steps 1–2 built (setup, liquid-glass dashboard, top bar, PIN lock, typed chat, timers, reminders, objectives, weather, app opening, local AI brain). Step 3 (deep Piper voice, FR + EN, deep & metallic filter, streaming, orb follows the voice) built. Step 4 (voice input: offline Whisper small, FR + EN, push-to-talk with Ctrl+Shift+Space or the mic button, silence endpointing) built. Step 5 (wake word "Ultron": English keyword spotter + match against your own recorded "Ultron" so French pronunciation works; CAM++ voice ID; unknown voice → dashboard closes and locks; 3 strikes → PIN only; voice set-up screen) built. Step 6 (Spotify Web API with PKCE, no secret: play playlist / song / artist / album / liked songs, pause, next, previous, like, shuffle, now playing; music bar with Windows volume slider; volume, mute and media keys by voice; close apps, lock the PC, screenshots; media keys and Spotify's own search when Spotify isn't connected) built. Next: step 7, background web search read aloud.
 
 ---
 
@@ -59,7 +59,7 @@ Concept images: `docs/concepts/`. Screenshots of the real app: `docs/screenshots
 | Search | DuckDuckGo search + page reader | Free, no account |
 | Calendar | Google Calendar API (OAuth, token stored locally) | Reminders reach the phone |
 | Phone messages | Telegram Bot API | Free and official |
-| Spotify | Spotify Web API (spotipy) | Needs Premium (you have it) |
+| Spotify | Spotify Web API (spotipy, PKCE: Client ID only, no secret) | Needs Premium (you have it) |
 | PC control | Windows commands + pycaw (volume) + media keys | |
 
 ## 4. How a request flows
@@ -144,7 +144,7 @@ Each phase ends with something you can test on your laptop.
 1. About **6 GB free disk space** and a working microphone.
 2. **Telegram:** create a bot with @BotFather and keep the bot token.
 3. **Google Cloud:** a free project with the Calendar API enabled and an OAuth "desktop app" credential.
-4. **Spotify Developer:** a free app (Client ID and Secret). Your Premium account is used for playback.
+4. **Spotify Developer:** a free app (only its Client ID is needed). Your Premium account is used for playback.
 5. A **PIN** of your choice, which you type during setup and which is never stored in plain text.
 6. About 2 minutes reading short sentences to record your voice ID.
 

@@ -7,7 +7,9 @@ _FR_WORDS = re.compile(
     r"\b(le|la|les|un|une|des|du|mets|mettre|ouvre|ouvrir|lance|minuteur|rappelle|ajoute|"
     r"cherche|recherche|souviens|retiens|verrouille|bonjour|bonsoir|salut|merci|quoi|"
     r"est-ce|c'est|qu'est|pour|moi|toi|dans|avec|quel|quelle|comment|pourquoi|aujourd'hui|"
-    r"demain|météo|heure|objectif|tâche|s'il|stp|svp|je|tu|nous|vous|mon|ma|mes)\b",
+    r"demain|météo|heure|objectif|tâche|s'il|stp|svp|je|tu|nous|vous|mon|ma|mes|"
+    r"joue|jouer|ferme|fermer|quitte|quitter|chanson|chansons|musique|suivant|suivante|titre|morceau|"
+    r"baisse|monte|coupe|reprends|passe|sourdine|capture|ordinateur|ordi|plus|moins|fort)\b",
     re.IGNORECASE,
 )
 _FR_CHARS = re.compile(r"[éèêàâçùûôîœ]", re.IGNORECASE)

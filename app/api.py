@@ -25,7 +25,10 @@ from storage import Storage
 from voice import Voice
 from listen import Listener, SR
 from guard import Gatekeeper
+from pc import PC
+from spotify import Spotify, SpotifyError
 from weather import Weather
+from urllib.parse import quote_plus
 
 try:
     import psutil
@@ -77,6 +80,12 @@ class Api:
                                 device=self._settings.get("listen", {}).get("device"))
         w = self._settings.get("weather", {})
         self._weather = Weather(w.get("cities", []), w.get("refresh_minutes", 15))
+        # step 6: music and PC control
+        self._pc = PC()
+        self._spotify = Spotify(self._root / "secrets", self._settings.get("spotify", {}),
+                                open_url=lambda url: self.open_url(url),
+                                launch_app=lambda: self._launch("spotify:"))
+        self._vol_cache: tuple[float, dict] = (0.0, {"level": None, "muted": None})
 
         if psutil:
             psutil.cpu_percent(None)  # prime the CPU counter
@@ -168,7 +177,9 @@ class Api:
             "events": events if not self._locked else [],
             "weather": self._weather.snapshot(),
             "searches": self._store.recent_activity(("search",), 4),
-            "activity": self._store.recent_activity(("app", "system", "phone", "security"), 5),
+            "activity": self._store.recent_activity(("app", "system", "phone", "security", "music", "pc"), 5),
+            "music": {**self._spotify.cached_now(), "connected": self._spotify.connected} if not self._locked else {},
+            "volume": self._volume_snapshot(),
             "brain": {"status": self._brain.status, "model": self._brain.model_name},
             "voice": self._voice.snapshot(),
             "listen": self._listener.snapshot(),
@@ -303,20 +314,28 @@ class Api:
     def open_url(self, url: str) -> None:
         threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
 
-    def open_target(self, name: str) -> str | None:
-        """Open an app/site from config/apps.yaml. Returns its display name, or None."""
-        wanted = name.lower().strip(" .!?")
-        wanted = wanted.removeprefix("the ").removeprefix("le ").removeprefix("la ").removeprefix("l'")
+    def _find_app(self, name: str) -> tuple[dict, str] | None:
+        """An app/site from config/apps.yaml by name or alias -> (its settings, display name)."""
+        wanted = (name or "").lower().strip(" .!?")
+        for art in ("the ", "le ", "la ", "l'", "l’", "my ", "mon ", "ma "):
+            wanted = wanted.removeprefix(art)
         for key, app in self._apps.items():
             names = [key.lower()] + [a.lower() for a in app.get("aliases", [])]
             if wanted in names or any(wanted.startswith(n + " ") for n in names):
-                display = app.get("name") or (key.title() if key.islower() else key)
-                if app.get("url"):
-                    self.open_url(app["url"])
-                else:
-                    self._launch(app["open"])
-                return display
+                return app, app.get("name") or (key.title() if key.islower() else key)
         return None
+
+    def open_target(self, name: str) -> str | None:
+        """Open an app/site from config/apps.yaml. Returns its display name, or None."""
+        found = self._find_app(name)
+        if not found:
+            return None
+        app, display = found
+        if app.get("url"):
+            self.open_url(app["url"])
+        else:
+            self._launch(app["open"])
+        return display
 
     @staticmethod
     def _launch(target: str) -> None:
@@ -326,6 +345,154 @@ class Api:
             subprocess.Popen(["open", target])
         else:
             subprocess.Popen(["xdg-open", target])
+
+    # ------------------------------------------------------------------ music + PC (step 6)
+    _KEYS = {"pause": "play_pause", "resume": "play_pause", "toggle": "play_pause", "next": "next", "prev": "prev"}
+
+    def play_music(self, query: str, kind: str | None = None, by: str | None = None, mine: bool = False) -> dict:
+        """Play on Spotify. Not connected: open Spotify's own search for it instead."""
+        if self._spotify.connected:
+            try:
+                res = self._spotify.play(query, kind, by, mine)
+                self.log("music", f"♫ {res.get('name') or 'Spotify'}" + (f" · {res['by']}" if res.get("by") else ""))
+                return {**res, "via": "spotify"}
+            except SpotifyError as e:
+                if e.code != "not_connected":
+                    return {"ok": False, "error": e.code}
+        if kind == "liked":
+            self._launch("spotify:collection:tracks")
+        else:
+            self._launch("spotify:search:" + quote_plus(" ".join(x for x in (query, by) if x)))
+        self.log("music", f"Spotify search: {query}")
+        return {"ok": True, "via": "search"}
+
+    def music(self, cmd: str, value=None) -> dict:
+        """pause | resume | toggle | next | prev | like | shuffle | now. Spotify first, media keys as backup."""
+        if cmd == "toggle" and self._spotify.connected:
+            cmd = "pause" if self._spotify.cached_now(60).get("playing") else "resume"
+        if self._spotify.connected:
+            try:
+                if cmd == "now":
+                    return {"ok": True, **self._spotify.now_playing(), "via": "spotify"}
+                res = self._spotify.control(cmd, value)
+                return {**res, "via": "spotify"}
+            except SpotifyError as e:
+                if cmd == "pause" and e.code == "refused":       # already paused
+                    return {"ok": True, "via": "spotify"}
+                if not (cmd in self._KEYS and e.code in ("offline", "no_device", "not_connected", "auth")):
+                    return {"ok": False, "error": e.code}
+        if cmd in self._KEYS:
+            ok = self._pc.key(self._KEYS[cmd])
+            return {"ok": ok, "via": "keys", **({} if ok else {"error": "no_keys"})}
+        return {"ok": False, "error": "not_connected"}
+
+    def set_volume(self, level: int | None = None, delta: int | None = None, mute: bool | None = None) -> dict:
+        """Windows master volume."""
+        if mute is not None:
+            ok = self._pc.mute(mute)
+            out = {"ok": ok, "level": None}
+        elif level is not None:
+            lv = self._pc.set_volume(level)
+            out = {"ok": lv is not None, "level": lv}
+        else:
+            before = self._pc.volume()["level"]
+            lv = self._pc.change_volume(int(delta or 0))
+            out = {"ok": lv is not None or before is None and sys.platform == "win32", "level": lv}
+        self._vol_cache = (0.0, self._vol_cache[1])
+        return out
+
+    def _volume_snapshot(self) -> dict:
+        at, snap = self._vol_cache
+        if time.time() - at > 2:
+            try:
+                snap = self._pc.volume()
+            except Exception:  # noqa: BLE001
+                snap = {"level": None, "muted": None}
+            self._vol_cache = (time.time(), snap)
+        return snap
+
+    def pc_command(self, cmd: str, target: str | None = None) -> dict:
+        if cmd == "lock":
+            ok = self._pc.lock()
+            if ok:
+                self.log("pc", "Locked the PC")
+            return {"ok": ok}
+        if cmd == "screenshot":
+            path = self._screenshot()
+            if path:
+                self.log("pc", f"Screenshot · {Path(path).name}")
+            return {"ok": bool(path), "path": str(path) if path else None}
+        if cmd == "close":
+            found = self._find_app(target or "")
+            if not found:
+                return {"ok": False, "error": "unknown"}
+            app, display = found
+            if app.get("protected"):
+                return {"ok": False, "error": "protected", "name": display}
+            procs = app.get("process")
+            procs = [procs] if isinstance(procs, str) else list(procs or [])
+            if not procs:
+                return {"ok": False, "error": "website" if app.get("url") else "unknown", "name": display}
+            if not self._pc.close_process(procs):
+                return {"ok": False, "error": "not_running", "name": display}
+            self.log("pc", f"Closed {display}")
+            return {"ok": True, "name": display}
+        raise ValueError(cmd)
+
+    def _screenshot(self):
+        """Hide Ultron for a moment so the picture shows what's behind it."""
+        hidden = False
+        if self._window is not None:
+            try:
+                self._window.hide()
+                hidden = True
+                time.sleep(0.35)
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            return self._pc.screenshot()
+        finally:
+            if hidden:
+                self._window.show()
+
+    # dashboard: the music strip and the Spotify set-up window
+    def media_button(self, cmd: str) -> dict:
+        if cmd not in ("toggle", "next", "prev", "like"):
+            return {"ok": False}
+        return self.music(cmd)
+
+    def volume_set(self, level: int) -> dict:
+        return self.set_volume(level=int(level))
+
+    def volume_mute(self, on: bool) -> dict:
+        return self.set_volume(mute=bool(on))
+
+    def spotify_status(self) -> dict:
+        return self._spotify.status()
+
+    def spotify_connect(self, client_id: str = "") -> dict:
+        if self._locked:
+            return {"ok": False, "error": "locked"}
+        return self._spotify.begin_connect(client_id)
+
+    def spotify_connect_status(self) -> dict:
+        st = self._spotify.connect_status()
+        if st.get("stage") == "done" and not getattr(self, "_spotify_logged", False):
+            self._spotify_logged = True
+            self.log("music", "Spotify connected")
+        return st
+
+    def spotify_cancel(self) -> None:
+        self._spotify.cancel_connect()
+
+    def spotify_disconnect(self) -> dict:
+        self._spotify.disconnect()
+        self._spotify_logged = False
+        self.log("music", "Spotify disconnected")
+        return {"ok": True}
+
+    def open_spotify_dashboard(self) -> None:
+        self.open_url("https://developer.spotify.com/dashboard")
 
     # ------------------------------------------------------------------ dashboard buttons
     def quick_timer(self, minutes: float) -> None:

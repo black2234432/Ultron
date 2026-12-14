@@ -103,6 +103,7 @@ async function tick() {
   renderMessages(state.messages || []);
   renderFooter();
   renderGuard();
+  renderMusic();
   for (const ev of state.events || []) onEvent(ev);
 }
 
@@ -340,6 +341,7 @@ async function send(text, source = "typed") {
     if (r && r.ok) {
       lang = r.lang;
       if (r.action === "dashboard" && mode !== "full") expand();
+      else if (r.action === "collapse") { if (mode === "full") collapse(); }
       else if (!r.silent) speak(r.reply, r.lang);
     }
   } catch (e) {
@@ -639,6 +641,119 @@ async function vidForget() {
   await tick(); closeVoiceId(); toast("Voice ID deleted, sir. · Empreinte vocale supprimée.");
 }
 
+/* ------------------------------------------------------------------ music + volume (step 6) */
+let volTimer = null, volDragging = false;
+function renderMusic() {
+  const m = state.music || {}, v = state.volume || {}, np = $("#np");
+  const chip = $("#chipSpotify");
+  chip.innerHTML = `<i class="dot ${m.connected ? "" : "dim"}"></i>Spotify · ${m.connected ? "on" : "connect"}`;
+  chip.classList.toggle("setup", !m.connected);
+  np.classList.toggle("off", !m.connected);
+  np.classList.toggle("playing", !!m.playing);
+  let title, sub;
+  if (!m.connected) { title = "Spotify"; sub = "Not connected · click to connect · media keys work"; }
+  else if (!m.track) { title = "Nothing playing"; sub = "Say “Ultron, play my Focus playlist”"; }
+  else { title = m.track; sub = [m.artist, m.device].filter(Boolean).join(" · "); }
+  $("#npTitle").textContent = title; $("#npSub").textContent = sub;
+  const art = $("#npArt"), url = m.connected && /^https:\/\//.test(m.art || "") ? m.art : "";
+  if (art.dataset.url !== url) {
+    art.dataset.url = url;
+    art.style.backgroundImage = url ? `url("${url.replace(/["\\]/g, "")}")` : "";
+    art.classList.toggle("has-art", !!url);
+  }
+  $("#npProg").style.width = m.connected && m.duration ? `${Math.min(100, (m.progress / m.duration) * 100)}%` : "0";
+  const slider = $("#npVol"), known = v.level !== null && v.level !== undefined;
+  slider.disabled = !known;
+  np.classList.toggle("muted", !!v.muted);
+  if (known && !volDragging && !volTimer) { slider.value = v.level; slider.style.setProperty("--v", `${v.level}%`); }
+  $("#npPct").textContent = known ? (v.muted ? "mute" : `${volDragging ? slider.value : v.level}%`) : "--";
+}
+async function mediaButton(cmd) {
+  const r = await api.media_button(cmd);
+  if (r && !r.ok && r.error) toast({ no_keys: "Media keys aren't available here, sir.", not_connected: "Connect Spotify first, sir.",
+    premium: "Spotify needs Premium for that, sir.", offline: "I can't reach Spotify, sir.", no_device: "Spotify isn't open on any device, sir." }[r.error]
+    || "Spotify refused that, sir.");
+  setTimeout(tick, 350);
+}
+function onVolume(e) {
+  const val = Number(e.target.value);
+  e.target.style.setProperty("--v", `${val}%`);
+  $("#npPct").textContent = `${val}%`;
+  clearTimeout(volTimer);
+  volTimer = setTimeout(async () => { await api.volume_set(val); volTimer = null; }, 90);
+}
+
+const spm = { stage: "setup", timer: null };
+async function openSpotify() {
+  if (state.locked) return;
+  document.body.classList.add("spm-open");
+  const st = await api.spotify_status();
+  $("#spmUri").textContent = st.redirect_uri || "http://127.0.0.1:8765/callback";
+  spmSet(st.connected ? "connected" : "setup");
+  if (!st.connected) setTimeout(() => $("#spmId").focus(), 60);
+}
+function closeSpotify() {
+  clearTimeout(spm.timer);
+  if (spm.stage === "waiting") api.spotify_cancel();
+  document.body.classList.remove("spm-open");
+}
+function spmSet(stage, extra = {}) {
+  spm.stage = stage;
+  const card = $(".sp-card"), go = $("#spmGo"), orb = $("#spmOrb");
+  card.classList.toggle("busy", stage === "waiting");
+  card.classList.toggle("ok", stage === "connected" || stage === "done");
+  orb.classList.toggle("wait", stage === "waiting");
+  orb.classList.toggle("ok", stage === "connected" || stage === "done");
+  $("#spmErr").textContent = extra.err || "";
+  go.disabled = false;
+  $("#spmCancel").style.display = stage === "connected" || stage === "done" ? "none" : "";
+  if (stage === "setup") {
+    $("#spmHint").textContent = "ONE TIME ONLY · YOUR LOGIN STAYS ON THIS PC";
+    go.textContent = "Connect";
+  } else if (stage === "waiting") {
+    $("#spmMsg").textContent = "Approve Ultron in your browser…";
+    $("#spmHint").textContent = "A SPOTIFY PAGE OPENED · CLICK “AGREE” · « ACCEPTER »";
+    go.textContent = "Waiting…"; go.disabled = true;
+  } else {
+    $("#spmMsg").textContent = stage === "done" ? "Connected, sir." : "Spotify is connected, sir.";
+    $("#spmHint").textContent = "TRY: “ULTRON, PLAY MY FOCUS PLAYLIST”";
+    go.textContent = "Close";
+  }
+}
+const SPM_ERR = {
+  bad_client_id: "THAT ISN'T A CLIENT ID · 32 LETTERS AND DIGITS", port_busy: "PORT 8765 IS BUSY · CLOSE THE OTHER APP, OR CHANGE redirect_uri IN settings.yaml",
+  missing_spotipy: "SPOTIFY SUPPORT IS NOT INSTALLED · RUN setup.bat AGAIN", timeout: "NO ANSWER FROM THE BROWSER · TRY AGAIN",
+  access_denied: "ACCESS NOT GRANTED", denied: "ACCESS NOT GRANTED", locked: "UNLOCK ULTRON FIRST",
+  token: "SPOTIFY REFUSED THE LOGIN · CHECK THE REDIRECT URI (STEP 2) AND THE CLIENT ID",
+};
+async function spmGo() {
+  if (spm.stage === "connected" || spm.stage === "done") return closeSpotify();
+  if (spm.stage !== "setup") return;
+  const r = await api.spotify_connect($("#spmId").value.trim());
+  if (!r.ok) return spmSet("setup", { err: SPM_ERR[r.error] || String(r.error).toUpperCase() });
+  spmSet("waiting"); spmPoll();
+}
+async function spmPoll() {
+  const st = await api.spotify_connect_status();
+  if (st.stage === "waiting") { spm.timer = setTimeout(spmPoll, 800); return; }
+  if (st.stage === "done") {
+    spmSet("done"); await tick();
+    speak("Spotify is connected, sir. Just ask for your music.", "en");
+    return;
+  }
+  if (spm.stage === "waiting") spmSet("setup", { err: SPM_ERR[st.error] || String(st.error || "ERROR").toUpperCase() });
+}
+async function spmForget() {
+  await api.spotify_disconnect(); await tick();
+  spmSet("setup"); toast("Spotify disconnected, sir. · Spotify déconnecté.");
+}
+async function copyUri() {
+  const txt = $("#spmUri").textContent;
+  try { await navigator.clipboard.writeText(txt); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($("#spmUri")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand("copy"); }
+  $("#spmCopy").textContent = "Copied ✓"; setTimeout(() => { $("#spmCopy").textContent = "Copy"; }, 1600);
+}
+
 /* ------------------------------------------------------------------ events */
 function bindUI() {
   $("#bar").addEventListener("click", expand);
@@ -652,6 +767,19 @@ function bindUI() {
   $("#btnMic").addEventListener("click", () => listen());
   $("#lockMic").addEventListener("click", () => listen());
   $("#chipVoice").addEventListener("click", openVoiceId);
+  $("#chipSpotify").addEventListener("click", openSpotify);
+  $("#npText").addEventListener("click", () => { if ($("#np").classList.contains("off")) openSpotify(); });
+  document.querySelectorAll("[data-media]").forEach((b) => b.addEventListener("click", () => mediaButton(b.dataset.media)));
+  $("#npMute").addEventListener("click", async () => { await api.volume_mute(!(state.volume || {}).muted); tick(); });
+  $("#npVol").addEventListener("input", onVolume);
+  $("#npVol").addEventListener("pointerdown", () => { volDragging = true; });
+  document.addEventListener("pointerup", () => { volDragging = false; });
+  $("#spmGo").addEventListener("click", spmGo);
+  $("#spmCancel").addEventListener("click", closeSpotify);
+  $("#spmForget").addEventListener("click", spmForget);
+  $("#spmOpen").addEventListener("click", () => api.open_spotify_dashboard());
+  $("#spmCopy").addEventListener("click", copyUri);
+  $("#spmId").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); spmGo(); } e.stopPropagation(); });
   $("#vidGo").addEventListener("click", vidGo);
   $("#vidCancel").addEventListener("click", closeVoiceId);
   $("#vidForget").addEventListener("click", vidForget);
@@ -672,6 +800,7 @@ function bindUI() {
   $("#pinInput").addEventListener("input", (e) => { const v = e.target.value.replace(/\D/g, ""); e.target.value = ""; for (const c of v) pinKey(c); });
   document.addEventListener("keydown", (e) => {
     if (document.body.classList.contains("vid-open")) { if (e.key === "Escape") closeVoiceId(); return; }
+    if (document.body.classList.contains("spm-open")) { if (e.key === "Escape") closeSpotify(); return; }
     if (document.body.classList.contains("locked") && mode === "full") {
       if (e.key === "Enter") { e.preventDefault(); pinKey("ok"); }
       else if (e.key === "Backspace") { e.preventDefault(); pinKey("del"); }
@@ -691,6 +820,7 @@ class DemoApi {
     const now = Date.now() / 1000, p = new URLSearchParams(location.search);
     this.locked = p.get("mode") === "lock"; this.hasPin = p.get("mode") !== "setup";
     this.enrolled = p.get("enrolled") !== "0";
+    this.sp = p.get("spotify") !== "0"; this.playing = true; this.vol = 42; this.muted = false; this.pos = 74000; this.t0 = Date.now();
     this.msgs = [
       [1, "user", "Ultron, ouvre Spotify et mets ma playlist focus.", "voice", null, now - 360],
       [2, "ultron", "Bien sûr, monsieur. Spotify est ouvert, la playlist « Focus » est en lecture.", "typed", "launched Spotify · playlist Focus", now - 355],
@@ -721,6 +851,9 @@ class DemoApi {
       voice_unlock: this.locked && (new URLSearchParams(location.search).get("reason") || "voice") !== "strikes",
       strikes: 0, max_strikes: 3,
       system: { cpu: 41, ram_used: 5.6, ram_total: 7.9 }, speak: false,
+      music: this.sp ? { connected: true, playing: this.playing, track: "Instant Crush", artist: "Daft Punk, Julian Casablancas", device: "LAPTOP-ULTRON",
+        art: "", duration: 337000, progress: this.pos + (this.playing ? Date.now() - this.t0 : 0) } : { connected: false },
+      volume: { level: this.vol, muted: this.muted },
     };
   }
   async send_message(text, source) {
@@ -761,4 +894,21 @@ class DemoApi {
   }
   async voiceid_finish() { this.enrolled = true; return { ok: true, threshold: 0.45, consistency: 0.72, kws_hits: 4, kws_total: 5 }; }
   async voiceid_cancel() {} async voiceid_forget() { this.enrolled = false; return { ok: true }; }
+  async media_button(cmd) {
+    if (cmd === "toggle") { this.pos += this.playing ? Date.now() - this.t0 : 0; this.t0 = Date.now(); this.playing = !this.playing; }
+    if (cmd === "next" || cmd === "prev") { this.pos = 0; this.t0 = Date.now(); }
+    return { ok: true };
+  }
+  async volume_set(v) { this.vol = v; this.muted = false; return { ok: true, level: v }; }
+  async volume_mute(on) { this.muted = on; return { ok: true }; }
+  async spotify_status() { return { connected: this.sp, redirect_uri: "http://127.0.0.1:8765/callback" }; }
+  async spotify_connect(id) {
+    if (!/^[0-9a-f]{32}$/i.test(id)) return { ok: false, error: "bad_client_id" };
+    this.spAt = Date.now(); return { ok: true };
+  }
+  async spotify_connect_status() {
+    if (Date.now() - this.spAt < 2500) return { stage: "waiting" };
+    this.sp = true; return { stage: "done", connected: true };
+  }
+  async spotify_cancel() {} async spotify_disconnect() { this.sp = false; return { ok: true }; } async open_spotify_dashboard() {}
 }
