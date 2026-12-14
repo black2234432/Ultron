@@ -22,6 +22,7 @@ On the first start, Ultron asks you to **create a PIN** (4–8 digits).
 | `Ctrl + Space` (anywhere) | Opens Ultron and puts the cursor in the chat box |
 | `Esc` or the **⌃** button | Back to the small bar |
 | 🔒 button or type "lock" | Locks Ultron; your PIN unlocks it |
+| `Esc` while Ultron talks, click the orb, or type "stop" / "tais-toi" | Ultron stops talking |
 
 ### Things you can type (French or English)
 
@@ -41,12 +42,42 @@ On the first start, Ultron asks you to **create a PIN** (4–8 digits).
 
 To add apps or websites Ultron can open, edit **`config\apps.yaml`** in Notepad. Other settings (cities, model, PIN rules) are in **`config\settings.yaml`**.
 
+## Ultron's voice
+
+Ultron speaks with a deep voice that runs offline:
+- **English:** British male voice (Piper `en_GB-alan-medium`)
+- **French:** male voice (Piper `fr_FR-tom-medium`)
+
+A filter lowers the pitch and adds a light metallic ring and a little echo.
+
+**Tune it** (Ultron doesn't need to be running):
+
+```
+.venv\Scripts\python scripts\voice_test.py                         # hear the current voice
+.venv\Scripts\python scripts\voice_test.py --pitch 0.78 --metal 0.5 # deeper and more robotic
+.venv\Scripts\python scripts\voice_test.py --clean                 # before and after the filter
+.venv\Scripts\python scripts\download_voices.py --extra            # get other voices…
+.venv\Scripts\python scripts\voice_test.py --compare               # …and compare them all
+```
+
+When you like a sound, copy the printed values into `config\settings.yaml` (section `voice:`) and restart Ultron.
+
+| Setting | Range | Effect |
+|---|---|---|
+| `pitch` | 0.75 – 1.0 | lower = deeper (0.84 default) |
+| `speed` | 0.8 – 1.3 | speaking speed |
+| `bass` | 0 – 1 | low-end weight |
+| `metal` | 0 – 1 | 0 = human, 1 = full robot |
+| `reverb` | 0 – 1 | room echo |
+
+If the voice files are missing, a normal Windows voice reads the answers instead.
+
 ## Where your data lives
 
 Everything stays on your laptop:
 
 - `data\ultron.db`: chat, objectives, reminders, memory and your PIN (stored as a secure hash, never in plain text)
-- `models\`: the AI brain
+- `models\`: the AI brain and the voices
 
 Only the weather (Open-Meteo), and searches you ask for, use the internet.
 
@@ -56,8 +87,8 @@ Only the weather (Open-Meteo), and searches you ask for, use the internet.
 |---|---|
 | 1. Setup scripts | ✅ |
 | 2. Dashboard (liquid glass), top bar, PIN lock, typed chat, timers, reminders, objectives, weather, app opening, local AI brain | ✅ |
-| 3. Deep voice (Piper, FR + EN) | ⏳ next. Until then a Windows voice reads the answers. |
-| 4. Voice input (Whisper) | ⏳ |
+| 3. Deep voice (Piper, FR + EN, offline) | ✅ |
+| 4. Voice input (Whisper) | ⏳ next |
 | 5. Wake word "Ultron" + voice ID + 3-strike lock | ⏳ |
 | 6. Spotify Premium control, volume, media keys | ⏳ |
 | 7. Background web search read aloud | ⏳ |

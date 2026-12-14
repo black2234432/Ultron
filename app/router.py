@@ -84,6 +84,7 @@ class Context(Protocol):
     def open_target(self, name: str) -> str | None: ...
     def open_url(self, url: str) -> None: ...
     def lock(self) -> None: ...
+    def stop_speaking(self) -> None: ...
     def log(self, kind: str, text: str) -> None: ...
 
 
@@ -92,6 +93,7 @@ class Result:
     reply: str
     lang: str
     actions: list[str] = field(default_factory=list)
+    silent: bool = False  # True = show the reply but don't speak it
 
     @property
     def action(self) -> str | None:
@@ -110,7 +112,7 @@ def route(raw: str, ctx: Context) -> Result | None:
     lang = detect_lang(text)
     low = text.lower()
 
-    for handler in (_lock, _timer, _reminder, _objective, _remember, _youtube, _search, _open):
+    for handler in (_stop, _lock, _timer, _reminder, _objective, _remember, _youtube, _search, _open):
         res = handler(text, low, lang, ctx)
         if res:
             return res
@@ -118,6 +120,14 @@ def route(raw: str, ctx: Context) -> Result | None:
 
 
 # --- handlers ----------------------------------------------------------------
+
+def _stop(text, low, lang, ctx):
+    if re.fullmatch(r"(stop|stop talking|be quiet|quiet|silence|shut up|enough|tais[- ]toi|chut|arrête|arrete|"
+                    r"arrête de parler|ça suffit|ca suffit)[ .!]*", low):
+        ctx.stop_speaking()
+        return Result(t(lang, "Of course, sir.", "Bien, monsieur."), lang, ["voice stopped"], silent=True)
+    return None
+
 
 def _lock(text, low, lang, ctx):
     if re.match(r"^(lock|lock (?:yourself|the dashboard|up)|verrouille(?:-toi)?|verrouiller)\b", low):

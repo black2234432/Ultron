@@ -17,6 +17,19 @@ brain:
   threads: 4          # your i5 has 4 physical cores
   context: 2048
 
+voice:
+  # Deep voice (step 3). Files live in models/voices/ (setup.bat downloads them).
+  enabled: true
+  en: "en_GB-alan-medium.onnx"     # British male, butler style
+  fr: "fr_FR-tom-medium.onnx"      # French male
+  pitch: 0.84    # lower = deeper. 0.90 light, 0.84 deep (default), 0.78 very deep
+  speed: 1.0     # 1.1 = 10% faster
+  bass: 0.35     # 0 to 1
+  metal: 0.30    # 0 = human, 1 = full robot
+  reverb: 0.20   # 0 = dry, 1 = big hall
+  volume: 0.90
+  # Try settings without restarting Ultron:  .venv\Scripts\python scripts\voice_test.py --pitch 0.8 --metal 0.5
+
 security:
   pin_min_length: 4
   pin_max_length: 8
@@ -26,4 +39,4 @@ security:
 ui:
   bar_width: 360
   bar_height: 56
-  speak_replies: true      # temporary Windows voice until the deep Piper voice (step 3)
+  speak_replies: true      # read answers aloud (deep voice; Windows voice only if the deep voice is missing)

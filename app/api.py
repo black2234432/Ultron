@@ -21,6 +21,7 @@ from brain import Brain
 from i18n import detect_lang, t
 from router import route, strip_wake
 from storage import Storage
+from voice import Voice
 from weather import Weather
 
 try:
@@ -60,6 +61,7 @@ class Api:
             self._root / "models" / b.get("model_file", "qwen2.5-3b-instruct-q4_k_m.gguf"),
             threads=b.get("threads"), ctx=b.get("context", 2048),
         )
+        self._voice = Voice(self._root / "models" / "voices", self._settings.get("voice", {}))
         w = self._settings.get("weather", {})
         self._weather = Weather(w.get("cities", []), w.get("refresh_minutes", 15))
 
@@ -69,6 +71,7 @@ class Api:
     # ------------------------------------------------------------------ lifecycle
     def _start_background(self) -> None:
         self._brain.load_async()
+        self._voice.start()
         self._weather.start()
         if not self._store.messages_after(0, 1):
             self._store.add_message(
@@ -146,6 +149,7 @@ class Api:
             "searches": self._store.recent_activity(("search",), 4),
             "activity": self._store.recent_activity(("app", "system", "phone", "security"), 5),
             "brain": {"status": self._brain.status, "model": self._brain.model_name},
+            "voice": self._voice.snapshot(),
             "memory_count": self._store.memory_count(),
             "system": system,
             "speak": bool(self._settings.get("ui", {}).get("speak_replies", True)),
@@ -181,8 +185,9 @@ class Api:
         self._store.add_message("user", text, source=source, lang=lang)
 
         result = route(text, self)
+        silent = False
         if result:
-            reply, action, lang = result.reply, result.action, result.lang
+            reply, action, lang, silent = result.reply, result.action, result.lang, result.silent
         else:
             try:
                 reply = self._brain.reply(
@@ -195,7 +200,18 @@ class Api:
                           f"Un problème est survenu dans mon cerveau, monsieur : {exc}")
             action = None
         msg_id = self._store.add_message("ultron", reply, source="typed", action=action, lang=lang)
-        return {"ok": True, "id": msg_id, "reply": reply, "lang": lang, "action": action}
+        return {"ok": True, "id": msg_id, "reply": reply, "lang": lang, "action": action, "silent": silent}
+
+    # ------------------------------------------------------------------ voice
+    def say(self, text: str, lang: str = "en") -> bool:
+        """Speak with the deep Piper voice. Returns False if it isn't available (JS then falls back)."""
+        return self._voice.say(text, lang)
+
+    def stop_speaking(self) -> None:
+        self._voice.stop()
+
+    def voice_level(self) -> dict:
+        return {"speaking": self._voice.speaking, "level": round(self._voice.level, 3)}
 
     # ------------------------------------------------------------------ router context
     def add_timer(self, seconds: float, label: str, lang: str | None = None) -> int:

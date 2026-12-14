@@ -214,6 +214,10 @@ function renderFooter() {
   const b = state.brain || {};
   const label = { ready: b.model, loading: "brain loading…", not_installed: "brain not installed · run setup", error: "brain error", idle: "brain idle" }[b.status] || b.status;
   $("#ftBrain").innerHTML = `<i class="dot ${b.status === "ready" ? "" : "dim"}"></i>${esc(label)} · ${state.memory_count || 0} memories`;
+  const v = state.voice || {};
+  const vl = { ready: "Deep voice · FR + EN", loading: "Voice loading…", not_installed: "Deep voice not installed · run setup", error: "Voice error", off: "Voice off", idle: "Voice idle" }[v.status] || "Voice —";
+  $("#ftVoice").innerHTML = `<i class="dot ${v.status === "ready" ? "" : "dim"}"></i>${esc(vl)}`;
+  $("#ftVoice").title = v.error || "";
 }
 
 /* ------------------------------------------------------------------ lock */
@@ -290,7 +294,7 @@ async function send(text, source = "typed") {
     const r = await api.send_message(text, source);
     tmp.remove(); typing.remove();
     await tick();
-    if (r && r.ok) { lang = r.lang; speak(r.reply, r.lang); }
+    if (r && r.ok) { lang = r.lang; if (!r.silent) speak(r.reply, r.lang); }
   } catch (e) {
     typing.remove(); console.error(e);
   } finally {
@@ -312,8 +316,16 @@ function pickVoice(l) {
   const male = list.find((v) => /paul|henri|claude|david|mark|guy|george|ryan|male/i.test(v.name));
   return male || list[0] || null;
 }
-function speak(text, l = "en") {
-  if (!state || state.speak === false || !("speechSynthesis" in window) || !text) return;
+async function speak(text, l = "en") {
+  if (!state || state.speak === false || !text) return;
+  // 1) Ultron's own deep voice (Piper, Python side)
+  if (state.voice && state.voice.status === "ready") {
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+    const ok = await api.say(text, l);
+    if (ok) { followVoice(); return; }
+  }
+  // 2) fallback: a Windows voice, until the deep voice is installed
+  if (!("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice(l); if (v) u.voice = v;
@@ -322,6 +334,33 @@ function speak(text, l = "en") {
   u.onstart = () => { document.body.classList.add("speaking"); setOrbLabel("SPEAKING"); };
   u.onend = u.onerror = () => { document.body.classList.remove("speaking"); setOrbLabel(); };
   speechSynthesis.speak(u);
+}
+
+/* follow the real loudness of the deep voice to animate the orb and waves */
+let voiceLevel = 0, following = false;
+async function followVoice() {
+  if (following) return;
+  following = true;
+  document.body.classList.add("speaking", "voice-live"); setOrbLabel("SPEAKING");
+  let quiet = 0;
+  const started = Date.now();
+  while (following) {
+    let r;
+    try { r = await api.voice_level(); } catch (e) { break; }
+    voiceLevel = r.level || 0;
+    const core = document.querySelector(".core");
+    if (core) { core.style.transform = `scale(${1 + voiceLevel * 0.28})`; core.style.filter = `brightness(${1 + voiceLevel * 0.8})`; }
+    if (!r.speaking) { if (++quiet > 4 && Date.now() - started > 600) break; } else quiet = 0;
+    await new Promise((res) => setTimeout(res, 80));
+  }
+  following = false; voiceLevel = 0;
+  const core = document.querySelector(".core"); if (core) { core.style.transform = ""; core.style.filter = ""; }
+  document.body.classList.remove("speaking", "voice-live"); setOrbLabel();
+}
+async function stopSpeaking() {
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  try { await api.stop_speaking(); } catch (e) { /* demo */ }
+  following = false;
 }
 function setOrbLabel(txt) {
   const el = $("#orbState");
@@ -336,7 +375,8 @@ function buildWaves() {
 function animateWaves() {
   const active = document.body.classList.contains("speaking") || document.body.classList.contains("thinking");
   document.querySelectorAll(".wave i").forEach((i, n) => {
-    i.style.height = active ? `${4 + Math.random() * 20}px` : `${4 + Math.abs(Math.sin(Date.now() / 600 + n * 0.6)) * 5}px`;
+    const amp = following ? 3 + voiceLevel * 26 : 20;
+    i.style.height = active ? `${4 + Math.random() * amp}px` : `${4 + Math.abs(Math.sin(Date.now() / 600 + n * 0.6)) * 5}px`;
   });
 }
 let audio;
@@ -361,6 +401,7 @@ function toast(text) {
 /* ------------------------------------------------------------------ events */
 function bindUI() {
   $("#bar").addEventListener("click", expand);
+  $("#orb").addEventListener("click", () => { if (document.body.classList.contains("speaking")) stopSpeaking(); });
   $("#btnMin").addEventListener("click", collapse);
   $("#btnLock").addEventListener("click", async () => {
     if (!state.has_pin) return;
@@ -388,7 +429,9 @@ function bindUI() {
       else if (e.key === "Backspace") { e.preventDefault(); pinKey("del"); }
       return;
     }
-    if (e.key === "Escape" && mode === "full") collapse();
+    if (e.key === "Escape" && mode === "full") {
+      if (document.body.classList.contains("speaking")) stopSpeaking(); else collapse();
+    }
     if (e.ctrlKey && e.code === "Space") { e.preventDefault(); window.ultron.hotkey(); }
   });
 }
@@ -421,6 +464,7 @@ class DemoApi {
       searches: [{ text: "Match Raja ce soir ?", ts: now - 4000 }, { text: "Price of RTX 5060 Morocco", ts: now - 9000 }],
       activity: [{ text: "Opened Spotify", ts: now - 355 }, { text: "Unknown voice → ignored", ts: now - 6000 }, { text: "Started with Windows", ts: now - 9800 }],
       brain: { status: "ready", model: "qwen2.5-3b-instruct-q4_k_m" }, memory_count: 12,
+      voice: { status: "ready", voices: { en: "en_GB-alan-medium", fr: "fr_FR-tom-medium" } },
       system: { cpu: 41, ram_used: 5.6, ram_total: 7.9 }, speak: false,
     };
   }
@@ -430,6 +474,7 @@ class DemoApi {
     this.msgs.push({ id: id + 1, role: "ultron", text: "(Demo mode) In the real app my local brain answers here, sir.", source: "typed", ts: now });
     return { ok: true, reply: "", lang: "en" };
   }
+  async say() { return false; } async stop_speaking() {} async voice_level() { return { speaking: false, level: 0 }; }
   async expand() {} async collapse() {} async greeting() { return { lang: "en", text: "Hello, sir." }; }
   async lock() { this.locked = true; } async unlock() { this.locked = false; return { ok: true }; } async set_pin() { this.hasPin = true; return { ok: true }; }
   async quick_timer(m) { this.timers.push({ id: Date.now(), label: `${m} min timer`, total: m * 60, end: Date.now() / 1000 + m * 60 }); }

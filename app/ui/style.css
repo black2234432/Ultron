@@ -222,6 +222,7 @@ body.thinking .r2 { animation-duration: 1.6s; }
 body.thinking .r4 { animation-duration: 1.2s; }
 body.thinking .core { animation-duration: .9s; }
 body.speaking .core { animation: talk .35s ease-in-out infinite alternate; }
+body.voice-live .core { animation: none; transition: transform .08s linear, filter .08s linear; }
 
 /* ---------- chat ---------- */
 .chat { flex: 1 1 0; min-height: 0; }

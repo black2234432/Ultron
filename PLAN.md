@@ -4,7 +4,7 @@ Personal voice assistant with a red & black dashboard, running locally on a Wind
 
 Concept images: `docs/concepts/`. Screenshots of the real app: `docs/screenshots/`.
 
-**Status:** steps 1–2 built (setup, liquid-glass dashboard, top bar, PIN lock, typed chat, timers, reminders, objectives, weather, app opening, local AI brain). Next: step 3, the deep voice.
+**Status:** steps 1–2 built (setup, liquid-glass dashboard, top bar, PIN lock, typed chat, timers, reminders, objectives, weather, app opening, local AI brain). Step 3 (deep Piper voice, FR + EN, deep & metallic filter, streaming, orb follows the voice) built. Next: step 4, voice input.
 
 ---
 
