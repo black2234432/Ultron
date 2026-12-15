@@ -17,7 +17,14 @@ jobs:
       run:
         working-directory: ultron-rs
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses Git's SHA-256 format, which actions/checkout cannot fetch: clone the branch instead.
+      - name: Get the code
+        shell: bash
+        working-directory: .
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" .
+          git remote set-url origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git log -1 --format="%H %s"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -35,7 +42,14 @@ jobs:
   python:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses Git's SHA-256 format, which actions/checkout cannot fetch: clone the branch instead.
+      - name: Get the code
+        shell: bash
+        working-directory: .
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" .
+          git remote set-url origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git log -1 --format="%H %s"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
