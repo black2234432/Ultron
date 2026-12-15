@@ -27,8 +27,13 @@ python scripts\download_whisper.py || echo WARNING: Whisper download failed. Run
 echo [7/7] Downloading the wake word and voice ID models...
 python scripts\download_wake.py || echo WARNING: wake word download failed. Run setup.bat again later.
 echo.
+echo  Checking the installation...
+echo.
+python scripts\check.py
+echo.
 echo  Setup finished. Double-click run.bat to start Ultron.
-echo  To start Ultron with Windows, double-click install_autostart.bat
+echo  If a line above says [XX], fix it first (or run setup.bat again). check.bat runs this check any time.
+echo  To start Ultron with Windows: the gear button on the dashboard.
 echo  Then click "Voice ID" at the top of the dashboard to record your voice.
 echo.
 pause

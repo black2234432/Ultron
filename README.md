@@ -14,6 +14,10 @@ A private voice assistant for Windows, in red and black liquid glass. It speaks 
 
 On the first start, Ultron asks you to **create a PIN** (4–8 digits).
 
+**Something missing or not working?** Double-click **`check.bat`**. It lists what is installed, what is missing and how to fix each line (`[OK]` fine, `[!!]` works without it, `[XX]` must be fixed). `check.bat --speed` also times the AI brain on your laptop. The result is saved in `data\check.txt` (no passwords or tokens in it), handy to paste when asking for help. setup.bat runs the same check at the end.
+
+Ultron runs only once: if it already started with Windows, double-clicking `run.bat` just opens its dashboard.
+
 ## Use it
 
 | Do this | What happens |
@@ -264,6 +268,7 @@ Everything stays on your laptop:
 - `data\ultron.db`: chat, objectives, reminders, memory and your PIN (stored as a secure hash, never in plain text)
 - `data\voiceprint.npz`: your voice ID (numbers describing your voice, not a recording)
 - `data\prefs.json`: the settings you change with the ⚙ gear
+- `data\ultron.log`: what Ultron did and any error, for troubleshooting (the previous one is kept as `ultron.old.log`)
 - `secrets\`: the Spotify, Telegram and Google login tokens (delete the folder to disconnect them all)
 - `models\`: the AI brain, the voices, speech recognition and the wake word
 
@@ -282,10 +287,14 @@ Only the weather (Open-Meteo), Spotify, the searches you ask for, your Telegram 
 | 7. Background web search read aloud, news, weather for any city | ✅ |
 | 8. Your phone (Telegram, both ways) + Google Calendar | ✅ |
 | 9. Polish: daily briefing (dashboard and phone), settings window, start with Windows from the dashboard | ✅ |
-| 10. Your ideas and fixes after using it | ⏳ next |
+| 10. Hardening before first use: `check.bat` health check, one Ultron at a time, log file, safer shortcuts | ✅ |
+| 11. Your ideas and fixes after using it | ⏳ next |
 
 ## Troubleshooting
 
+- **Start with `check.bat`:** it names the missing piece and the fix.
+- **Ultron closes by himself or doesn't open:** open `data\ultron.log` and look at the last `[crash` lines. `run_debug.bat` starts Ultron with a console and the developer tools.
+- **The dashboard stays blank or white:** install the Evergreen **WebView2 Runtime** from Microsoft (check.bat tells you if it's missing).
 - **"Brain not installed"** in the footer: run `setup.bat` again. If the AI engine fails to install, install Python **3.11** (not a newer version) and retry.
 - **Answers feel slow:** in `config\settings.yaml`, set `model_file: "qwen2.5-1.5b-instruct-q4_k_m.gguf"` and run `.venv\Scripts\python scripts\download_models.py --small`.
 - **Ultron doesn't hear you** (microphone error): Windows **Settings → Privacy → Microphone** → turn on *Allow desktop apps to access your microphone*. Check the right microphone is the default one in Windows sound settings.
