@@ -1,4 +1,6 @@
 # Ultron settings. Edit with Notepad, then restart Ultron.
+# The ⚙ gear on the dashboard (start with Windows, briefing, speak replies, sounds, start locked) saves to
+# data\prefs.json, which wins over the same settings here.
 
 owner:
   title_en: "sir"

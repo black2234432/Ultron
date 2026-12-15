@@ -31,6 +31,10 @@ from weather import Weather
 from websearch import SearchError, WebSearch, fallback_answer, tidy_answer
 from telegram import Telegram
 from gcal import CalendarError, GoogleCalendar
+from prefs import Prefs
+import autostart
+import briefing
+from datetime import date, datetime, timedelta
 from urllib.parse import quote_plus
 
 try:
@@ -63,7 +67,13 @@ class Api:
         self._hasher = PasswordHasher() if PasswordHasher else None
 
         sec = self._settings.get("security", {})
-        self._locked = bool(sec.get("lock_on_start")) and self.has_pin()
+        # step 9: what you change with the gear button (data/prefs.json) wins over settings.yaml
+        self._prefs = Prefs(self._root / "data" / "prefs.json", {
+            "speak": bool(self._settings.get("ui", {}).get("speak_replies", True)),
+            "sounds": True, "briefing": True, "phone_briefing": False, "brief_time": "07:30",
+            "lock_on_start": bool(sec.get("lock_on_start")),
+        })
+        self._locked = bool(self._prefs.get("lock_on_start")) and self.has_pin()
         # why it is locked: manual | start | voice (unknown voice, your voice unlocks) | strikes (PIN only)
         self._lock_reason: str | None = "start" if self._locked else None
         self._strikes = 0
@@ -119,7 +129,7 @@ class Api:
         if not self._store.messages_after(0, 1):
             self._store.add_message(
                 "ultron",
-                "Good evening, sir. Ultron is online. Type below or press Ctrl+Space.",
+                briefing.salute("en", datetime.now())[:-1] + ". Ultron is online. Type below or press Ctrl+Space.",
                 source="system", lang="en",
             )
 
@@ -155,10 +165,30 @@ class Api:
             self._window.destroy()
 
     def greeting(self) -> dict:
-        """What Ultron says when the dashboard opens (in the owner's last language)."""
+        """What Ultron says when the dashboard opens (in the owner's last language).
+
+        The first time each day it is the briefing: weather, today's agenda and open objectives.
+        """
         last = self._store.recent_dialogue(1)
         lang = detect_lang(last[0]["text"]) if last and last[0]["role"] == "user" else "en"
-        return {"lang": lang, "text": t(lang, "Hello, sir.", "Bonjour, monsieur.")}
+        hello = t(lang, "Hello, sir.", "Bonjour, monsieur.")
+        today = date.today().isoformat()
+        if self._locked or not self._prefs.get("briefing") or self._prefs.get("last_brief") == today:
+            return {"lang": lang, "text": hello, "brief": None}
+        self._prefs.mark("last_brief", today)
+        text = self.briefing(lang)
+        self._store.add_message("ultron", text, source="system", action="briefing", lang=lang)
+        return {"lang": lang, "text": briefing.salute(lang, datetime.now()), "brief": text}
+
+    def briefing(self, lang: str = "en", now: datetime | None = None) -> str:
+        """Weather, the rest of today's agenda and open objectives, in a few sentences."""
+        now = now or datetime.now()
+        end = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        try:
+            cal = self.calendar_events(now, end)
+        except Exception:  # noqa: BLE001 - a briefing never fails because one part is missing
+            cal = {"ok": False}
+        return briefing.compose(lang, now, self.weather(None, lang), cal, self._store.objectives_today())
 
     # ------------------------------------------------------------------ state
     def get_state(self, after_msg_id: int = 0) -> dict:
@@ -209,7 +239,8 @@ class Api:
             "listen": self._listener.snapshot(),
             "memory_count": self._store.memory_count(),
             "system": system,
-            "speak": bool(self._settings.get("ui", {}).get("speak_replies", True)),
+            "speak": bool(self._prefs.get("speak")),
+            "sounds": bool(self._prefs.get("sounds")),
         }
 
     def _push_event(self, ev: dict) -> None:
@@ -254,6 +285,7 @@ class Api:
             if "reminders" in self._notify:
                 self._phone.notify("⏰ " + msg)
         self._calendar_alerts(now)
+        self._phone_briefing(datetime.fromtimestamp(now))
 
     def _calendar_alerts(self, now: float) -> None:
         """"Sir, the dentist starts in 10 minutes."""
@@ -273,6 +305,20 @@ class Api:
             self._push_event({"type": "calendar", "text": msg, "lang": lang})
             if "calendar" in self._notify:
                 self._phone.notify("📅 " + msg)
+
+    def _phone_briefing(self, now: datetime) -> None:
+        """The morning briefing on your phone, once a day at brief_time (up to 3 hours late if the PC was off)."""
+        if not self._prefs.get("phone_briefing") or not self._phone.connected:
+            return
+        today = now.date().isoformat()
+        if self._prefs.get("last_phone_brief") == today:
+            return
+        hh, mm = (int(x) for x in str(self._prefs.get("brief_time", "07:30")).split(":"))
+        at = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if not (at <= now <= at + timedelta(hours=3)):
+            return
+        self._prefs.mark("last_phone_brief", today)
+        self._phone.notify("☀️ " + self.briefing(self._last_lang(), now))
 
     def _last_lang(self) -> str:
         last = self._store.recent_dialogue(1)
@@ -778,6 +824,42 @@ class Api:
         return {"ok": True}
 
     # ------------------------------------------------------------------ dashboard buttons
+    # ------------------------------------------------------------------ step 9: settings (gear button)
+    def settings_get(self) -> dict:
+        return {**self._prefs.all(),
+                "autostart": autostart.is_on(), "autostart_available": autostart.available(),
+                "has_pin": self.has_pin(), "phone": self._phone.connected,
+                "data_dir": str(self._root / "data")}
+
+    def settings_set(self, key: str, value) -> dict:
+        if self._locked:
+            return {"ok": False, "error": "locked"}
+        if key == "autostart":
+            if not autostart.available():
+                return {"ok": False, "error": "windows_only"}
+            ok = autostart.enable(self._root) if value else autostart.disable()
+            if ok:
+                self.log("system", "Starts with Windows" if value else "No longer starts with Windows")
+            return {"ok": ok, **({} if ok else {"error": "failed"}), "settings": self.settings_get()}
+        if key == "lock_on_start" and value is True and not self.has_pin():
+            return {"ok": False, "error": "no_pin", "settings": self.settings_get()}
+        if key == "phone_briefing" and value is True and not self._phone.connected:
+            return {"ok": False, "error": "no_phone", "settings": self.settings_get()}
+        if not self._prefs.set(key, value):
+            return {"ok": False, "error": "bad_value", "settings": self.settings_get()}
+        if key in ("phone_briefing", "brief_time") and self._prefs.get("phone_briefing"):
+            # set up after today's time: start tomorrow rather than right now
+            now = datetime.now()
+            hh, mm = (int(x) for x in self._prefs.get("brief_time").split(":"))
+            if now >= now.replace(hour=hh, minute=mm, second=0, microsecond=0):
+                self._prefs.mark("last_phone_brief", now.date().isoformat())
+        return {"ok": True, "settings": self.settings_get()}
+
+    def open_data_folder(self) -> None:
+        folder = self._root / "data"
+        folder.mkdir(exist_ok=True)
+        self._launch(str(folder))
+
     def quick_timer(self, minutes: float) -> None:
         secs = float(minutes) * 60
         self.add_timer(secs, f"{int(minutes)} min timer")

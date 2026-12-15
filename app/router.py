@@ -105,6 +105,8 @@ class Context(Protocol):
     def last_reply(self) -> str | None: ...
     def calendar_events(self, start: datetime, end: datetime) -> dict: ...
     def calendar_add(self, title: str, start: datetime, end: datetime | None, all_day: bool, lang: str) -> dict: ...
+    # step 9
+    def briefing(self, lang: str) -> str: ...
 
 
 @dataclass
@@ -132,7 +134,7 @@ def route(raw: str, ctx: Context) -> Result | None:
     low = text.lower()
 
     for handler in (_stop, _pc, _lock, _show, _volume, _media, _timer, _reminder, _objective, _remember,
-                    _calendar, _phone, _weather, _youtube, _music, _results, _search, _live, _close, _open):
+                    _briefing, _calendar, _phone, _weather, _youtube, _music, _results, _search, _live, _close, _open):
         res = handler(text, low, lang, ctx)
         if res:
             return res
@@ -734,6 +736,22 @@ def _calendar(text, low, lang, ctx):
     if CAL_READ_RE.search(text):
         return _calendar_read(text, lang, ctx)
     return None
+
+
+BRIEF_RE = re.compile(
+    r"^(?:(?:give me |read me )?(?:my |the |a )?(?:daily |morning )?brief(?:ing)?(?: me)?|brief me(?: on (?:my|the) day)?|"
+    r"how(?:'s| is| does) my day(?: look(?:ing)?)?(?: today)?|what does my day look like(?: today)?|"
+    r"good morning(?: sir)?|"
+    r"(?:fais|fait)(?:[- ]moi)? (?:le|un) (?:point|briefing|résumé|resume)(?: de (?:la|ma) journée| du jour)?|"
+    r"(?:le |mon |un )?(?:point|briefing|résumé|resume)(?: de (?:la|ma) journée| du jour)|(?:mon |le |un )?briefing|"
+    r"comment se présente ma journée|comment se presente ma journee|bonjour)[\s,.!?]*(?:monsieur|sir|please|s'il te plaît|stp)?[\s.!?]*$",
+    re.I)
+
+
+def _briefing(text, low, lang, ctx):
+    if not BRIEF_RE.match(text.strip()):
+        return None
+    return Result(ctx.briefing(lang), lang, ["briefing"])
 
 
 def _event_title(rest: str) -> str:

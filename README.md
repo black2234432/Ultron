@@ -10,7 +10,7 @@ A private voice assistant for Windows, in red and black liquid glass. It speaks 
 2. Download this project (green **Code** button, then **Download ZIP**) and unzip it to **`C:\Ultron`**.
 3. Double-click **`setup.bat`**. It installs everything and downloads the AI brain (about 2 GB, 10–30 min).
 4. Double-click **`run.bat`**.
-5. *(Optional)* Double-click **`install_autostart.bat`** so Ultron starts with Windows.
+5. *(Optional)* To start Ultron with Windows, click the **⚙** gear at the top of the dashboard and turn on **Start with Windows** (or double-click **`install_autostart.bat`**).
 
 On the first start, Ultron asks you to **create a PIN** (4–8 digits).
 
@@ -233,12 +233,37 @@ Ultron talks to your phone through **your own Telegram bot**: free, and only you
 - **10 minutes before an event** Ultron tells you (and your phone, if it's connected). Events you add also get a Google pop-up reminder, so the Google Calendar app on your phone rings **even when the laptop is off**.
 - **Before you connect Google:** "add … to my calendar" becomes an Ultron reminder, and "what do I have tomorrow?" reads your reminders.
 
+## Daily briefing and settings
+
+The first time you open the dashboard each day, Ultron greets you by the time of day and gives you a short briefing: the weather in Rabat, what is left in your calendar today and your open objectives. It is also written in the chat. Ask for it again at any time:
+
+| Say or type | |
+|---|---|
+| "brief me" / "how does my day look?" / "good morning" | the briefing |
+| "fais-moi le point" / "résumé de ma journée" / "bonjour" | the briefing, in French |
+
+The **⚙** gear at the top right opens the settings. Changes apply at once and are saved in `data\prefs.json`:
+
+![Settings](docs/screenshots/settings.png)
+
+| Setting | |
+|---|---|
+| **Start with Windows** | Ultron waits in the top bar after you log in (same as `install_autostart.bat`) |
+| **Daily briefing** | the briefing when you first open the dashboard each day |
+| **Briefing on your phone** | the briefing sent to Telegram every morning at the time you pick. If the laptop was off, it is sent when it starts, up to 3 hours late; after that it waits for the next day |
+| **Speak replies** | answers read aloud, or only written |
+| **Sounds** | the chimes and beeps |
+| **Start locked** | your voice or PIN after every start (needs a PIN) |
+
+**Brief me now** reads the briefing, and **Open my data folder** shows where everything is kept.
+
 ## Where your data lives
 
 Everything stays on your laptop:
 
 - `data\ultron.db`: chat, objectives, reminders, memory and your PIN (stored as a secure hash, never in plain text)
 - `data\voiceprint.npz`: your voice ID (numbers describing your voice, not a recording)
+- `data\prefs.json`: the settings you change with the ⚙ gear
 - `secrets\`: the Spotify, Telegram and Google login tokens (delete the folder to disconnect them all)
 - `models\`: the AI brain, the voices, speech recognition and the wake word
 
@@ -256,7 +281,8 @@ Only the weather (Open-Meteo), Spotify, the searches you ask for, your Telegram 
 | 6. Spotify Premium control, volume, media keys, close apps, lock PC, screenshots | ✅ |
 | 7. Background web search read aloud, news, weather for any city | ✅ |
 | 8. Your phone (Telegram, both ways) + Google Calendar | ✅ |
-| 9. Polish: your ideas and fixes after using it | ⏳ next |
+| 9. Polish: daily briefing (dashboard and phone), settings window, start with Windows from the dashboard | ✅ |
+| 10. Your ideas and fixes after using it | ⏳ next |
 
 ## Troubleshooting
 

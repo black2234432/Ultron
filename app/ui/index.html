@@ -34,6 +34,8 @@
       <span class="chip clock" id="clock">--</span>
     </div>
     <div class="win-btns">
+      <button class="round glass" id="btnSettings" title="Settings · Réglages">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg></button>
       <button class="round glass" id="btnLock" title="Lock">
         <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
       <button class="round glass" id="btnMin" title="Minimise to top bar (Esc)">
@@ -273,6 +275,29 @@
     </div>
     <div class="sp-more"><button class="vid-forget" id="gcmOpen" type="button" data-link="g_calendar">Open Google Calendar</button>
       <button class="vid-forget" id="gcmForget" type="button">Disconnect Google · Déconnecter</button></div>
+  </div>
+</div>
+
+<!-- ============ SETTINGS (step 9) ============ -->
+<div id="setm" class="setup-modal">
+  <div class="glass lock-card sp-card set-card" id="setmCard">
+    <div class="vid-orb sp-orb"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg></div>
+    <h1>SETTINGS</h1>
+    <p>RÉGLAGES · SAVED ON THIS PC</p>
+    <div class="set-list">
+      <label class="set-row" data-key="autostart" for="set_autostart"><span><b>Start with Windows</b><small>Ultron waits in the top bar when you log in.</small></span><input type="checkbox" id="set_autostart"><i class="switch"></i></label>
+      <label class="set-row" data-key="briefing" for="set_briefing"><span><b>Daily briefing</b><small>First time you open the dashboard each day: weather, agenda, objectives.</small></span><input type="checkbox" id="set_briefing"><i class="switch"></i></label>
+      <label class="set-row" data-key="phone_briefing" for="set_phone_briefing"><span><b>Briefing on your phone</b><small>Sent by Telegram every morning at <input class="set-time" id="setTime" type="time" value="07:30">.</small></span><input type="checkbox" id="set_phone_briefing"><i class="switch"></i></label>
+      <label class="set-row" data-key="speak" for="set_speak"><span><b>Speak replies</b><small>Read answers aloud with the deep voice.</small></span><input type="checkbox" id="set_speak"><i class="switch"></i></label>
+      <label class="set-row" data-key="sounds" for="set_sounds"><span><b>Sounds</b><small>Chimes for timers and reminders, beeps while listening.</small></span><input type="checkbox" id="set_sounds"><i class="switch"></i></label>
+      <label class="set-row" data-key="lock_on_start" for="set_lock_on_start"><span><b>Start locked</b><small>Your voice or PIN after every start.</small></span><input type="checkbox" id="set_lock_on_start"><i class="switch"></i></label>
+    </div>
+    <p class="err" id="setmErr"></p>
+    <div class="vid-btns">
+      <button class="vbtn" id="setmBrief" type="button">Brief me now</button>
+      <button class="vbtn primary" id="setmClose" type="button">Close</button>
+    </div>
+    <div class="sp-more set-more"><button class="vid-forget" id="setmData" type="button">Open my data folder</button></div>
   </div>
 </div>
 

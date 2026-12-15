@@ -49,8 +49,9 @@ async function expand(opts = {}) {
   const g = await api.greeting();
   const st = $("#orbState");
   st.textContent = g.text; st.classList.add("greet");
-  speak(g.text, g.lang);
+  speak(g.brief || g.text, g.lang);           // first time today: the briefing (it is also in the chat)
   setTimeout(() => { st.classList.remove("greet"); setOrbLabel(); }, 3500);
+  if (g.brief) { await tick(); scrollChat(); }
   if (!(state && state.locked) && state && state.has_pin) setTimeout(() => $("#chatInput").focus(), 300);
   scrollChat();
 }
@@ -457,7 +458,9 @@ async function listen(opts = {}) {
   }
 }
 
+function quiet() { return !!(state && state.sounds === false); }
 function beep(freq) {
+  if (quiet()) return;
   try {
     audio = audio || new AudioContext();
     const o = audio.createOscillator(), g = audio.createGain(), t0 = audio.currentTime;
@@ -547,6 +550,7 @@ function animateWaves() {
 }
 let audio;
 function chime() {
+  if (quiet()) return;
   try {
     audio = audio || new AudioContext();
     [880, 660, 990].forEach((f, i) => {
@@ -863,6 +867,54 @@ function makeSetup(key, o) {
   return { open, close, go, isOpen: () => document.body.classList.contains(`${key}-open`) };
 }
 
+/* step 9: settings (gear button) */
+const SET_ERRORS = {
+  windows_only: "STARTING WITH WINDOWS ONLY WORKS ON WINDOWS",
+  no_pin: "SET A PIN FIRST (LOCK BUTTON) · CRÉEZ D'ABORD UN CODE PIN",
+  no_phone: "CONNECT YOUR PHONE FIRST (PHONE, AT THE TOP)",
+  locked: "UNLOCK ULTRON FIRST", bad_value: "THAT VALUE ISN'T ALLOWED", failed: "WINDOWS REFUSED THE CHANGE",
+};
+function renderSettings(st) {
+  const off = {
+    autostart: !st.autostart_available && "Windows only",
+    phone_briefing: !st.phone && "Connect your phone first",
+    lock_on_start: !st.has_pin && "Set a PIN first",
+  };
+  document.querySelectorAll("#setm .set-row").forEach((row) => {
+    const k = row.dataset.key, box = row.querySelector("input[type=checkbox]");
+    box.checked = !!st[k];
+    box.disabled = !!off[k] && !st[k];
+    row.classList.toggle("off", box.disabled);
+    row.title = box.disabled ? off[k] : "";
+  });
+  if (document.activeElement !== $("#setTime")) $("#setTime").value = st.brief_time || "07:30";
+}
+async function openSettings() {
+  if (state.locked) return;
+  $("#setmErr").textContent = "";
+  renderSettings(await api.settings_get());
+  document.body.classList.add("setm-open");
+}
+function closeSettings() { document.body.classList.remove("setm-open"); }
+async function changeSetting(key, value) {
+  const r = await api.settings_set(key, value);
+  $("#setmErr").textContent = r.ok ? "" : SET_ERRORS[r.error] || String(r.error || "ERROR").toUpperCase();
+  if (r.settings) renderSettings(r.settings);
+  await tick();
+  if (r.ok && key === "sounds" && value) beep(660);
+  if (r.ok && key === "speak" && value) speak("Very well, sir.", "en");
+}
+function bindSettings() {
+  $("#btnSettings").addEventListener("click", openSettings);
+  $("#setmClose").addEventListener("click", closeSettings);
+  $("#setm").addEventListener("click", (e) => { if (e.target.id === "setm") closeSettings(); });
+  document.querySelectorAll("#setm .set-row input[type=checkbox]").forEach((box) =>
+    box.addEventListener("change", () => changeSetting(box.closest(".set-row").dataset.key, box.checked)));
+  $("#setTime").addEventListener("change", (e) => { if (e.target.value) changeSetting("brief_time", e.target.value); });
+  $("#setmBrief").addEventListener("click", () => { closeSettings(); send("brief me"); });
+  $("#setmData").addEventListener("click", () => api.open_data_folder());
+}
+
 let phoneSetup, calSetup;
 function bindSetups() {
   phoneSetup = makeSetup("tgm", {
@@ -919,6 +971,7 @@ function bindSetups() {
 /* ------------------------------------------------------------------ events */
 function bindUI() {
   bindSetups();
+  bindSettings();
   $("#bar").addEventListener("click", expand);
   $("#orb").addEventListener("click", () => { if (document.body.classList.contains("speaking")) stopSpeaking(); });
   $("#btnMin").addEventListener("click", collapse);
@@ -974,6 +1027,7 @@ function bindUI() {
     if (document.body.classList.contains("vid-open")) { if (e.key === "Escape") closeVoiceId(); return; }
     if (document.body.classList.contains("spm-open")) { if (e.key === "Escape") closeSpotify(); return; }
     for (const m of [phoneSetup, calSetup]) if (m.isOpen()) { if (e.key === "Escape") m.close(); return; }
+    if (document.body.classList.contains("setm-open")) { if (e.key === "Escape") closeSettings(); return; }
     if (document.body.classList.contains("locked") && mode === "full") {
       if (e.key === "Enter") { e.preventDefault(); pinKey("ok"); }
       else if (e.key === "Backspace") { e.preventDefault(); pinKey("del"); }
@@ -1062,7 +1116,12 @@ class DemoApi {
   }
   async stop_listening() { this.lt -= 2200; } async cancel_listening() {}
   async say() { return false; } async stop_speaking() {} async voice_level() { return { speaking: false, level: 0 }; }
-  async expand() {} async collapse() {} async greeting() { return { lang: "en", text: "Hello, sir." }; }
+  async expand() {} async collapse() {} async greeting() {
+    if (new URLSearchParams(location.search).get("brief") !== "1") return { lang: "en", text: "Hello, sir." };
+    const brief = "Good morning, sir. It's Tuesday, December 15. In Rabat it's 17 degrees, partly cloudy. Your calendar is clear for the rest of the day. 2 objectives are open, starting with Finish chapter 4.";
+    this.msgs.push({ id: this.msgs.length + 1, role: "ultron", text: brief, source: "system", action: "briefing", ts: Date.now() / 1000 });
+    return { lang: "en", text: "Good morning, sir.", brief };
+  }
   async lock() { this.locked = true; } async unlock() { this.locked = false; return { ok: true }; } async set_pin() { this.hasPin = true; return { ok: true }; }
   async quick_timer(m) { this.timers.push({ id: Date.now(), label: `${m} min timer`, total: m * 60, end: Date.now() / 1000 + m * 60 }); }
   async cancel_timer(id) { this.timers = this.timers.filter((t) => t.id !== id); }
@@ -1113,5 +1172,15 @@ class DemoApi {
   async calendar_connect() { this.gcAt = Date.now(); return { ok: true }; }
   async calendar_connect_status() { if (Date.now() - this.gcAt < 2500) return { stage: "waiting" }; this.gcal = true; return { stage: "done", connected: true }; }
   async calendar_cancel() {} async calendar_disconnect() { this.gcal = false; return { ok: true }; }
+  async settings_get() {
+    this.prefs = this.prefs || { speak: true, sounds: true, briefing: true, phone_briefing: true, brief_time: "07:30", lock_on_start: false, autostart: true };
+    return { ...this.prefs, autostart_available: true, has_pin: this.hasPin, phone: this.phone };
+  }
+  async settings_set(k, v) {
+    await this.settings_get();
+    if (k === "phone_briefing" && v && !this.phone) return { ok: false, error: "no_phone", settings: await this.settings_get() };
+    this.prefs[k] = v; return { ok: true, settings: await this.settings_get() };
+  }
+  async open_data_folder() {}
   async spotify_cancel() {} async spotify_disconnect() { this.sp = false; return { ok: true }; } async open_spotify_dashboard() {}
 }
