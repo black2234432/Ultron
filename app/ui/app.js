@@ -98,12 +98,14 @@ async function tick() {
   renderTimers();
   renderObjectives();
   renderReminders();
+  renderAgenda();
   renderWeather();
   renderLists();
   renderMessages(state.messages || []);
   renderFooter();
   renderGuard();
   renderMusic();
+  renderLinks();
   for (const ev of state.events || []) onEvent(ev);
 }
 
@@ -126,9 +128,10 @@ function renderClock() {
   // week strip
   const week = $("#week");
   const key = d.toDateString();
-  if (week.dataset.key !== key + (state.reminders || []).length) {
-    week.dataset.key = key + (state.reminders || []).length;
-    const days = new Set((state.reminders || []).map((r) => new Date(r.due * 1000).toDateString()));
+  const items = agendaItems();
+  if (week.dataset.key !== key + items.length) {
+    week.dataset.key = key + items.length;
+    const days = new Set(items.map((r) => new Date(r.ts * 1000).toDateString()));
     let html = "";
     for (let i = 0; i < 7; i++) {
       const x = new Date(d); x.setDate(d.getDate() + i);
@@ -187,9 +190,27 @@ function renderReminders() {
   $("#reminders").innerHTML = rs.length ? rs.map((r) =>
     `<div class="row"><span>${dayLabel(r.due)}</span><span><b>${esc(r.text)}</b> <button class="x" data-del-rem="${r.id}">✕</button></span></div>`).join("")
     : `<div class="empty">No reminders. Try “remind me at 18:30 to call mom”.</div>`;
-  $("#agenda").innerHTML = rs.length ? rs.slice(0, 5).map((r) =>
-    `<div class="row"><span>${dayLabel(r.due)}</span><b>${esc(r.text)}</b></div>`).join("")
-    : `<div class="empty">Nothing planned. Google Calendar sync arrives in step 9.</div>`;
+}
+
+/* agenda: Google Calendar events (red dot) and Ultron's reminders, in order */
+function agendaItems() {
+  const ev = ((state.calendar || {}).events || []).map((e) => ({ ts: e.start, text: e.title, g: true, all: e.all_day }));
+  const rs = (state.reminders || []).map((r) => ({ ts: r.due, text: r.text }));
+  return [...ev, ...rs].sort((a, b) => a.ts - b.ts);
+}
+function renderAgenda() {
+  const items = agendaItems(), box = $("#agenda");
+  const sig = JSON.stringify(items) + new Date(state.now * 1000).getDate();
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const when = (x) => {
+    if (!x.all) return dayLabel(x.ts);
+    const l = dayLabel(x.ts);
+    return /^(Today|Tomorrow)/.test(l) ? `${l.split(" ")[0]} · all day` : l.replace(/ \d\d:\d\d$/, "");
+  };
+  box.innerHTML = items.length ? items.slice(0, 6).map((x) =>
+    `<div class="row"><span>${when(x)}</span><b>${x.g ? '<i class="agenda-g" title="Google Calendar"></i>' : ""}${esc(x.text)}</b></div>`).join("")
+    : `<div class="empty">Nothing planned. Say “add dentist tomorrow at 15:00 to my calendar”.</div>`;
 }
 
 function renderWeather() {
@@ -245,7 +266,7 @@ function renderMessages(msgs) {
     lastMsgId = Math.max(lastMsgId, m.id);
     if (shown.has(m.id)) continue;
     shown.add(m.id);
-    const who = m.role === "user" ? `You · ${m.source === "voice" ? "🎙 voice" : "⌨ typed"}` : "Ultron";
+    const who = m.role === "user" ? `You · ${m.source === "voice" ? "🎙 voice" : m.source === "phone" ? "📱 phone" : "⌨ typed"}` : "Ultron";
     const el = document.createElement("div");
     el.className = `msg ${m.role === "user" ? "user" : "ultron"}`;
     el.innerHTML = `<small>${who} · ${hhmm(m.ts)}</small>${esc(m.text)}${m.action ? `<div class="act">action: ${esc(m.action)}</div>` : ""}`;
@@ -775,8 +796,129 @@ async function copyUri() {
   $("#spmCopy").textContent = "Copied ✓"; setTimeout(() => { $("#spmCopy").textContent = "Copy"; }, 1600);
 }
 
+/* ------------------------------------------------------------------ phone + Google Calendar (step 8) */
+function renderLinks() {
+  const ph = state.phone || {}, cal = state.calendar || {};
+  const chip = $("#chipPhone");
+  const phTxt = !ph.connected ? "connect" : ph.problem === "offline" ? "offline" : ph.problem ? "check" : "on";
+  const phHtml = `<i class="dot ${ph.connected && !ph.problem ? "" : "dim"}"></i>Phone · ${phTxt}`;
+  if (chip.innerHTML !== phHtml) chip.innerHTML = phHtml;
+  chip.classList.toggle("setup", !ph.connected);
+  const tag = $("#calTag");
+  const txt = !cal.connected ? "Google · connect" : cal.problem === "auth" ? "Google · sign in again"
+    : cal.problem === "api_disabled" ? "Google · API off" : cal.problem === "offline" ? "Google · offline" : "Google · synced";
+  if (tag.textContent !== txt) tag.textContent = txt;
+  tag.classList.toggle("setup", !cal.connected);
+  tag.classList.toggle("warn", !!(cal.connected && cal.problem));
+}
+
+/* a set-up window: Telegram (tgm) or Google (gcm). Both follow setup -> waiting -> done. */
+function makeSetup(key, o) {
+  const m = { stage: "setup", timer: null };
+  const el = (id) => $(`#${key}${id}`);
+  const set = (stage, extra = {}) => {
+    m.stage = stage;
+    const card = el("Card"), go = el("Go"), orb = el("Orb");
+    card.classList.toggle("busy", stage === "waiting");
+    card.classList.toggle("ok", stage === "connected" || stage === "done");
+    orb.classList.toggle("wait", stage === "waiting");
+    orb.classList.toggle("ok", stage === "connected" || stage === "done");
+    el("Err").textContent = extra.err || "";
+    el("Cancel").style.display = stage === "connected" || stage === "done" ? "none" : "";
+    go.disabled = stage === "waiting";
+    go.textContent = stage === "setup" ? "Connect" : stage === "waiting" ? "Waiting…" : "Close";
+    el("Hint").textContent = o.hint(stage, extra);
+    if (stage === "waiting") el("Msg").textContent = o.waitMsg;
+    if (stage === "connected" || stage === "done") el("Msg").textContent = o.doneMsg;
+    if (o.onSet) o.onSet(stage, extra);
+  };
+  const close = () => {
+    clearTimeout(m.timer);
+    if (m.stage === "waiting") o.cancel();
+    document.body.classList.remove(`${key}-open`);
+  };
+  const poll = async () => {
+    const st = await o.status();
+    if (st.stage === "waiting") { m.timer = setTimeout(poll, 800); return; }
+    if (st.stage === "done") { set("done", st); await tick(); speak(o.spoken, "en"); return; }
+    if (m.stage === "waiting") set("setup", { err: o.errors[st.error] || String(st.error || "ERROR").toUpperCase() });
+  };
+  const go = async () => {
+    if (m.stage === "connected" || m.stage === "done") return close();
+    if (m.stage !== "setup") return;
+    const r = await o.connect();
+    if (!r.ok) return set("setup", { err: o.errors[r.error] || String(r.error).toUpperCase() });
+    set("waiting", r); poll();
+  };
+  const open = async () => {
+    if (state.locked) return;
+    document.body.classList.add(`${key}-open`);
+    const st = await o.info();
+    set(st.connected ? "connected" : "setup", st);
+    if (!st.connected && o.focus) setTimeout(() => $(o.focus).focus(), 60);
+  };
+  el("Go").addEventListener("click", go);
+  el("Cancel").addEventListener("click", close);
+  el("Forget").addEventListener("click", async () => { await o.forget(); await tick(); set("setup"); toast(o.forgotten); });
+  return { open, close, go, isOpen: () => document.body.classList.contains(`${key}-open`) };
+}
+
+let phoneSetup, calSetup;
+function bindSetups() {
+  phoneSetup = makeSetup("tgm", {
+    info: () => api.phone_status(), connect: () => api.phone_connect($("#tgmToken").value.trim()),
+    status: () => api.phone_pair_status(), cancel: () => api.phone_cancel(), forget: () => api.phone_disconnect(),
+    focus: "#tgmToken", waitMsg: "", doneMsg: "Your phone is connected, sir.",
+    spoken: "Your phone is connected, sir. I've sent you a message.",
+    forgotten: "Phone disconnected, sir. · Téléphone déconnecté.",
+    hint: (stage) => stage === "setup" ? "ONE TIME ONLY · ONLY YOUR CHAT CAN TALK TO ULTRON"
+      : stage === "waiting" ? "WAITING FOR YOUR MESSAGE · THE CODE WORKS 15 MINUTES" : "TRY: “ULTRON, SEND THAT TO MY PHONE”",
+    onSet: (stage, x) => {
+      if (stage === "waiting") { $("#tgmCode").textContent = x.code || "------"; $("#tgmBot").textContent = x.bot ? "@" + x.bot : "your bot"; }
+    },
+    errors: { bad_token: "THAT TOKEN WAS REFUSED · COPY THE WHOLE LINE FROM BOTFATHER", offline: "I CAN'T REACH TELEGRAM · CHECK THE INTERNET",
+      timeout: "THE CODE EXPIRED · CLICK CONNECT AGAIN", locked: "UNLOCK ULTRON FIRST", refused: "TELEGRAM REFUSED · TRY AGAIN" },
+  });
+  calSetup = makeSetup("gcm", {
+    info: () => api.calendar_status(), connect: () => api.calendar_connect($("#gcmId").value.trim(), $("#gcmSecret").value.trim()),
+    status: () => api.calendar_connect_status(), cancel: () => api.calendar_cancel(), forget: () => api.calendar_disconnect(),
+    waitMsg: "Approve Ultron in your browser…", doneMsg: "Google Calendar is connected, sir.",
+    spoken: "Google Calendar is connected, sir. Your agenda is on the dashboard.",
+    forgotten: "Google Calendar disconnected, sir. · Google Agenda déconnecté.",
+    hint: (stage) => stage === "setup" ? "ABOUT 10 MINUTES · ONE TIME · YOUR LOGIN STAYS ON THIS PC"
+      : stage === "waiting" ? "“GOOGLE HASN'T VERIFIED THIS APP”? IT'S YOURS: ADVANCED → GO TO ULTRON" : "TRY: “WHAT'S ON MY CALENDAR TOMORROW?”",
+    onSet: (stage, x) => {
+      if (stage !== "setup") return;
+      const f = $("#gcmFile").parentElement;
+      const found = x.download, saved = x.saved_client;
+      f.classList.toggle("found", !!(found || saved));
+      $("#gcmFile").textContent = found ? `Found in Downloads: ${found}` : saved ? "Your Google client is saved. Click Connect."
+        : "Ultron looks for the downloaded file in your Downloads folder.";
+    },
+    errors: { no_client: "NO CLIENT FILE IN DOWNLOADS · DO STEP 4, OR PASTE THE ID AND SECRET", bad_client: "THAT ISN'T A GOOGLE CLIENT ID AND SECRET",
+      web_client: "THAT FILE IS A “WEB” CLIENT · CREATE A “DESKTOP APP” CLIENT", bad_file: "THE DOWNLOADED FILE IS DAMAGED · DOWNLOAD IT AGAIN",
+      port_busy: "NO FREE PORT ON THIS PC · RESTART ULTRON", timeout: "NO ANSWER FROM THE BROWSER · TRY AGAIN", access_denied: "ACCESS NOT GRANTED",
+      denied: "ACCESS NOT GRANTED", offline: "I CAN'T REACH GOOGLE · CHECK THE INTERNET", locked: "UNLOCK ULTRON FIRST",
+      token: "GOOGLE REFUSED THE LOGIN · CHECK THE CLIENT ID AND SECRET" },
+  });
+  $("#chipPhone").addEventListener("click", phoneSetup.open);
+  $("#calTag").addEventListener("click", calSetup.open);
+  $("#tgmTest").addEventListener("click", async () => {
+    const r = await api.phone_test();
+    toast(r.ok ? "Test message sent, sir. · Message de test envoyé." : "Telegram didn't answer, sir.");
+  });
+  document.querySelectorAll("[data-link]").forEach((b) => b.addEventListener("click", () => api.open_link(b.dataset.link)));
+  for (const id of ["#tgmToken", "#gcmId", "#gcmSecret"]) {
+    $(id).addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); (id === "#tgmToken" ? phoneSetup : calSetup).go(); }
+    });
+  }
+}
+
 /* ------------------------------------------------------------------ events */
 function bindUI() {
+  bindSetups();
   $("#bar").addEventListener("click", expand);
   $("#orb").addEventListener("click", () => { if (document.body.classList.contains("speaking")) stopSpeaking(); });
   $("#btnMin").addEventListener("click", collapse);
@@ -831,6 +973,7 @@ function bindUI() {
   document.addEventListener("keydown", (e) => {
     if (document.body.classList.contains("vid-open")) { if (e.key === "Escape") closeVoiceId(); return; }
     if (document.body.classList.contains("spm-open")) { if (e.key === "Escape") closeSpotify(); return; }
+    for (const m of [phoneSetup, calSetup]) if (m.isOpen()) { if (e.key === "Escape") m.close(); return; }
     if (document.body.classList.contains("locked") && mode === "full") {
       if (e.key === "Enter") { e.preventDefault(); pinKey("ok"); }
       else if (e.key === "Backspace") { e.preventDefault(); pinKey("del"); }
@@ -860,6 +1003,13 @@ class DemoApi {
         sources: [{ source: "ultrapc.ma", url: "https://www.ultrapc.ma", title: "RTX 5060" }] },
     ];
     if (p.get("search") === "busy") this.searches.unshift({ id: 3, text: "Prix du bitcoin aujourd'hui", status: "reading", ts: now - 3, sources: [{}, {}, {}, {}, {}] });
+    this.phone = p.get("phone") !== "0"; this.gcal = p.get("google") !== "0";
+    const day0 = new Date(); day0.setHours(0, 0, 0, 0); const d0 = day0.getTime() / 1000;
+    this.events = [
+      { id: "g1", title: "Dentist · Agdal", start: d0 + 86400 + 15 * 3600, end: d0 + 86400 + 16 * 3600, all_day: false },
+      { id: "g2", title: "Football with Karim", start: d0 + 3 * 86400 + 18 * 3600, end: d0 + 3 * 86400 + 20 * 3600, all_day: false },
+      { id: "g3", title: "Mom's birthday", start: d0 + 19 * 86400, end: d0 + 20 * 86400, all_day: true },
+    ];
     this.sp = p.get("spotify") !== "0"; this.playing = true; this.vol = 42; this.muted = false; this.pos = 74000; this.t0 = Date.now();
     this.msgs = [
       [1, "user", "Ultron, ouvre Spotify et mets ma playlist focus.", "voice", null, now - 360],
@@ -869,7 +1019,7 @@ class DemoApi {
     ].map(([id, role, text, source, action, ts]) => ({ id, role, text, source, action, ts }));
     this.objs = [{ id: 1, text: "Morning workout", done: 1 }, { id: 2, text: "Read 30 pages", done: 1 }, { id: 3, text: "Finish chapter 4", done: 0 }, { id: 4, text: "Learn 20 new words", done: 0 }];
     this.timers = [{ id: 1, label: "25 minutes timer", total: 1500, end: now + 1491 }];
-    this.rems = [{ id: 1, text: "Drink water", due: now + 1490 }, { id: 2, text: "Gym bag", due: now + 36000 }, { id: 3, text: "Call grandma", due: now + 3 * 86400 }, { id: 4, text: "Mom's birthday", due: now + 20 * 86400 }];
+    this.rems = [{ id: 1, text: "Drink water", due: now + 1490 }, { id: 2, text: "Gym bag", due: now + 36000 }, { id: 3, text: "Call grandma", due: now + 2 * 86400 + 3600 }];
   }
   async get_state(after) {
     const now = Date.now() / 1000;
@@ -882,7 +1032,8 @@ class DemoApi {
         { name: "Rabat", temp: 17, humidity: 72, wind: 14, desc_en: "Partly cloudy", tomorrow_min: 10, tomorrow_max: 18 },
         { name: "Salé", temp: 16, humidity: 78, wind: 15, desc_en: "Light rain", tomorrow_min: 9, tomorrow_max: 18 }] },
       searches: this.searches,
-      activity: [{ text: "Opened Spotify", ts: now - 355 }, { text: "Unknown voice → ignored", ts: now - 6000 }, { text: "Started with Windows", ts: now - 9800 }],
+      activity: [{ text: "Opened Spotify", ts: now - 355 }, { text: "From your phone: remind me at 18:00…", ts: now - 2400 }, { text: "Unknown voice → ignored", ts: now - 6000 }, { text: "Started with Windows", ts: now - 9800 }],
+      phone: { connected: this.phone, problem: null }, calendar: { connected: this.gcal, problem: null, events: this.gcal ? this.events : [] },
       brain: { status: "ready", model: "qwen2.5-3b-instruct-q4_k_m" }, memory_count: 12,
       voice: { status: "ready", voices: { en: "en_GB-alan-medium", fr: "fr_FR-tom-medium" } },
       listen: { status: "ready", state: "idle", model: "small" },
@@ -950,6 +1101,17 @@ class DemoApi {
     if (Date.now() - this.spAt < 2500) return { stage: "waiting" };
     this.sp = true; return { stage: "done", connected: true };
   }
-  async open_source() {}
+  async open_source() {} async open_link() {}
+  async phone_status() { return { connected: this.phone, bot: "UltronHomeBot" }; }
+  async phone_connect(tok) {
+    if (!/^\d{5,12}:[\w-]{30,50}$/.test(tok)) return { ok: false, error: "bad_token" };
+    this.phAt = Date.now(); return { ok: true, code: "482913", bot: "UltronHomeBot", link: "https://t.me/UltronHomeBot?start=482913" };
+  }
+  async phone_pair_status() { if (Date.now() - this.phAt < 4000) return { stage: "waiting" }; this.phone = true; return { stage: "done", connected: true }; }
+  async phone_cancel() {} async phone_disconnect() { this.phone = false; return { ok: true }; } async phone_test() { return { ok: true }; }
+  async calendar_status() { return { connected: this.gcal, download: "client_secret_7240-ultron.apps.googleusercontent.com.json", saved_client: false }; }
+  async calendar_connect() { this.gcAt = Date.now(); return { ok: true }; }
+  async calendar_connect_status() { if (Date.now() - this.gcAt < 2500) return { stage: "waiting" }; this.gcal = true; return { stage: "done", connected: true }; }
+  async calendar_cancel() {} async calendar_disconnect() { this.gcal = false; return { ok: true }; }
   async spotify_cancel() {} async spotify_disconnect() { this.sp = false; return { ok: true }; } async open_spotify_dashboard() {}
 }

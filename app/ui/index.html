@@ -28,6 +28,7 @@
     <div class="chips">
       <button class="chip" id="chipVoice" title="Set up or test your voice ID"><i class="dot dim"></i>Voice ID</button>
       <button class="chip" id="chipSpotify" title="Connect Spotify"><i class="dot dim"></i>Spotify</button>
+      <button class="chip" id="chipPhone" title="Your phone, through Telegram"><i class="dot dim"></i>Phone</button>
       <span class="chip"><i class="dot"></i>Core · local</span>
       <span class="chip">FR · EN</span>
       <span class="chip clock" id="clock">--</span>
@@ -48,7 +49,7 @@
     </article>
 
     <article class="glass card grow" id="cardCalendar">
-      <h3>Calendar <span class="tag">Google · step 9</span></h3>
+      <h3>Calendar <button class="tag tag-btn" id="calTag" type="button" title="Google Calendar">Google · connect</button></h3>
       <div class="week" id="week"></div>
       <div class="list" id="agenda"></div>
     </article>
@@ -209,6 +210,69 @@
       <button class="vbtn primary" id="spmGo" type="button">Connect</button>
     </div>
     <button class="vid-forget" id="spmForget" type="button">Disconnect Spotify · Déconnecter</button>
+  </div>
+</div>
+
+<!-- ============ PHONE / TELEGRAM (step 8) ============ -->
+<div id="tgm" class="setup-modal">
+  <div class="glass lock-card sp-card" id="tgmCard">
+    <div class="vid-orb sp-orb" id="tgmOrb"><svg viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg></div>
+    <h1>PHONE</h1>
+    <p>ULTRON ON YOUR PHONE · TELEGRAM · FREE</p>
+    <ol class="sp-steps">
+      <li><b>1</b><span>In Telegram, open <em>@BotFather</em>, send <em>/newbot</em>, then pick a name (e.g. <em>Ultron</em>) and a username ending in <em>bot</em>.</span>
+        <button class="vbtn small" data-link="botfather" type="button">Open</button></li>
+      <li><b>2</b><span>BotFather gives you a <em>token</em> (like <em>123456789:AAH…</em>). Copy it and paste it below. It stays on this PC.</span></li>
+    </ol>
+    <input class="sp-input" id="tgmToken" placeholder="Bot token" maxlength="60" autocomplete="off" spellcheck="false">
+    <div class="vid-prompt sp-msg" id="tgmMsg"></div>
+    <div class="sp-pair" id="tgmPair">
+      <span>In Telegram, open <em id="tgmBot">your bot</em> and press <em>Start</em>, or send it this code:</span>
+      <code id="tgmCode">------</code>
+      <button class="vbtn small" data-link="bot" type="button">Open my bot</button>
+    </div>
+    <p class="hint" id="tgmHint"></p>
+    <p class="err" id="tgmErr"></p>
+    <div class="vid-btns">
+      <button class="vbtn" id="tgmCancel" type="button">Cancel</button>
+      <button class="vbtn primary" id="tgmGo" type="button">Connect</button>
+    </div>
+    <div class="sp-more"><button class="vid-forget" id="tgmTest" type="button">Send a test message</button>
+      <button class="vid-forget" id="tgmForget" type="button">Disconnect phone · Déconnecter</button></div>
+  </div>
+</div>
+
+<!-- ============ GOOGLE CALENDAR (step 8) ============ -->
+<div id="gcm" class="setup-modal">
+  <div class="glass lock-card sp-card" id="gcmCard">
+    <div class="vid-orb sp-orb" id="gcmOrb"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></div>
+    <h1>GOOGLE CALENDAR</h1>
+    <p>YOUR AGENDA · EVENTS BY VOICE · ALERTS ON YOUR PHONE</p>
+    <ol class="sp-steps compact">
+      <li><b>1</b><span>Create a free Google Cloud project (name it <em>Ultron</em>).</span>
+        <button class="vbtn small" data-link="g_project" type="button">Open</button></li>
+      <li><b>2</b><span>Turn on the <em>Google Calendar API</em>: click <em>Enable</em>.</span>
+        <button class="vbtn small" data-link="g_api" type="button">Open</button></li>
+      <li><b>3</b><span><em>Get started</em>: app name Ultron, your email, <em>External</em>. Then in <em>Audience</em> click
+        <em>Publish app</em>, or Google signs you out every 7 days.</span>
+        <button class="vbtn small" data-link="g_auth" type="button">Open</button></li>
+      <li><b>4</b><span><em>Clients</em> → <em>Create client</em> → <em>Desktop app</em> → <em>Create</em> → <em>Download JSON</em>.</span>
+        <button class="vbtn small" data-link="g_clients" type="button">Open</button></li>
+      <li class="uri"><span id="gcmFile">Ultron looks for the downloaded file in your Downloads folder.</span></li>
+    </ol>
+    <details class="sp-manual" id="gcmManual"><summary>No file? Paste the Client ID and secret</summary>
+      <input class="sp-input" id="gcmId" placeholder="Client ID (….apps.googleusercontent.com)" maxlength="120" autocomplete="off" spellcheck="false">
+      <input class="sp-input" id="gcmSecret" placeholder="Client secret" maxlength="80" autocomplete="off" spellcheck="false">
+    </details>
+    <div class="vid-prompt sp-msg" id="gcmMsg"></div>
+    <p class="hint" id="gcmHint"></p>
+    <p class="err" id="gcmErr"></p>
+    <div class="vid-btns">
+      <button class="vbtn" id="gcmCancel" type="button">Cancel</button>
+      <button class="vbtn primary" id="gcmGo" type="button">Connect</button>
+    </div>
+    <div class="sp-more"><button class="vid-forget" id="gcmOpen" type="button" data-link="g_calendar">Open Google Calendar</button>
+      <button class="vid-forget" id="gcmForget" type="button">Disconnect Google · Déconnecter</button></div>
   </div>
 </div>
 

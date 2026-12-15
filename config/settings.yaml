@@ -71,6 +71,20 @@ search:
   results: 5                # snippets the brain reads (more = slower answers)
   timeout: 6                # seconds per search engine
 
+telegram:
+  # Step 8. Click "Phone" at the top of the dashboard to link your phone (free, one time).
+  # Write to your bot from anywhere: Ultron answers there (the laptop must be on).
+  enabled: true
+  notify: [reminders, calendar]   # also sent to your phone. Add "timers" to get every timer too
+
+calendar:
+  # Step 8. Click "Google" on the Calendar card to connect Google Calendar (one time).
+  enabled: true
+  days: 7                   # how far ahead the dashboard shows
+  alert_minutes: 10         # Ultron (and Google, on your phone) warns you this long before an event
+  refresh_minutes: 5        # how often the agenda is refreshed
+  calendar: primary         # or a calendar's ID from Google Calendar settings
+
 security:
   pin_min_length: 4
   pin_max_length: 8

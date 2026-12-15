@@ -495,3 +495,42 @@ body.searching .r2 { animation-duration: 2.4s; }
   .quick { margin-top: 6px; }
   .quick button { height: 26px; font-size: 11px; }
 }
+
+/* ---------- step 8: phone (Telegram) and Google Calendar ---------- */
+.setup-modal { position: fixed; inset: 0; display: none; place-items: center; z-index: 60;
+  background: rgba(8,0,0,.55); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); }
+body.tgm-open #tgm, body.gcm-open #gcm { display: grid; }
+body.mode-bar .setup-modal { display: none !important; }
+.sp-input { display: block; margin: 14px auto 0; width: min(420px, 100%); text-align: center; font: inherit;
+  font-family: Consolas, "Cascadia Mono", monospace; font-size: 14px; letter-spacing: .04em; color: #fff; padding: 12px 16px;
+  border-radius: 16px; background: rgba(0,0,0,.35); border: 1px solid rgba(255,90,90,.35); outline: none; }
+.sp-input:focus { border-color: var(--red); box-shadow: 0 0 18px rgba(255,0,0,.35); }
+.sp-card.busy .sp-input, .sp-card.ok .sp-input, .sp-card.busy .sp-manual, .sp-card.ok .sp-manual { display: none; }
+.sp-steps.compact { gap: 8px; }
+.sp-steps.compact li { font-size: 12.5px; line-height: 1.4; }
+.sp-steps li.uri span { color: var(--text-2); font-size: 12px; }
+.sp-steps li.uri.found span { color: #fff; }
+.sp-steps li.uri.found span::before { content: "✓ "; color: var(--red-hi); }
+.sp-steps li.uri.bad span { color: #ff8a8a; }
+.sp-manual { margin-top: 12px; font-size: 12px; color: var(--text-2); }
+.sp-manual summary { cursor: pointer; letter-spacing: .06em; list-style: none; }
+.sp-manual summary::-webkit-details-marker { display: none; }
+.sp-manual summary::before { content: "▸ "; color: var(--red-hi); }
+.sp-manual[open] summary::before { content: "▾ "; }
+.sp-pair { display: none; margin-top: 18px; flex-direction: column; align-items: center; gap: 12px; font-size: 13px; color: var(--text-2); }
+.sp-pair em { font-style: normal; color: #fff; }
+.sp-pair code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 34px; letter-spacing: .3em; color: #fff; padding: 8px 18px 8px 26px;
+  border-radius: 16px; background: rgba(0,0,0,.4); border: 1px solid rgba(255,90,90,.35); text-shadow: 0 0 18px rgba(255,0,0,.55); user-select: all; }
+#tgmCard.busy .sp-pair { display: flex; }
+#tgmCard.busy .sp-msg { display: none; }
+.sp-more { display: none; justify-content: center; gap: 22px; }
+.sp-card.ok .sp-more { display: flex; }
+.sp-card.ok .sp-more .vid-forget { display: block; }
+.tag-btn { background: none; border: 0; padding: 3px 0 3px 10px; font-family: inherit; text-transform: uppercase; cursor: pointer; }
+.tag-btn:hover { color: #fff; }
+.tag-btn.setup { color: var(--red-hi); }
+.tag-btn.warn { color: #ff8a8a; }
+.agenda-g { display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; vertical-align: 1px;
+  background: var(--red); box-shadow: 0 0 6px var(--red-glow); }
+#activity .row > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#activity .row > span:last-child { flex: none; padding-left: 10px; }

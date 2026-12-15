@@ -167,6 +167,17 @@ class Storage:
             self._exec("UPDATE reminders SET fired = 1 WHERE id = ?", (r["id"],))
         return rows
 
+    def reminders_between(self, start: float, end: float) -> list[dict]:
+        return self._all(
+            "SELECT id, text, due FROM reminders WHERE fired = 0 AND due >= ? AND due < ? ORDER BY due",
+            (start, end),
+        )
+
+    def last_reply(self) -> str | None:
+        """Ultron's latest message (search answers included)."""
+        rows = self._all("SELECT text FROM messages WHERE role = 'ultron' ORDER BY id DESC LIMIT 1")
+        return rows[0]["text"] if rows else None
+
     def delete_reminder(self, rem_id: int) -> None:
         self._exec("DELETE FROM reminders WHERE id = ?", (rem_id,))
 

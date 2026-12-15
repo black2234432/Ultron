@@ -29,6 +29,8 @@ from pc import PC
 from spotify import Spotify, SpotifyError
 from weather import Weather
 from websearch import SearchError, WebSearch, fallback_answer, tidy_answer
+from telegram import Telegram
+from gcal import CalendarError, GoogleCalendar
 from urllib.parse import quote_plus
 
 try:
@@ -90,6 +92,17 @@ class Api:
         # step 7: web search read aloud
         self._web = WebSearch(self._settings.get("search", {}))
         self._last_search: str | None = None
+        # step 8: your phone (Telegram) and Google Calendar
+        tg = self._settings.get("telegram", {}) or {}
+        self._phone = Telegram(self._root / "secrets", tg)
+        self._phone.on_message = self._from_phone
+        self._phone.on_stranger = lambda name: self.log("security", f"Telegram: {name} ignored (not you)")
+        self._notify = set(tg.get("notify", ["reminders", "calendar"]) or [])
+        self._cal = GoogleCalendar(self._root / "secrets", self._settings.get("calendar", {}) or {},
+                                   open_url=lambda url: self.open_url(url))
+        self._alerted: set[str] = set()
+        self._due_lock = threading.Lock()
+        self._tl = threading.local()          # where the current request came from (phone or not)
 
         if psutil:
             psutil.cpu_percent(None)  # prime the CPU counter
@@ -101,6 +114,8 @@ class Api:
         self._listener.load_async()
         self._gate.start(on_wake=self._on_wake, paused=self._wake_paused)
         self._weather.start()
+        self._phone.start()
+        threading.Thread(target=self._due_loop, daemon=True, name="due").start()
         if not self._store.messages_after(0, 1):
             self._store.add_message(
                 "ultron",
@@ -135,6 +150,7 @@ class Api:
 
     def quit(self) -> None:
         self._gate.stop()
+        self._phone.stop()
         if self._window:
             self._window.destroy()
 
@@ -181,7 +197,11 @@ class Api:
             "events": events if not self._locked else [],
             "weather": self._weather.snapshot(),
             "searches": self._store.recent_searches(4),
-            "activity": self._store.recent_activity(("app", "system", "phone", "security", "music", "pc"), 5),
+            "activity": self._store.recent_activity(("app", "system", "phone", "security", "music", "pc",
+                                                     "calendar"), 5),
+            "calendar": {"connected": self._cal.connected, "problem": self._cal.problem,
+                         "events": self._cal.cached() if not self._locked else []},
+            "phone": {"connected": self._phone.connected, "problem": self._phone.status()["problem"]},
             "music": {**self._spotify.cached_now(), "connected": self._spotify.connected} if not self._locked else {},
             "volume": self._volume_snapshot(),
             "brain": {"status": self._brain.status, "model": self._brain.model_name},
@@ -196,20 +216,67 @@ class Api:
         with self._events_lock:
             self._events.append(ev)
 
+    def _due_loop(self) -> None:
+        """Timers, reminders and calendar alerts fire even if the window is hidden or Windows is locked."""
+        while True:
+            time.sleep(2)
+            try:
+                self._check_due()
+            except Exception as exc:  # noqa: BLE001
+                print(f"[due] {exc}")
+
     def _check_due(self) -> None:
+        if not self._due_lock.acquire(blocking=False):
+            return                      # the other caller is already on it
+        try:
+            self._fire_due()
+        finally:
+            self._due_lock.release()
+
+    def _fire_due(self) -> None:
         now = time.time()
-        for tid in [k for k, v in self._timers.items() if v["end"] <= now]:
-            tm = self._timers.pop(tid)
+        for tid in [k for k, v in list(self._timers.items()) if v["end"] <= now]:
+            tm = self._timers.pop(tid, None)
+            if not tm:
+                continue
             lang = tm.get("lang", "en")
             msg = t(lang, f"Sir, your {tm['label'].lower()} is done.",
                     f"Monsieur, votre {tm['label'].lower()} est terminé.")
             self._store.add_message("ultron", msg, source="system", action="timer finished", lang=lang)
             self._push_event({"type": "timer_done", "text": msg, "lang": lang})
+            if tm.get("phone") or "timers" in self._notify:
+                self._phone.notify("⏱ " + msg)
         for r in self._store.pop_due_reminders():
             lang = r.get("lang", "en")
             msg = t(lang, f"Reminder, sir: {r['text']}.", f"Rappel, monsieur : {r['text']}.")
             self._store.add_message("ultron", msg, source="system", action="reminder", lang=lang)
             self._push_event({"type": "reminder", "text": msg, "lang": lang})
+            if "reminders" in self._notify:
+                self._phone.notify("⏰ " + msg)
+        self._calendar_alerts(now)
+
+    def _calendar_alerts(self, now: float) -> None:
+        """"Sir, the dentist starts in 10 minutes."""
+        lead = self._cal.alert_minutes * 60
+        for e in self._cal.cached():
+            key = f"{e['id']}@{e['start']}"
+            if e["all_day"] or key in self._alerted or not (now <= e["start"] <= now + lead):
+                continue
+            self._alerted.add(key)
+            mins = max(1, round((e["start"] - now) / 60))
+            lang = self._last_lang()
+            msg = t(lang, f"Sir, {e['title']} starts in {mins} minute{'s' if mins > 1 else ''}, at "
+                          f"{time.strftime('%H:%M', time.localtime(e['start']))}.",
+                    f"Monsieur, {e['title']} commence dans {mins} minute{'s' if mins > 1 else ''}, à "
+                    f"{time.strftime('%H:%M', time.localtime(e['start']))}.")
+            self._store.add_message("ultron", msg, source="system", action="calendar", lang=lang)
+            self._push_event({"type": "calendar", "text": msg, "lang": lang})
+            if "calendar" in self._notify:
+                self._phone.notify("📅 " + msg)
+
+    def _last_lang(self) -> str:
+        last = self._store.recent_dialogue(1)
+        return detect_lang(last[0]["text"]) if last else "en"
 
     # ------------------------------------------------------------------ chat
     def send_message(self, text: str, source: str = "typed") -> dict:
@@ -299,7 +366,7 @@ class Api:
     def add_timer(self, seconds: float, label: str, lang: str | None = None) -> int:
         tid = next(self._timer_ids)
         self._timers[tid] = {"label": label, "total": seconds, "end": time.time() + seconds,
-                             "lang": lang or "en"}
+                             "lang": lang or "en", "phone": self._from_phone_now()}
         return tid
 
     def add_reminder(self, text: str, due: float, lang: str = "en") -> None:
@@ -466,10 +533,11 @@ class Api:
             return {"ok": False, "error": "disabled"}
         sid = self._store.add_search(query, lang)
         self._last_search = query
-        threading.Thread(target=self._run_search, args=(sid, query, lang), daemon=True, name="web-search").start()
+        threading.Thread(target=self._run_search, args=(sid, query, lang, self._from_phone_now()), daemon=True,
+                         name="web-search").start()
         return {"ok": True, "id": sid}
 
-    def _run_search(self, sid: int, query: str, lang: str) -> None:
+    def _run_search(self, sid: int, query: str, lang: str, phone: bool = False) -> None:
         t0 = time.time()
         sources: list[dict] = []
         try:
@@ -496,8 +564,11 @@ class Api:
         action = f"web · {n} sources" if status == "done" else "web search"
         self._store.add_message("ultron", answer, source="system", action=action, lang=lang)
         self.log("search", query)
-        self._push_event({"type": "search_done", "text": answer, "lang": lang, "id": sid, "ok": status == "done",
-                          "seconds": round(time.time() - t0, 1)})
+        if phone:          # asked from the phone: the answer goes back there, the laptop stays quiet
+            self._phone.notify(answer)
+        else:
+            self._push_event({"type": "search_done", "text": answer, "lang": lang, "id": sid,
+                              "ok": status == "done", "seconds": round(time.time() - t0, 1)})
         self._store.update_search(sid, status, answer=answer, sources=sources)   # last: marks it finished
 
     def open_last_search(self) -> str | None:
@@ -563,6 +634,148 @@ class Api:
 
     def open_spotify_dashboard(self) -> None:
         self.open_url("https://developer.spotify.com/dashboard")
+
+    # ------------------------------------------------------------------ phone + calendar (step 8)
+    def _from_phone_now(self) -> bool:
+        return getattr(self._tl, "origin", None) == "phone"
+
+    def _from_phone(self, text: str) -> str | None:
+        """A message you wrote to your Telegram bot: handled like a typed command, answered in the chat."""
+        lang = detect_lang(strip_wake(text) or text)
+        if self._locked:
+            return t(lang, "Ultron is locked, sir. Unlock it on the laptop with your PIN.",
+                     "Ultron est verrouillé, monsieur. Déverrouillez-le sur l'ordinateur avec votre code PIN.")
+        self._tl.origin = "phone"
+        try:
+            res = self.send_message(text, source="phone")
+        finally:
+            self._tl.origin = None
+        self.log("phone", f"From your phone: {text[:48]}")
+        return res.get("reply") if res.get("ok") else None
+
+    # router context
+    def phone_send(self, text: str) -> dict:
+        if not self._phone.connected:
+            return {"ok": False, "error": "not_connected"}
+        if not (text or "").strip():
+            return {"ok": False, "error": "empty"}
+        if not self._phone.send(text):
+            return {"ok": False, "error": "offline"}
+        self.log("phone", "Sent to your phone")
+        return {"ok": True}
+
+    def phone_ring(self) -> dict:
+        if not self._phone.connected:
+            return {"ok": False, "error": "not_connected"}
+        alert = "🔔 Sir, you asked me to find your phone. · Monsieur, vous cherchez votre téléphone."
+        if not self._phone.send(alert):
+            return {"ok": False, "error": "offline"}
+
+        def more():
+            for _ in range(2):
+                time.sleep(2.5)
+                self._phone.send("🔔")
+        threading.Thread(target=more, daemon=True).start()
+        self.log("phone", "Phone alert")
+        return {"ok": True}
+
+    def last_reply(self) -> str | None:
+        return self._store.last_reply()
+
+    def calendar_events(self, start, end) -> dict:
+        if not self._cal.connected:
+            rows = self._store.reminders_between(start.timestamp(), end.timestamp())
+            return {"ok": True, "source": "local",
+                    "events": [{"title": r["text"], "start": r["due"], "end": r["due"], "all_day": False}
+                               for r in rows]}
+        try:
+            return {"ok": True, "source": "google", "events": self._cal.between(start, end)}
+        except CalendarError as e:
+            return {"ok": False, "error": e.code}
+
+    def calendar_add(self, title: str, start, end=None, all_day: bool = False, lang: str = "en") -> dict:
+        if not self._cal.connected:
+            due = start.replace(hour=9, minute=0) if all_day else start
+            if due.timestamp() > time.time():
+                self.add_reminder(title, due.timestamp(), lang)
+                return {"ok": False, "error": "not_connected", "reminder": True}
+            return {"ok": False, "error": "not_connected"}
+        try:
+            ev = self._cal.add_event(title, start, end, all_day)
+        except CalendarError as e:
+            return {"ok": False, "error": e.code}
+        self.log("calendar", f"Added: {title}")
+        return {"ok": True, "event": ev}
+
+    # dashboard: the phone set-up window
+    def phone_status(self) -> dict:
+        return self._phone.status()
+
+    def phone_connect(self, token: str = "") -> dict:
+        if self._locked:
+            return {"ok": False, "error": "locked"}
+        return self._phone.begin_pair(token)
+
+    def phone_pair_status(self) -> dict:
+        st = self._phone.pair_status()
+        if st.get("stage") == "done" and not getattr(self, "_phone_logged", False):
+            self._phone_logged = True
+            self.log("phone", "Phone connected (Telegram)")
+        return st
+
+    def phone_cancel(self) -> None:
+        self._phone.cancel_pair()
+
+    def phone_disconnect(self) -> dict:
+        self._phone.disconnect()
+        self._phone_logged = False
+        self.log("phone", "Phone disconnected")
+        return {"ok": True}
+
+    def phone_test(self) -> dict:
+        ok = self._phone.send("Ultron here, sir. This is a test. · Ultron, monsieur. Ceci est un test.")
+        return {"ok": ok}
+
+    def open_link(self, which: str) -> None:
+        """Set-up windows: the pages to open (fixed list, nothing else)."""
+        links = {
+            "botfather": "https://t.me/BotFather",
+            "bot": self._phone.status().get("pair", {}).get("link") or (
+                f"https://t.me/{self._phone.bot}" if self._phone.bot else ""),
+            "g_project": "https://console.cloud.google.com/projectcreate",
+            "g_api": "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
+            "g_auth": "https://console.cloud.google.com/auth/overview",
+            "g_clients": "https://console.cloud.google.com/auth/clients",
+            "g_calendar": "https://calendar.google.com/",
+        }
+        url = links.get(which)
+        if url:
+            self.open_url(url)
+
+    # dashboard: the Google Calendar set-up window
+    def calendar_status(self) -> dict:
+        return self._cal.status()
+
+    def calendar_connect(self, client_id: str = "", client_secret: str = "") -> dict:
+        if self._locked:
+            return {"ok": False, "error": "locked"}
+        return self._cal.begin_connect(client_id, client_secret)
+
+    def calendar_connect_status(self) -> dict:
+        st = self._cal.connect_status()
+        if st.get("stage") == "done" and not getattr(self, "_cal_logged", False):
+            self._cal_logged = True
+            self.log("calendar", "Google Calendar connected")
+        return st
+
+    def calendar_cancel(self) -> None:
+        self._cal.cancel_connect()
+
+    def calendar_disconnect(self) -> dict:
+        self._cal.disconnect()
+        self._cal_logged = False
+        self.log("calendar", "Google Calendar disconnected")
+        return {"ok": True}
 
     # ------------------------------------------------------------------ dashboard buttons
     def quick_timer(self, minutes: float) -> None:

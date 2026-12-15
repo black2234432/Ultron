@@ -4,7 +4,7 @@ Personal voice assistant with a red & black dashboard, running locally on a Wind
 
 Concept images: `docs/concepts/`. Screenshots of the real app: `docs/screenshots/`.
 
-**Status:** steps 1–2 built (setup, liquid-glass dashboard, top bar, PIN lock, typed chat, timers, reminders, objectives, weather, app opening, local AI brain). Step 3 (deep Piper voice, FR + EN, deep & metallic filter, streaming, orb follows the voice) built. Step 4 (voice input: offline Whisper small, FR + EN, push-to-talk with Ctrl+Shift+Space or the mic button, silence endpointing) built. Step 5 (wake word "Ultron": English keyword spotter + match against your own recorded "Ultron" so French pronunciation works; CAM++ voice ID; unknown voice → dashboard closes and locks; 3 strikes → PIN only; voice set-up screen) built. Step 6 (Spotify Web API with PKCE, no secret: play playlist / song / artist / album / liked songs, pause, next, previous, like, shuffle, now playing; music bar with Windows volume slider; volume, mute and media keys by voice; close apps, lock the PC, screenshots; media keys and Spotify's own search when Spotify isn't connected) built. Step 7 (background web search with ddgs, no API key: results read by the local brain and answered aloud in one or two sentences with sources; news questions search the past week; questions about results, prices and today go online by themselves; Web search card with live status and clickable sources; weather for any city with Open-Meteo geocoding) built. Next: step 8, Google Calendar + Telegram.
+**Status:** steps 1–2 built (setup, liquid-glass dashboard, top bar, PIN lock, typed chat, timers, reminders, objectives, weather, app opening, local AI brain). Step 3 (deep Piper voice, FR + EN, deep & metallic filter, streaming, orb follows the voice) built. Step 4 (voice input: offline Whisper small, FR + EN, push-to-talk with Ctrl+Shift+Space or the mic button, silence endpointing) built. Step 5 (wake word "Ultron": English keyword spotter + match against your own recorded "Ultron" so French pronunciation works; CAM++ voice ID; unknown voice → dashboard closes and locks; 3 strikes → PIN only; voice set-up screen) built. Step 6 (Spotify Web API with PKCE, no secret: play playlist / song / artist / album / liked songs, pause, next, previous, like, shuffle, now playing; music bar with Windows volume slider; volume, mute and media keys by voice; close apps, lock the PC, screenshots; media keys and Spotify's own search when Spotify isn't connected) built. Step 7 (background web search with ddgs, no API key: results read by the local brain and answered aloud in one or two sentences with sources; news questions search the past week; questions about results, prices and today go online by themselves; Web search card with live status and clickable sources; weather for any city with Open-Meteo geocoding) built. Step 8 (your phone through your own Telegram bot, both ways: reminders, calendar alerts and "send that to my phone" go out, and messages you write to the bot run like typed commands, answered in the chat, owner's chat only; Google Calendar with a Desktop OAuth client and PKCE, no extra library: agenda card, "what's on my calendar tomorrow?", "add dentist tomorrow at 15:00 to my calendar" with a pop-up reminder on the phone, alerts 10 minutes before) built. Next: polish after real use.
 
 ---
 
@@ -28,12 +28,12 @@ Concept images: `docs/concepts/`. Screenshots of the real app: `docs/screenshots
 | Lock | 3 failed voice checks → dashboard opens **locked** → unlock with typed PIN |
 | Keyboard backup | `Ctrl + Space` opens a text box |
 | Timer | Spoken and on the dashboard |
-| Reminders | Added to **Google Calendar** → your Android phone notifies you |
+| Reminders | Spoken on the laptop **and** sent to your phone (Telegram); calendar events you add get a Google pop-up on the phone, even with the laptop off |
 | Objectives | Daily to-do list with a progress bar |
 | Memory | Remembers facts you tell it (stored locally) |
 | Web search | Searches in the background and reads a short answer aloud, or opens Chrome |
 | Weather | Rabat + Salé |
-| Messages to phone | **Telegram bot** (only your chat can use it) |
+| Messages to phone | **Telegram bot**, both ways: Ultron writes to you, you write commands to it (only your chat can use it) |
 | Open apps / sites | "Open Spotify / Chrome / YouTube / …" (the list is in an editable file) |
 | Spotify (Premium) | Play a playlist, song or artist; pause, next, volume |
 | YouTube (free) | Opens YouTube, or a search for what you asked, in Chrome |

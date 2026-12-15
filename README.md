@@ -43,6 +43,9 @@ On the first start, Ultron asks you to **create a PIN** (4–8 digits).
 | who won the Raja match yesterday? | qui a gagné le match du Raja hier ? |
 | what's the news? · latest news about Morocco | les actualités · les dernières nouvelles du Raja |
 | what's the weather in Paris tomorrow? | quel temps fait-il à Marrakech demain ? |
+| what's on my calendar tomorrow? | qu'est-ce que j'ai demain ? |
+| add dentist tomorrow at 15:00 to my calendar | ajoute dentiste demain à 15h à mon agenda |
+| send that to my phone · find my phone | envoie ça sur mon téléphone · fais sonner mon téléphone |
 | search youtube tajine recipe | cherche sur youtube recette tajine |
 | remember that my mom's birthday is 3 January | souviens-toi que l'anniversaire de maman est le 3 janvier |
 | lock | verrouille |
@@ -181,16 +184,65 @@ Ask anything that needs today's information. Ultron says "One moment, sir. I'm l
 - Only the words of your search leave the laptop. Answers and the search history are stored in `data\ultron.db`.
 - To turn web search off, set `enabled: false` under `search:` in `config\settings.yaml`: "search …" then just opens DuckDuckGo in your browser.
 
+## Your phone (Telegram)
+
+Ultron talks to your phone through **your own Telegram bot**: free, and only your chat can use it.
+
+**Connect it once** (about 2 minutes):
+1. Click **Phone · connect** at the top of the dashboard.
+2. In Telegram on your phone, open **@BotFather**, send `/newbot`, choose a name (e.g. *Ultron*) and a username ending in `bot` (e.g. *UltronYassineBot*).
+3. BotFather answers with a **token** (like `123456789:AAH…`). Copy it, paste it in Ultron and click **Connect**.
+4. Ultron shows a 6-digit code. In Telegram, open your new bot and press **Start** (or send it the code). The bot says hello: done.
+
+![Connecting your phone](docs/screenshots/phone-connect.png)
+
+| Say or type | What happens |
+|---|---|
+| "send that to my phone" / "envoie ça sur mon téléphone" | Ultron's last answer (a search result, an address…) arrives on your phone |
+| "send to my phone: buy milk" / "envoie sur mon portable : acheter du pain" | That text arrives on your phone |
+| "find my phone" / "fais sonner mon téléphone" | Three alerts so the phone rings. Ultron can't place real phone calls: "call my phone" does the same |
+| "remind me at 18:30 to call mom" | At 18:30 Ultron says it **and** your phone gets it |
+
+**Write to your bot from anywhere** ("remind me at 18:00 to buy bread", "what's on my calendar tomorrow?", "search pharmacie de garde Rabat", "close Chrome"…): Ultron does it on the laptop and answers in the chat. A search started from the phone is answered on the phone, not read aloud at home.
+
+- The laptop must be on with Ultron running. Messages you send while it's off are ignored if they are more than 10 minutes old, so old commands never run hours later.
+- Anyone else who writes to your bot is ignored (you see it in **Comms**). While Ultron is locked, the bot only answers "locked".
+- What goes to your phone is set by `notify:` under `telegram:` in `config\settings.yaml` (reminders and calendar alerts by default; add `timers` for every timer). Timers you start from the phone always come back to the phone.
+
+## Google Calendar
+
+**Connect it once** (about 10 minutes, free). Click **Google · connect** on the Calendar card: the window has an **Open** button for each step.
+1. Create a Google Cloud project (name it *Ultron*).
+2. Turn on the **Google Calendar API**: click **Enable**.
+3. **Google Auth Platform → Get started**: app name *Ultron*, your Gmail address, audience **External**, your address again as contact, then **Create**. Then open **Audience** and click **Publish app → Confirm**. Skip this and Google signs Ultron out every 7 days. (If *Publish app* is greyed out, fill in **Branding** first.)
+4. **Clients → Create client → Desktop app → Create → Download JSON**. Leave the file in your **Downloads** folder: Ultron finds it by itself.
+5. Click **Connect** in Ultron and sign in. Google warns *"Google hasn't verified this app"*: that's expected, the app is yours. Click **Advanced → Go to Ultron → Continue**.
+
+![Connecting Google Calendar](docs/screenshots/google-calendar.png)
+
+| Say or type | What happens |
+|---|---|
+| "what's on my calendar today?" / "qu'est-ce que j'ai aujourd'hui ?" | Reads what's left of today |
+| "what do I have tomorrow?" / "j'ai quoi demain ?" · "am I free on Friday?" | That day's events |
+| "my schedule this week" / "mon agenda de la semaine" | The next 7 days |
+| "add dentist tomorrow at 15:00 to my calendar" / "ajoute dentiste demain à 15h à mon agenda" | A 1-hour event with a phone reminder 10 minutes before |
+| "schedule a meeting with Karim on Friday from 10 to 11:30" / "planifie une réunion vendredi de 10h à 11h30" | An event with that start and end |
+| "add Mom's birthday on 3 January to my calendar" / "ajoute au calendrier anniversaire de maman le 3 janvier" | An all-day event |
+
+- The **Calendar** card shows your next 7 days: Google events have a red dot, Ultron's reminders don't.
+- **10 minutes before an event** Ultron tells you (and your phone, if it's connected). Events you add also get a Google pop-up reminder, so the Google Calendar app on your phone rings **even when the laptop is off**.
+- **Before you connect Google:** "add … to my calendar" becomes an Ultron reminder, and "what do I have tomorrow?" reads your reminders.
+
 ## Where your data lives
 
 Everything stays on your laptop:
 
 - `data\ultron.db`: chat, objectives, reminders, memory and your PIN (stored as a secure hash, never in plain text)
 - `data\voiceprint.npz`: your voice ID (numbers describing your voice, not a recording)
-- `secrets\`: your Spotify Client ID and login token (delete the folder to disconnect)
+- `secrets\`: the Spotify, Telegram and Google login tokens (delete the folder to disconnect them all)
 - `models\`: the AI brain, the voices, speech recognition and the wake word
 
-Only the weather (Open-Meteo), Spotify, and searches you ask for, use the internet.
+Only the weather (Open-Meteo), Spotify, the searches you ask for, your Telegram bot and Google Calendar use the internet. Telegram carries the messages between Ultron and your phone; Google keeps your calendar, as it already does.
 
 ## Build progress
 
@@ -203,7 +255,8 @@ Only the weather (Open-Meteo), Spotify, and searches you ask for, use the intern
 | 5. Wake word "Ultron" + voice ID + 3-strike lock | ✅ |
 | 6. Spotify Premium control, volume, media keys, close apps, lock PC, screenshots | ✅ |
 | 7. Background web search read aloud, news, weather for any city | ✅ |
-| 8. Google Calendar + Telegram to your phone | ⏳ next |
+| 8. Your phone (Telegram, both ways) + Google Calendar | ✅ |
+| 9. Polish: your ideas and fixes after using it | ⏳ next |
 
 ## Troubleshooting
 
@@ -223,6 +276,12 @@ Only the weather (Open-Meteo), Spotify, and searches you ask for, use the intern
 - **Search says "I can't reach the internet right now":** check the Wi-Fi. If it keeps happening, a search engine may be refusing for a while: wait a minute and retry, or say "open the results".
 - **Search answers are slow** (more than 30 seconds): set `results: 3` under `search:` in `config\settings.yaml`, or use the smaller brain (see "Answers feel slow").
 - **"Web search isn't installed":** run `setup.bat` again (it installs `ddgs`).
+- **Telegram: "That token was refused":** copy the whole token from BotFather (digits, a colon, then letters). Lost it? Send `/token` to BotFather.
+- **The bot doesn't answer:** Ultron must be running on the laptop. **Phone · check** at the top means another program uses the same bot token: only one can.
+- **Google: "Access blocked" or "access denied":** in Google Auth Platform → **Audience**, click **Publish app** (or add your Gmail under **Test users**), then connect again.
+- **"Google · sign in again"** on the Calendar card: the login expired (it does every 7 days while the app isn't published). Publish it (step 3) and click **Connect** again.
+- **"Google · API off":** the Calendar API isn't turned on in your project: do step 2.
+- **"No client file in Downloads":** do step 4 again and choose **Desktop app** (not *Web application*), or open **No file?** and paste the Client ID and secret.
 - **Something looks wrong:** run `run_debug.bat` to see error messages.
 - **Run the tests:** `.venv\Scripts\python -m pytest tests`
 

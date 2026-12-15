@@ -39,10 +39,12 @@ def parse_duration(text: str) -> float:
     total = 0.0
     for num, unit in DUR_RE.findall(text):
         total += float(num.replace(",", ".")) * _UNITS[unit.lower()]
+    half = re.compile(r"\b(?:half an hour|une demi[- ]heure|demi[- ]heure)\b", re.I)
+    if half.search(text):
+        total += 1800
+        text = half.sub(" ", text)          # "half an hour" is not also "an hour"
     if not total and re.search(r"\b(une|a|an|one)\s+(heure|hour)\b", text, re.I):
         total = 3600
-    if re.search(r"\b(half an hour|demi[- ]heure)\b", text, re.I):
-        total += 1800
     return total
 
 
@@ -97,6 +99,12 @@ class Context(Protocol):
     def web_search(self, query: str, lang: str) -> dict: ...
     def open_last_search(self) -> str | None: ...
     def weather(self, place: str | None, lang: str) -> dict: ...
+    # step 8: the phone (Telegram) and Google Calendar
+    def phone_send(self, text: str) -> dict: ...
+    def phone_ring(self) -> dict: ...
+    def last_reply(self) -> str | None: ...
+    def calendar_events(self, start: datetime, end: datetime) -> dict: ...
+    def calendar_add(self, title: str, start: datetime, end: datetime | None, all_day: bool, lang: str) -> dict: ...
 
 
 @dataclass
@@ -124,7 +132,7 @@ def route(raw: str, ctx: Context) -> Result | None:
     low = text.lower()
 
     for handler in (_stop, _pc, _lock, _show, _volume, _media, _timer, _reminder, _objective, _remember,
-                    _weather, _youtube, _music, _results, _search, _live, _close, _open):
+                    _calendar, _phone, _weather, _youtube, _music, _results, _search, _live, _close, _open):
         res = handler(text, low, lang, ctx)
         if res:
             return res
@@ -591,6 +599,318 @@ def _youtube(text, low, lang, ctx):
     ctx.log("search", f"YouTube: {q}")
     return Result(t(lang, f"Searching YouTube for {q}, sir.", f"Je cherche « {q} » sur YouTube, monsieur."),
                   lang, ["opened YouTube search"])
+
+
+# --- step 8: dates, Google Calendar and the phone ------------------------------
+
+_WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6,
+             "lundi": 0, "mardi": 1, "mercredi": 2, "jeudi": 3, "vendredi": 4, "samedi": 5, "dimanche": 6}
+_MONTHS = {"january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6, "july": 7, "august": 8,
+           "september": 9, "october": 10, "november": 11, "december": 12, "jan": 1, "feb": 2, "mar": 3, "apr": 4,
+           "jun": 6, "jul": 7, "aug": 8, "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12,
+           "janvier": 1, "février": 2, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6, "juillet": 7,
+           "août": 8, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11, "décembre": 12, "decembre": 12}
+_WD = "|".join(_WEEKDAYS)
+_MO = "|".join(sorted(_MONTHS, key=len, reverse=True))
+DAY_RE = re.compile(
+    r"\b(?:(?P<after>(?:the )?day after tomorrow|apr[eè]s[- ]demain)"
+    r"|(?P<today>today|tonight|this (?:morning|afternoon|evening)|aujourd'hui|aujourd’hui|ce (?:matin|soir)|cet après-midi)"
+    r"|(?P<tomorrow>tomorrow|demain)"
+    r"|(?P<week>this week|next week|(?:the )?next (?:7|seven) days|cette semaine|la semaine prochaine|de la semaine)"
+    rf"|(?:(?:on |this |next |ce |le )?(?P<wd>{_WD})(?: (?:prochain|next))?)"
+    rf"|(?:(?:on |le )?(?:the )?(?P<d1>\d{{1,2}})(?:st|nd|rd|th|er)?(?: of)? (?P<m1>{_MO})\b)"
+    rf"|(?:(?:on )?(?P<m2>{_MO}) (?P<d2>\d{{1,2}})(?:st|nd|rd|th)?)"
+    r"|(?:(?:on |le )?(?P<dd>\d{1,2})/(?P<mm>\d{1,2})(?:/(?P<yy>\d{2,4}))?))\b",
+    re.I)
+FOR_RE = re.compile(r"\b(?:for|pendant|durant)\s+(?:an?\s+|une\s+)?(\d+(?:[.,]\d+)?\s*\w+|hour|heure|half an hour|"
+                    r"une demi[- ]heure)\b", re.I)
+SPAN_RE = re.compile(r"\b(?:from|de)\s+(\d{1,2})(?:\s*[:h]\s*(\d{2}))?\s*(am|pm|h)?\s+(?:to|until|à|a|jusqu'à)\s+"
+                     r"(\d{1,2})(?:\s*[:h]\s*(\d{2}))?\s*(am|pm|h)?\b", re.I)
+
+
+def parse_day(text: str, now: datetime | None = None) -> tuple[datetime | None, str | None, re.Match | None]:
+    """-> (midnight of the day, "week" for a whole week or None, the match)."""
+    now = now or datetime.now()
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    m = DAY_RE.search(text)
+    if not m:
+        return None, None, None
+    g = m.groupdict()
+    if g["after"]:
+        return today + timedelta(days=2), None, m
+    if g["today"]:
+        return today, None, m
+    if g["tomorrow"]:
+        return today + timedelta(days=1), None, m
+    if g["week"]:
+        nxt = re.search(r"next week|semaine prochaine", g["week"], re.I)
+        start = today + timedelta(days=(7 - today.weekday())) if nxt else today
+        return start, "week", m
+    if g["wd"]:
+        ahead = (_WEEKDAYS[g["wd"].lower()] - today.weekday()) % 7 or 7
+        return today + timedelta(days=ahead), None, m
+    try:
+        if g["m1"] or g["m2"]:
+            day, month, year = int(g["d1"] or g["d2"]), _MONTHS[(g["m1"] or g["m2"]).lower()], today.year
+        else:
+            day, month = int(g["dd"]), int(g["mm"])
+            year = int(g["yy"]) + (2000 if g["yy"] and len(g["yy"]) == 2 else 0) if g["yy"] else today.year
+        d = today.replace(year=year, month=month, day=day)
+    except (ValueError, KeyError):
+        return None, None, None
+    if d < today and not g.get("yy"):
+        d = d.replace(year=d.year + 1)
+    return d, None, m
+
+
+def _clock_on(day: datetime, h: str, mi: str | None, suf: str | None) -> datetime | None:
+    hour, minute, suf = int(h), int(mi or 0), (suf or "").lower()
+    if suf == "pm" and hour < 12:
+        hour += 12
+    if suf == "am" and hour == 12:
+        hour = 0
+    if hour > 23 or minute > 59:
+        return None
+    return day.replace(hour=hour, minute=minute)
+
+
+def parse_when(text: str, now: datetime | None = None) -> dict | None:
+    """"tomorrow at 15:00 for 2 hours" -> {"start", "end", "all_day"}; None if there is no date or time."""
+    now = now or datetime.now()
+    day, _, _ = parse_day(text, now)
+    span = SPAN_RE.search(text)
+    at = AT_RE.search(text)
+    if not day and not (span or at):
+        return None
+    base = day or now.replace(hour=0, minute=0, second=0, microsecond=0)
+    start = end = None
+    if span:
+        start = _clock_on(base, span.group(1), span.group(2), span.group(3) or span.group(6))
+        end = _clock_on(base, span.group(4), span.group(5), span.group(6))
+        if start and end and end <= start:
+            end += timedelta(hours=12) if end + timedelta(hours=12) > start and end.hour < 12 else timedelta(days=1)
+    elif at:
+        start = _clock_on(base, at.group(1), at.group(2), at.group(3))
+    if start is None:
+        return {"start": base, "end": None, "all_day": True} if day else None
+    if not day and start <= now:
+        start += timedelta(days=1)
+        end = end + timedelta(days=1) if end else None
+    if end is None:
+        f = FOR_RE.search(text)
+        secs = parse_duration(f.group(1)) if f else 0
+        if f and not secs and re.search(r"hour|heure", f.group(1), re.I):
+            secs = 1800 if re.search(r"half|demi", f.group(1), re.I) else 3600
+        end = start + timedelta(seconds=secs) if secs else None
+    return {"start": start, "end": end, "all_day": False}
+
+
+CAL_WORDS = r"(?:google\s+)?(?:calendar|agenda|schedule|calendrier|planning)"
+CAL_TARGET_RE = re.compile(
+    rf"\s*\b(?:(?:to|in|on|into)\s+(?:my|the)\s+{CAL_WORDS}|(?:au|dans\s+(?:mon|le|l')|à\s+mon|a\s+mon|sur\s+mon)\s*"
+    rf"{CAL_WORDS})\b", re.I)
+CAL_ADD_RE = re.compile(
+    r"^(?:please\s+)?(?:add|put|schedule|book|create|plan|note|ajoute[rz]?|mets|mettre|note[rz]?|inscris|"
+    r"planifie[rz]?|programme[rz]?|crée|cree|réserve|reserve)\b\s*(?P<rest>.*)$", re.I)
+CAL_EVENT_WORDS = re.compile(
+    r"\b(?:an? (?:event|meeting|appointment)|un (?:événement|evenement|rendez-vous|rdv)|une réunion|une reunion)\b",
+    re.I)
+CAL_READ_RE = re.compile(
+    r"\b(?:what(?:'s| is)? (?:on )?(?:my|the) (?:calendar|agenda|schedule)|what(?:'s| is) on (?:today|tomorrow|for)|"
+    r"what do i have|do i have (?:anything|any (?:meetings?|events?|appointments?|plans))|am i (?:busy|free)|"
+    r"(?:read|show|check|open)(?: me)? my (?:calendar|agenda|schedule)|^(?:my )?(?:calendar|agenda|schedule)\b|"
+    r"my (?:day|meetings|appointments|events)\b|"
+    r"qu'est[- ]ce que j'ai|qu’est[- ]ce que j’ai|j'ai quoi|j’ai quoi|qu'est[- ]ce qu'il y a (?:dans|sur) mon|"
+    r"(?:quel est |c'est quoi |lis[- ]moi |montre[- ]moi )?mon (?:agenda|planning|programme|emploi du temps|calendrier)|"
+    r"(?:ai[- ]je|j'ai) (?:des|un|une) (?:rendez-vous|rdv|réunions?|reunions?|événements?|evenements?)|"
+    r"mes (?:rendez-vous|réunions|reunions|événements|evenements)|suis[- ]je (?:libre|occupé|occupe))\b", re.I)
+
+
+def _calendar(text, low, lang, ctx):
+    m = CAL_ADD_RE.match(text.strip())
+    if m and (CAL_TARGET_RE.search(text) or CAL_EVENT_WORDS.search(text)
+              or re.match(r"^(?:please\s+)?(?:schedule|book|planifie|programme|réserve|reserve)\b", text.strip(), re.I)):
+        return _calendar_add(text, m.group("rest"), lang, ctx)
+    if CAL_READ_RE.search(text):
+        return _calendar_read(text, lang, ctx)
+    return None
+
+
+def _event_title(rest: str) -> str:
+    title = CAL_TARGET_RE.sub(" ", rest)
+    title = SPAN_RE.sub(" ", title)
+    title = DAY_RE.sub(" ", title)
+    title = AT_RE.sub(" ", title)
+    title = FOR_RE.sub(" ", title)
+    title = re.sub(r"^\s*(?:an?|the|un|une|le|la|l'|que|that)\s+(?:(?:event|événement|evenement)\s*:?\s*)?", "",
+                   title.strip(), flags=re.I)
+    title = re.sub(r"\s+(?:on|at|le|à|a|for|pour)\s*$", "", title.strip(" ,.:;!?"), flags=re.I)
+    title = re.sub(r"\s{2,}", " ", title).strip(" ,.:;!?-")
+    return title[:1].upper() + title[1:] if title else ""
+
+
+def _calendar_add(text, rest, lang, ctx):
+    when = parse_when(text)
+    title = _event_title(rest)
+    if not title:
+        return Result(t(lang, "What should I put in your calendar, sir?",
+                        "Que dois-je inscrire dans votre agenda, monsieur ?"), lang)
+    if not when:
+        return Result(t(lang, f"When is “{title}”, sir? For example: “add {title} tomorrow at 15:00 to my calendar”.",
+                        f"Quand a lieu « {title} », monsieur ? Par exemple : « ajoute {title} demain à 15h "
+                        f"à mon agenda »."), lang)
+    res = ctx.calendar_add(title, when["start"], when["end"], when["all_day"], lang)
+    day = _day_words(when["start"], lang)
+    at = "" if when["all_day"] else t(lang, f" at {when['start']:%H:%M}", f" à {when['start']:%H:%M}")
+    if res.get("ok"):
+        return Result(t(lang, f"Done, sir. “{title}” is in your calendar {day}{at}.",
+                        f"C'est fait, monsieur. « {title} » est dans votre agenda {day}{at}."),
+                      lang, [f"calendar {when['start']:%d/%m}" + ("" if when["all_day"] else f" {when['start']:%H:%M}")])
+    if res.get("error") == "not_connected":
+        if res.get("reminder"):
+            return Result(t(lang, f"Google Calendar isn't connected yet, sir, so I've kept it as a reminder: "
+                                  f"{title}, {day}{at}. Click Calendar on the dashboard to connect it.",
+                            f"Google Agenda n'est pas encore connecté, monsieur, je l'ai donc gardé en rappel : "
+                            f"{title}, {day}{at}. Cliquez sur Agenda dans le tableau de bord pour le connecter."),
+                          lang, [f"reminder {when['start']:%H:%M}"])
+        return Result(_calendar_error("not_connected", lang), lang)
+    return Result(_calendar_error(res.get("error"), lang), lang)
+
+
+def _day_words(d: datetime, lang: str) -> str:
+    today = datetime.now().date()
+    diff = (d.date() - today).days
+    if diff == 0:
+        return t(lang, "today", "aujourd'hui")
+    if diff == 1:
+        return t(lang, "tomorrow", "demain")
+    if 1 < diff < 7:
+        en = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][d.weekday()]
+        fr = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"][d.weekday()]
+        return t(lang, f"on {en}", fr)
+    en_m = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+            "November", "December"][d.month - 1]
+    fr_m = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+            "novembre", "décembre"][d.month - 1]
+    return t(lang, f"on {d.day} {en_m}", f"le {d.day} {fr_m}")
+
+
+def _calendar_error(code: str | None, lang: str) -> str:
+    return {
+        "not_connected": t(lang, "Google Calendar isn't connected yet, sir. Click Calendar on the dashboard to connect it.",
+                           "Google Agenda n'est pas encore connecté, monsieur. Cliquez sur Agenda dans le tableau de bord."),
+        "auth": t(lang, "Google asks me to sign in again, sir. Click Calendar on the dashboard.",
+                  "Google me demande de me reconnecter, monsieur. Cliquez sur Agenda dans le tableau de bord."),
+        "api_disabled": t(lang, "The Google Calendar API is switched off in your Google Cloud project, sir.",
+                          "L'API Google Agenda est désactivée dans votre projet Google Cloud, monsieur."),
+        "offline": t(lang, "I can't reach Google right now, sir.", "Je n'arrive pas à joindre Google, monsieur."),
+    }.get(code or "", t(lang, "Google Calendar refused that, sir.", "Google Agenda a refusé, monsieur."))
+
+
+def _calendar_read(text, lang, ctx):
+    day, span, _ = parse_day(text)
+    now = datetime.now()
+    if span == "week":
+        start, end = day, day + timedelta(days=7)
+    elif day:
+        start, end = day, day + timedelta(days=1)
+    else:
+        start, end = now, now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    if not span and start.date() == now.date():
+        start = now                      # today: what's left (Google also returns what is going on now)
+    res = ctx.calendar_events(start, end)
+    if not res.get("ok"):
+        return Result(_calendar_error(res.get("error"), lang), lang)
+    evs = res.get("events") or []
+    when = (t(lang, "this week", "cette semaine") if span == "week" else
+            _day_words(start, lang) if day else t(lang, "for the rest of today", "pour le reste de la journée"))
+    local = res.get("source") == "local"
+    what = t(lang, "reminders", "rappels") if local else t(lang, "events", "rendez-vous")
+    if not evs:
+        reply = t(lang, f"Nothing in your calendar {when}, sir. You're free.",
+                  f"Rien dans votre agenda {when}, monsieur. Vous êtes libre.")
+    else:
+        items = [_event_words(e, lang, show_day=span == "week") for e in evs[:6]]
+        joined = items[0] if len(items) == 1 else ", ".join(items[:-1]) + t(lang, " and ", " et ") + items[-1]
+        n = len(evs)
+        head = t(lang, f"You have {n} {what if n > 1 else what[:-1]} {when}, sir: ",
+                 f"Vous avez {n} {what if n > 1 else what[:-1]} {when}, monsieur : ")
+        reply = head + joined + "."
+        if n > 6:
+            reply += t(lang, f" And {n - 6} more.", f" Et {n - 6} de plus.")
+    if local:
+        reply += t(lang, " (Google Calendar isn't connected: these are my own reminders.)",
+                   " (Google Agenda n'est pas connecté : ce sont mes rappels.)")
+    return Result(reply, lang, ["calendar read"])
+
+
+def _event_words(e: dict, lang: str, show_day: bool) -> str:
+    d = datetime.fromtimestamp(e["start"])
+    day = f"{_day_words(d, lang)} " if show_day else ""
+    if e.get("all_day"):
+        return f"{e['title']} " + t(lang, f"({day}all day)", f"({day}toute la journée)")
+    return f"{e['title']} " + t(lang, f"{day}at {d:%H:%M}", f"{day}à {d:%H:%M}")
+
+
+PHONE = r"(?:my |the )?(?:phone|mobile|cell(?:phone)?|telegram)"
+PHONE_FR = r"(?:mon |le )?(?:téléphone|telephone|portable|mobile|tel|tél|telegram)"
+SEND_PHONE_RES = [
+    re.compile(rf"^(?:please\s+)?(?:send|text|message|forward)\s+(?:it\s+|that\s+|this\s+)?(?:to|on)\s+{PHONE}"
+               r"(?:\s*[:,]\s*|\s+(?:saying|that)\s+|\s+)?(?P<t>.*)$", re.I),
+    re.compile(rf"^(?:please\s+)?(?:send|text|forward)\s+(?:me\s+)?(?P<t>.+?)\s+(?:to|on)\s+{PHONE}[ .!]*$", re.I),
+    re.compile(r"^(?:please\s+)?text me\s*[:,]?\s*(?P<t>.+)$", re.I),
+    re.compile(rf"^envoie(?:-moi|[- ]le|[- ]la| ça| ca| cela)?\s+(?:un message\s+|un texto\s+)?sur\s+{PHONE_FR}"
+               r"(?:\s*[:,]\s*|\s+(?:que|disant)\s+|\s+)?(?P<t>.*)$", re.I),
+    re.compile(rf"^envoie(?:-moi)?\s+(?P<t>.+?)\s+sur\s+{PHONE_FR}[ .!]*$", re.I),
+]
+_THAT = {"", "it", "that", "this", "me that", "me it", "the answer", "ça", "ca", "le", "la", "cela", "ceci",
+         "la réponse", "la reponse", "-le", "-la", "moi ça", "moi ca"}
+RING_RE = re.compile(
+    rf"^(?:please\s+)?(?:find|ring|call|locate|where(?:'s| is))\s+{PHONE}\b|^call me\b|"
+    rf"\b(?:fais|faire) sonner {PHONE_FR}\b|\b(?:trouve|retrouve|localise)(?:[- ]moi)? {PHONE_FR}\b|"
+    rf"\boù est {PHONE_FR}\b|\bou est {PHONE_FR}\b|^appelle(?:[- ]moi)?(?: sur)? {PHONE_FR}\b|^appelle[- ]moi[ .!]*$", re.I)
+
+
+def _phone(text, low, lang, ctx):
+    s = text.strip()
+    if RING_RE.search(s):
+        res = ctx.phone_ring()
+        if not res.get("ok"):
+            return Result(_phone_error(res.get("error"), lang), lang)
+        call = re.search(r"\b(?:call|appelle)", low)
+        return Result(t(lang, ("I can't place phone calls, sir, but I've" if call else "I've") +
+                        " sent three alerts to your phone. Telegram should make it ring.",
+                        ("Je ne peux pas passer d'appels, monsieur, mais " if call else "") +
+                        ("j'ai" if call else "J'ai") + " envoyé trois alertes sur votre téléphone" +
+                        ("" if call else ", monsieur") +
+                        ". Telegram devrait le faire sonner."),
+                      lang, ["phone alert"])
+    for rx in SEND_PHONE_RES:
+        m = rx.match(s)
+        if not m:
+            continue
+        body = (m.group("t") or "").strip(" .!")
+        if body.lower() in _THAT:
+            body = ctx.last_reply() or ""
+        res = ctx.phone_send(body)
+        if res.get("error") == "empty":
+            return Result(t(lang, "What should I send to your phone, sir?",
+                            "Que dois-je envoyer sur votre téléphone, monsieur ?"), lang)
+        if not res.get("ok"):
+            return Result(_phone_error(res.get("error"), lang), lang)
+        return Result(t(lang, "Sent to your phone, sir.", "C'est envoyé sur votre téléphone, monsieur."),
+                      lang, ["sent to phone"])
+    return None
+
+
+def _phone_error(code: str | None, lang: str) -> str:
+    if code == "not_connected":
+        return t(lang, "Your phone isn't connected yet, sir. Click Phone at the top of the dashboard to link it "
+                       "with Telegram.",
+                 "Votre téléphone n'est pas encore connecté, monsieur. Cliquez sur Téléphone en haut du tableau de "
+                 "bord pour le relier à Telegram.")
+    return t(lang, "I couldn't reach your phone, sir. Telegram didn't answer.",
+             "Je n'ai pas pu joindre votre téléphone, monsieur. Telegram ne répond pas.")
 
 
 SEARCH_RE = re.compile(
