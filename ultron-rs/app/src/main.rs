@@ -1,0 +1,150 @@
+//! Ultron's window, in Rust (Tauri + WebView2): the small top bar and the full dashboard.
+//! All the logic lives in `ultron-core`; this file only handles the window, shortcuts and start-up.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use serde_json::Value;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use ultron_core::Ultron;
+
+const BRIDGE: &str = include_str!("bridge.js");
+const DEFAULT_SETTINGS: &str = include_str!("../../../config/settings.yaml");
+const DEFAULT_APPS: &str = include_str!("../../../config/apps.yaml");
+const BAR: (f64, f64) = (360.0, 56.0);
+
+struct State(Arc<Ultron>);
+
+/// Ultron's folder: the one with config\settings.yaml, next to Ultron.exe or above it (development builds).
+/// A lone Ultron.exe gets its own config folder with the default settings.
+fn find_root() -> PathBuf {
+    if let Some(r) = std::env::var_os("ULTRON_ROOT") {
+        return PathBuf::from(r);
+    }
+    let exe = std::env::current_exe().unwrap_or_default();
+    for dir in exe.ancestors().skip(1) {
+        if dir.join("config").join("settings.yaml").exists() {
+            return dir.to_path_buf();
+        }
+    }
+    let root = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+    let cfg = root.join("config");
+    let _ = std::fs::create_dir_all(&cfg);
+    let _ = std::fs::write(cfg.join("settings.yaml"), DEFAULT_SETTINGS);
+    let _ = std::fs::write(cfg.join("apps.yaml"), DEFAULT_APPS);
+    root
+}
+
+/// Without a console (normal start), crashes are written to data\ultron.log.
+fn log_panics(root: &Path) {
+    let log = root.join("data").join("ultron.log");
+    let _ = std::fs::create_dir_all(log.parent().unwrap());
+    std::panic::set_hook(Box::new(move |info| {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
+            let _ = writeln!(f, "[crash] {info}\n{}", std::backtrace::Backtrace::force_capture());
+        }
+        eprintln!("[crash] {info}");
+    }));
+}
+
+fn window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window("main")
+}
+
+/// Full dashboard (whole screen) or the small bar centred at the top.
+fn set_mode(app: &AppHandle, core: &Ultron, full: bool) {
+    let Some(w) = window(app) else { return };
+    let Some(m) = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten()) else { return };
+    let (pos, size, scale) = (*m.position(), *m.size(), m.scale_factor());
+    if full {
+        let _ = w.set_always_on_top(false);
+        let _ = w.set_position(pos);
+        let _ = w.set_size(size);
+    } else {
+        let (bw, bh) = ((BAR.0 * scale) as u32, (BAR.1 * scale) as u32);
+        let _ = w.set_size(PhysicalSize::new(bw, bh));
+        let x = pos.x + (size.width as i32 - bw as i32) / 2;
+        let _ = w.set_position(PhysicalPosition::new(x, pos.y + (8.0 * scale) as i32));
+        let _ = w.set_always_on_top(true);
+    }
+    core.set_mode(if full { "full" } else { "bar" });
+}
+
+fn run_js(app: &AppHandle, js: &str) {
+    if let Some(w) = window(app) {
+        let _ = w.show();
+        let _ = w.eval(js);
+    }
+}
+
+/// The dashboard's single door into Rust: `api.method(args...)`.
+#[tauri::command]
+async fn call(app: AppHandle, state: tauri::State<'_, State>, method: String, args: Vec<Value>) -> Result<Value, String> {
+    let core = state.0.clone();
+    match method.as_str() {
+        "expand" => set_mode(&app, &core, true),
+        "collapse" => set_mode(&app, &core, false),
+        "quit" => app.exit(0),
+        _ => {}
+    }
+    tauri::async_runtime::spawn_blocking(move || core.call(&method, &args)).await.map_err(|e| e.to_string())?
+}
+
+fn main() {
+    let root = find_root();
+    log_panics(&root);
+    let exe = std::env::current_exe().unwrap_or_default();
+    let core = match Ultron::new(&root, &exe) {
+        Ok(c) => c,
+        Err(e) => panic!("Ultron could not start from {}: {e}", root.display()),
+    };
+    let talk = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+    let open = Shortcut::new(Some(Modifiers::CONTROL), Code::Space);
+
+    tauri::Builder::default()
+        // a second start (run while Ultron already runs with Windows) just opens the dashboard
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            run_js(app, "window.ultron && window.ultron.hotkey()");
+        }))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(move |app, sc, ev| {
+            if ev.state() != ShortcutState::Pressed {
+                return;
+            }
+            if *sc == open {
+                run_js(app, "window.ultron && window.ultron.hotkey()");
+            } else if *sc == talk {
+                run_js(app, "window.ultron && window.ultron.listen()");
+            }
+        }).build())
+        .manage(State(core.clone()))
+        .invoke_handler(tauri::generate_handler![call])
+        .setup(move |app| {
+            core.start_background();
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("Ultron")
+                .inner_size(BAR.0, BAR.1)
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .always_on_top(true)
+                .resizable(false)
+                .visible(false)
+                .initialization_script(BRIDGE)
+                .build()?;
+            let full = std::env::args().any(|a| a == "--full");
+            set_mode(app.handle(), &core, full);
+            if let Some(w) = window(app.handle()) {
+                w.show()?;
+            }
+            for sc in [open, talk] {
+                if let Err(e) = app.global_shortcut().register(sc) {
+                    eprintln!("[hotkey] {sc:?} not available: {e}");
+                }
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("Ultron's window failed to start");
+}

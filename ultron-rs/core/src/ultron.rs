@@ -1,0 +1,473 @@
+//! The bridge the dashboard talks to: every `api.method(...)` call in app.js lands in `Ultron::call`.
+//! Port of app/api.py. Parts not rebuilt in Rust yet answer "not connected / off" so the dashboard stays calm.
+use crate::briefing;
+use crate::i18n::{detect_lang, t, ts};
+use crate::prefs::Prefs;
+use crate::settings::Settings;
+use crate::storage::{now, Storage};
+use crate::weather::{City, Weather};
+use crate::autostart;
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+use chrono::{Duration as Days, Local, TimeZone};
+use parking_lot::Mutex;
+use regex::Regex;
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+
+pub const NOT_YET: &str = "not in the Rust version yet";
+
+#[derive(Clone)]
+struct Timer {
+    label: String,
+    total: f64,
+    end: f64,
+    lang: String,
+}
+
+#[derive(Default)]
+struct Live {
+    mode: String,
+    locked: bool,
+    lock_reason: Option<String>,
+    pin_fail: i64,
+    pin_block_until: f64,
+    timers: BTreeMap<i64, Timer>,
+    next_timer: i64,
+    events: Vec<Value>,
+}
+
+pub struct Ultron {
+    root: PathBuf,
+    exe: PathBuf,
+    settings: Settings,
+    store: Storage,
+    prefs: Prefs,
+    weather: Arc<Weather>,
+    live: Mutex<Live>,
+    due: Mutex<()>,
+    sys: Mutex<Option<sysinfo::System>>,
+    /// How the app opens a file, folder or web page (set by the desktop app; tests record the calls).
+    pub opener: Box<dyn Fn(&str) + Send + Sync>,
+}
+
+static BRIEF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(
+    r"(?i)^(?:(?:give me |read me )?(?:my |the |a )?(?:daily |morning )?brief(?:ing)?(?: me)?|brief me(?: on (?:my|the) day)?|",
+    r"how(?:'s| is| does) my day(?: look(?:ing)?)?(?: today)?|what does my day look like(?: today)?|good morning(?: sir)?|",
+    r"(?:fais|fait)(?:[- ]moi)? (?:le|un) (?:point|briefing|résumé|resume)(?: de (?:la|ma) journée| du jour)?|",
+    r"(?:le |mon |un )?(?:point|briefing|résumé|resume)(?: de (?:la|ma) journée| du jour)|(?:mon |le |un )?briefing|",
+    r"comment se présente ma journée|comment se presente ma journee|bonjour)[\s,.!?]*(?:monsieur|sir|please|s'il te plaît|stp)?[\s.!?]*$"
+)).unwrap());
+static WAKE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*(?:hey |ok |okay |dis )?ultron[\s,.!?:]*").unwrap());
+
+pub fn strip_wake(text: &str) -> String {
+    WAKE_RE.replace(text, "").trim().to_string()
+}
+pub fn is_briefing(text: &str) -> bool {
+    BRIEF_RE.is_match(text.trim())
+}
+
+fn arg_str(args: &[Value], i: usize) -> String {
+    match args.get(i) {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Null) | None => String::new(),
+        Some(v) => v.to_string(),
+    }
+}
+fn arg_f64(args: &[Value], i: usize) -> f64 {
+    args.get(i).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).unwrap_or(0.0)
+}
+
+fn ok() -> Value {
+    json!({"ok": true})
+}
+fn err(e: &str) -> Value {
+    json!({"ok": false, "error": e})
+}
+
+impl Ultron {
+    pub fn new(root: &Path, exe: &Path) -> anyhow::Result<Arc<Self>> {
+        let settings = Settings::load(root)?;
+        let defaults: Map<String, Value> = json!({
+            "speak": settings.bool("ui.speak_replies", true), "sounds": true, "briefing": true,
+            "phone_briefing": false, "brief_time": "07:30", "lock_on_start": settings.bool("security.lock_on_start", false),
+        }).as_object().unwrap().clone();
+        let prefs = Prefs::new(root.join("data").join("prefs.json"), defaults);
+        let store = Storage::open(&root.join("data").join("ultron.db"))?;
+        let cities = settings.get("weather.cities").as_sequence().map(|s| s.iter().filter_map(|c| Some(City {
+            name: c.get("name")?.as_str()?.to_string(),
+            lat: c.get("lat")?.as_f64()?,
+            lon: c.get("lon")?.as_f64()?,
+        })).collect()).unwrap_or_default();
+        let weather = Weather::new(cities, settings.i64("weather.refresh_minutes", 15) as u64);
+        let has_pin = store.get_setting("pin_hash").is_some();
+        let locked = prefs.get_bool("lock_on_start") && has_pin;
+        let live = Live { mode: "bar".into(), locked, lock_reason: locked.then(|| "start".into()), next_timer: 1, ..Default::default() };
+        Ok(Arc::new(Self {
+            root: root.to_path_buf(), exe: exe.to_path_buf(), settings, store, prefs, weather,
+            live: Mutex::new(live), due: Mutex::new(()), sys: Mutex::new(sysinfo::System::new().ok()),
+            opener: Box::new(open_with_os),
+        }))
+    }
+
+    /// Weather refresh and the timers / reminders loop (they fire even when the window is hidden).
+    pub fn start_background(self: &Arc<Self>) {
+        self.weather.start();
+        let me = self.clone();
+        std::thread::Builder::new().name("due".into()).spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            me.check_due();
+        }).ok();
+        if self.store.messages_after(0, 1).is_empty() {
+            let hello = briefing::salute("en", &Local::now()).trim_end_matches('.').to_string();
+            self.store.add_message("ultron", &format!("{hello}. Ultron is online. Type below or press Ctrl+Space."), "system", None, "en");
+        }
+    }
+
+    pub fn set_mode(&self, mode: &str) {
+        self.live.lock().mode = mode.into();
+    }
+    pub fn weather(&self) -> &Weather {
+        &self.weather
+    }
+    pub fn store(&self) -> &Storage {
+        &self.store
+    }
+    pub fn prefs(&self) -> &Prefs {
+        &self.prefs
+    }
+
+    /// One entry point for the whole dashboard: `api.method(args...)` in app.js.
+    pub fn call(&self, method: &str, args: &[Value]) -> Result<Value, String> {
+        let s = |i| arg_str(args, i);
+        let id = |i| arg_f64(args, i) as i64;
+        Ok(match method {
+            "get_state" => self.get_state(id(0)),
+            "greeting" => self.greeting(),
+            "send_message" => self.send_message(&s(0), args.get(1).and_then(|v| v.as_str()).unwrap_or("typed")),
+            // lock and PIN
+            "lock" => { self.lock(); Value::Null }
+            "unlock" => self.unlock(&s(0)),
+            "set_pin" => self.set_pin(&s(0)),
+            "has_pin" => json!(self.has_pin()),
+            // timers, objectives, reminders
+            "quick_timer" => { let m = arg_f64(args, 0); self.add_timer(m * 60.0, &format!("{} min timer", m as i64), "en"); Value::Null }
+            "cancel_timer" => { self.live.lock().timers.remove(&id(0)); Value::Null }
+            "add_objective" => { if !s(0).trim().is_empty() { self.store.add_objective(&s(0)); } Value::Null }
+            "toggle_objective" => { self.store.toggle_objective(id(0)); Value::Null }
+            "delete_objective" => { self.store.delete_objective(id(0)); Value::Null }
+            "delete_reminder" => { self.store.delete_reminder(id(0)); Value::Null }
+            // settings (gear button)
+            "settings_get" => self.settings_get(),
+            "settings_set" => self.settings_set(&s(0), args.get(1).cloned().unwrap_or(Value::Null)),
+            "open_data_folder" => { let d = self.root.join("data"); let _ = std::fs::create_dir_all(&d); (self.opener)(&d.to_string_lossy()); Value::Null }
+            "open_link" => { if let Some(u) = link(&s(0)) { (self.opener)(u); } Value::Null }
+            "open_source" => { let u = s(0); if u.starts_with("https://") || u.starts_with("http://") { (self.opener)(&u); } Value::Null }
+            // window: handled by the desktop app before it reaches here
+            "expand" | "collapse" | "quit" => Value::Null,
+            // ---- not rebuilt in Rust yet: calm answers so every card and window keeps working
+            "say" => json!(false),
+            "stop_speaking" | "stop_listening" | "cancel_listening" | "voiceid_cancel" | "spotify_cancel" | "phone_cancel"
+            | "calendar_cancel" | "open_spotify_dashboard" => Value::Null,
+            "voice_level" => json!({"speaking": false, "level": 0}),
+            "start_listening" | "voiceid_begin" | "voiceid_record" | "voiceid_finish" | "voiceid_forget" | "spotify_connect"
+            | "phone_connect" | "phone_test" | "calendar_connect" | "media_button" | "volume_set" | "volume_mute" => err(NOT_YET),
+            "listen_status" => json!({"state": "idle", "level": 0, "seq": 0, "result": null}),
+            "voiceid_status" => json!({"state": "idle", "level": 0, "result": null, "done": []}),
+            "spotify_status" => json!({"connected": false, "redirect_uri": self.settings.str("spotify.redirect_uri", "http://127.0.0.1:8765/callback")}),
+            "phone_status" | "calendar_status" => json!({"connected": false}),
+            "spotify_connect_status" | "phone_pair_status" | "calendar_connect_status" => json!({"stage": "error", "error": NOT_YET}),
+            "spotify_disconnect" | "phone_disconnect" | "calendar_disconnect" => ok(),
+            _ => return Err(format!("unknown method: {method}")),
+        })
+    }
+
+    // ------------------------------------------------------------------ state
+    pub fn get_state(&self, after: i64) -> Value {
+        self.check_due();
+        let t_now = now();
+        let (locked, mode, lock_reason, block, timers, events) = {
+            let mut l = self.live.lock();
+            let timers: Vec<Value> = {
+                let mut v: Vec<(&i64, &Timer)> = l.timers.iter().collect();
+                v.sort_by(|a, b| a.1.end.total_cmp(&b.1.end));
+                v.into_iter().map(|(id, tm)| json!({"id": id, "label": tm.label, "total": tm.total, "remaining": (tm.end - t_now).max(0.0)})).collect()
+            };
+            let events = std::mem::take(&mut l.events);
+            (l.locked, l.mode.clone(), l.lock_reason.clone(), l.pin_block_until, timers, events)
+        };
+        let system = {
+            let mut guard = self.sys.lock();
+            match guard.as_mut() {
+                Some(sys) => {
+                    sys.refresh_cpu_usage();
+                    sys.refresh_memory();
+                    let gb = |b: u64| (b as f64 / 1024f64.powi(3) * 10.0).round() / 10.0;
+                    json!({"cpu": sys.global_cpu_usage(), "ram_used": gb(sys.used_memory()), "ram_total": gb(sys.total_memory())})
+                }
+                None => json!({}),
+            }
+        };
+        let brain = self.settings.str("brain.model_file", "qwen2.5-3b-instruct-q4_k_m.gguf");
+        json!({
+            "now": t_now, "mode": mode, "locked": locked,
+            "lock_reason": if locked { json!(lock_reason) } else { Value::Null },
+            "strikes": 0, "max_strikes": self.settings.i64("voice_id.max_strikes", 3), "voice_unlock": false,
+            "guard": {"status": "off", "enrolled": false},
+            "has_pin": self.has_pin(),
+            "pin_blocked_for": (block - t_now).max(0.0).round(),
+            "timers": timers,
+            "objectives": self.store.objectives_today(),
+            "reminders": self.store.upcoming_reminders(8),
+            "messages": if locked { json!([]) } else { json!(self.store.messages_after(after, 60)) },
+            "events": if locked { json!([]) } else { json!(events) },
+            "weather": self.weather.snapshot(),
+            "searches": self.store.recent_searches(4),
+            "activity": self.store.recent_activity(&["app", "system", "phone", "security", "music", "pc", "calendar"], 5),
+            "calendar": {"connected": false, "problem": null, "events": []},
+            "phone": {"connected": false, "problem": null},
+            "music": {"connected": false},
+            "volume": {"level": null, "muted": null},
+            "brain": {"status": "brain not in Rust yet", "model": brain.trim_end_matches(".gguf")},
+            "voice": {"status": "off"},
+            "listen": {"status": "off"},
+            "memory_count": self.store.memory_count(),
+            "system": system,
+            "speak": self.prefs.get_bool("speak"),
+            "sounds": self.prefs.get_bool("sounds"),
+        })
+    }
+
+    fn push_event(&self, ev: Value) {
+        self.live.lock().events.push(ev);
+    }
+
+    pub fn add_timer(&self, seconds: f64, label: &str, lang: &str) -> i64 {
+        let mut l = self.live.lock();
+        let id = l.next_timer;
+        l.next_timer += 1;
+        l.timers.insert(id, Timer { label: label.into(), total: seconds, end: now() + seconds, lang: lang.into() });
+        id
+    }
+
+    pub fn check_due(&self) {
+        let Some(_g) = self.due.try_lock() else { return }; // the other caller is already on it
+        let t_now = now();
+        let done: Vec<Timer> = {
+            let mut l = self.live.lock();
+            let ids: Vec<i64> = l.timers.iter().filter(|(_, tm)| tm.end <= t_now).map(|(id, _)| *id).collect();
+            ids.into_iter().filter_map(|id| l.timers.remove(&id)).collect()
+        };
+        for tm in done {
+            let label = tm.label.to_lowercase();
+            let msg = ts(&tm.lang, format!("Sir, your {label} is done."), format!("Monsieur, votre {label} est terminé."));
+            self.store.add_message("ultron", &msg, "system", Some("timer finished"), &tm.lang);
+            self.push_event(json!({"type": "timer_done", "text": msg, "lang": tm.lang}));
+        }
+        for r in self.store.pop_due_reminders() {
+            let lang = r["lang"].as_str().unwrap_or("en").to_string();
+            let text = r["text"].as_str().unwrap_or("");
+            let msg = ts(&lang, format!("Reminder, sir: {text}."), format!("Rappel, monsieur : {text}."));
+            self.store.add_message("ultron", &msg, "system", Some("reminder"), &lang);
+            self.push_event(json!({"type": "reminder", "text": msg, "lang": lang}));
+        }
+    }
+
+    // ------------------------------------------------------------------ chat (the full command router comes in stage R2)
+    fn last_lang(&self) -> &'static str {
+        match self.store.recent_dialogue(1).first() {
+            Some(m) if m["role"] == "user" => detect_lang(m["text"].as_str().unwrap_or("")),
+            _ => "en",
+        }
+    }
+
+    pub fn send_message(&self, text: &str, source: &str) -> Value {
+        let text = text.trim();
+        if self.live.lock().locked {
+            return err("locked");
+        }
+        if text.is_empty() {
+            return json!({"ok": false});
+        }
+        let bare = strip_wake(text);
+        let mut lang = detect_lang(if bare.is_empty() { text } else { &bare });
+        self.store.add_message("user", text, source, None, lang);
+        let (reply, action) = if bare.is_empty() {
+            (t(lang, "Yes, sir?", "Oui, monsieur ?").to_string(), None)
+        } else if is_briefing(&bare) {
+            (self.briefing(lang, None), Some("briefing"))
+        } else {
+            lang = detect_lang(&bare);
+            (t(lang, "I'm being rebuilt in Rust, sir: for now I can give you the briefing (\"brief me\"), and timers, \
+                      objectives and reminders work from the dashboard. Everything else returns very soon.",
+                   "Je suis en cours de reconstruction en Rust, monsieur : pour l'instant je peux faire le point (« fais-moi le point »), \
+                    et les minuteurs, objectifs et rappels marchent depuis le tableau de bord. Le reste revient très vite.").to_string(), None)
+        };
+        let id = self.store.add_message("ultron", &reply, "typed", action, lang);
+        json!({"ok": true, "id": id, "reply": reply, "lang": lang, "action": action, "silent": false})
+    }
+
+    // ------------------------------------------------------------------ greeting and briefing
+    pub fn greeting(&self) -> Value {
+        let lang = self.last_lang();
+        let hello = t(lang, "Hello, sir.", "Bonjour, monsieur.");
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let locked = self.live.lock().locked;
+        if locked || !self.prefs.get_bool("briefing") || self.prefs.get_str("last_brief").as_deref() == Some(&today) {
+            return json!({"lang": lang, "text": hello, "brief": null});
+        }
+        self.prefs.mark("last_brief", json!(today));
+        let text = self.briefing(lang, None);
+        self.store.add_message("ultron", &text, "system", Some("briefing"), lang);
+        json!({"lang": lang, "text": briefing::salute(lang, &Local::now()), "brief": text})
+    }
+
+    pub fn briefing(&self, lang: &str, at: Option<chrono::DateTime<Local>>) -> String {
+        let now_dt = at.unwrap_or_else(Local::now);
+        let midnight = Local.from_local_datetime(&(now_dt.date_naive() + Days::days(1)).and_hms_opt(0, 0, 0).unwrap()).single();
+        let end = midnight.map(|m| m.timestamp() as f64).unwrap_or(now_dt.timestamp() as f64 + 86400.0);
+        // Google Calendar arrives with the phone in stage R5: until then, Ultron's own reminders
+        let events: Vec<Value> = self.store.reminders_between(now_dt.timestamp() as f64, end).into_iter()
+            .map(|r| json!({"title": r["text"], "start": r["due"], "end": r["due"], "all_day": false})).collect();
+        let cal = json!({"ok": true, "source": "local", "events": events});
+        let cities = self.weather.snapshot()["cities"].clone();
+        let have = cities.as_array().is_some_and(|c| !c.is_empty());
+        let weather = json!({"ok": have, "cities": cities});
+        briefing::compose(lang, &now_dt, &weather, &cal, &self.store.objectives_today())
+    }
+
+    // ------------------------------------------------------------------ settings (gear button)
+    pub fn settings_get(&self) -> Value {
+        let mut m = self.prefs.all();
+        m.insert("autostart".into(), json!(autostart::is_on()));
+        m.insert("autostart_available".into(), json!(autostart::available()));
+        m.insert("has_pin".into(), json!(self.has_pin()));
+        m.insert("phone".into(), json!(false));
+        m.insert("data_dir".into(), json!(self.root.join("data").to_string_lossy()));
+        Value::Object(m)
+    }
+
+    pub fn settings_set(&self, key: &str, value: Value) -> Value {
+        if self.live.lock().locked {
+            return err("locked");
+        }
+        let with = |mut v: Value| { v["settings"] = self.settings_get(); v };
+        if key == "autostart" {
+            if !autostart::available() {
+                return err("windows_only");
+            }
+            let on = value.as_bool().unwrap_or(false);
+            let done = if on { autostart::enable(&self.exe, &self.root) } else { autostart::disable() };
+            if done {
+                self.store.log("system", if on { "Starts with Windows" } else { "No longer starts with Windows" });
+            }
+            return with(if done { ok() } else { err("failed") });
+        }
+        if key == "lock_on_start" && value == json!(true) && !self.has_pin() {
+            return with(err("no_pin"));
+        }
+        if key == "phone_briefing" && value == json!(true) {
+            return with(err("no_phone"));   // the phone returns in stage R5
+        }
+        if !self.prefs.set(key, value) {
+            return with(err("bad_value"));
+        }
+        with(ok())
+    }
+
+    // ------------------------------------------------------------------ lock and PIN (same argon2 hashes as Python)
+    pub fn has_pin(&self) -> bool {
+        self.store.get_setting("pin_hash").is_some()
+    }
+
+    pub fn lock(&self) {
+        if self.has_pin() {
+            let mut l = self.live.lock();
+            l.locked = true;
+            l.lock_reason = Some("manual".into());
+        }
+    }
+
+    pub fn set_pin(&self, pin: &str) -> Value {
+        let (lo, hi) = (self.settings.i64("security.pin_min_length", 4) as usize, self.settings.i64("security.pin_max_length", 8) as usize);
+        if self.has_pin() && self.live.lock().locked {
+            return err("locked");
+        }
+        if !(pin.chars().all(|c| c.is_ascii_digit()) && (lo..=hi).contains(&pin.len())) {
+            return err(&format!("PIN must be {lo}-{hi} digits"));
+        }
+        // argon2id with the Python version's parameters (m=64 MB, t=3, p=4)
+        let params = argon2::Params::new(65536, 3, 4, Some(32)).unwrap();
+        let a2 = Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
+        match a2.hash_password(pin.as_bytes()) {
+            Ok(h) => {
+                self.store.set_setting("pin_hash", &h.to_string());
+                self.store.log("security", "PIN created");
+                ok()
+            }
+            Err(e) => err(&e.to_string()),
+        }
+    }
+
+    pub fn unlock(&self, pin: &str) -> Value {
+        let t_now = now();
+        {
+            let l = self.live.lock();
+            if t_now < l.pin_block_until {
+                return json!({"ok": false, "error": "blocked", "wait": (l.pin_block_until - t_now).round()});
+            }
+        }
+        let Some(stored) = self.store.get_setting("pin_hash") else {
+            let mut l = self.live.lock();
+            l.locked = false;
+            l.lock_reason = None;
+            return ok();
+        };
+        let good = PasswordHash::new(&stored).map(|h| Argon2::default().verify_password(pin.as_bytes(), &h).is_ok()).unwrap_or(false);
+        let mut l = self.live.lock();
+        if !good {
+            l.pin_fail += 1;
+            let left = self.settings.i64("security.max_pin_attempts", 5) - l.pin_fail;
+            if left <= 0 {
+                l.pin_fail = 0;
+                l.pin_block_until = t_now + 60.0;
+                drop(l);
+                self.store.log("security", "Too many wrong PINs, blocked 60 s");
+                return json!({"ok": false, "error": "blocked", "wait": 60});
+            }
+            return json!({"ok": false, "error": "wrong", "left": left});
+        }
+        l.pin_fail = 0;
+        l.locked = false;
+        l.lock_reason = None;
+        drop(l);
+        self.store.log("security", "Unlocked with PIN");
+        ok()
+    }
+}
+
+/// The set-up windows' "Open" buttons: a fixed list, never a page chosen by the page itself.
+pub fn link(which: &str) -> Option<&'static str> {
+    Some(match which {
+        "botfather" => "https://t.me/BotFather",
+        "g_project" => "https://console.cloud.google.com/projectcreate",
+        "g_api" => "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com",
+        "g_auth" => "https://console.cloud.google.com/auth/overview",
+        "g_clients" => "https://console.cloud.google.com/auth/clients",
+        "g_calendar" => "https://calendar.google.com",
+        _ => return None,
+    })
+}
+
+pub fn open_with_os(target: &str) {
+    #[cfg(windows)]
+    let r = std::process::Command::new("explorer").arg(target).spawn();
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(target).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let r = std::process::Command::new("xdg-open").arg(target).spawn();
+    if let Err(e) = r {
+        eprintln!("[open] {target}: {e}");
+    }
+}

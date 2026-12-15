@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The dashboard may only call Ultron's own `call` command.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

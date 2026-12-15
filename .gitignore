@@ -6,3 +6,5 @@ __pycache__/
 /data/
 *.gguf
 /secrets/
+/ultron-rs/target/
+/ultron-rs/app/gen/

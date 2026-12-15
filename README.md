@@ -274,6 +274,10 @@ Everything stays on your laptop:
 
 Only the weather (Open-Meteo), Spotify, the searches you ask for, your Telegram bot and Google Calendar use the internet. Telegram carries the messages between Ultron and your phone; Google keeps your calendar, as it already does.
 
+## Ultron in Rust (in progress)
+
+Ultron is being rebuilt in Rust as a single `ultron.exe` (no Python needed), in stages, in the `ultron-rs` folder. It uses the same dashboard, settings, data and AI model, so your chat, objectives and PIN carry over. Until it does everything, keep using the Python version. Details, stages and how to try it: [ultron-rs/README.md](ultron-rs/README.md).
+
 ## Build progress
 
 | Step | Status |

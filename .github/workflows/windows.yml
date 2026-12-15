@@ -1,0 +1,46 @@
+# Builds and tests Ultron on a real Windows machine (GitHub's), on every push to a claude/ branch.
+# The Rust build is uploaded as "ultron-windows" (ultron.exe): download it from the run's Summary page.
+name: Windows build and tests
+
+on:
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ultron-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ultron-rs
+      - name: Tests
+        run: cargo test --workspace
+      - name: Build ultron.exe (release)
+        run: cargo build --release -p ultron
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ultron-windows
+          path: ultron-rs/target/release/ultron.exe
+          if-no-files-found: error
+
+  python:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install packages
+        run: pip install -r requirements.txt
+      - name: Tests
+        run: python -m pytest tests -q
