@@ -100,6 +100,8 @@ fn main() {
         Ok(c) => c,
         Err(e) => panic!("Ultron could not start from {}: {e}", root.display()),
     };
+    // the local model (models\*.gguf), run by llama.cpp; it loads in the background once the window is up
+    core.brain().set_loader(Box::new(ultron_brain::load));
     let talk = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
     let open = Shortcut::new(Some(Modifiers::CONTROL), Code::Space);
 

@@ -165,3 +165,82 @@ fn parts_not_rebuilt_yet_answer_calmly() {
     assert_eq!(call(&u, "phone_connect", json!(["x"]))["ok"], false);
     assert_eq!(call(&u, "listen_status", json!([]))["state"], "idle");
 }
+
+fn recorder(u: &mut Arc<Ultron>) -> Arc<Mutex<Vec<String>>> {
+    let opened = Arc::new(Mutex::new(vec![]));
+    let rec = opened.clone();
+    Arc::get_mut(u).unwrap().opener = Box::new(move |t| rec.lock().unwrap().push(t.to_string()));
+    opened
+}
+
+#[test]
+fn typed_commands_work_end_to_end() {
+    let (_d, mut u) = setup();
+    let opened = recorder(&mut u);
+    let say = |text: &str| call(&u, "send_message", json!([text]));
+
+    let r = say("Ultron, mets un minuteur de 10 minutes");
+    assert_eq!((r["reply"].as_str().unwrap(), r["action"].as_str().unwrap(), r["lang"].as_str().unwrap()),
+               ("C'est fait, monsieur. Minuteur réglé sur 10 minutes.", "timer 10:00", "fr"));
+    let st = call(&u, "get_state", json!([0]));
+    assert_eq!(st["timers"][0]["label"], "minuteur de 10 minutes");
+
+    say("add objective: finish the report");
+    say("remind me in 2 hours to call mom");
+    say("remember that my sister is called Lina");
+    let st = call(&u, "get_state", json!([0]));
+    assert_eq!(st["objectives"][0]["text"], "finish the report");
+    assert_eq!(st["reminders"][0]["text"], "call mom");
+    let due = st["reminders"][0]["due"].as_f64().unwrap() - st["now"].as_f64().unwrap();
+    assert!((7190.0..7210.0).contains(&due), "{due}");
+    assert_eq!(st["memory_count"], 1);
+
+    // apps from config/apps.yaml, and music through Spotify's own search
+    assert_eq!(say("open Chrome")["reply"], "Chrome is open, sir.");
+    assert_eq!(say("ouvre youtube")["reply"], "YouTube est ouvert, monsieur.");
+    assert!(say("open my flux capacitor")["reply"].as_str().unwrap().contains("config/apps.yaml"));
+    let r = say("ouvre spotify et mets ma playlist Focus");
+    assert_eq!(r["action"], "launched Spotify · Spotify search");
+    say("search the web for the best laptop");
+    assert_eq!(*opened.lock().unwrap(), vec!["chrome", "https://www.youtube.com", "spotify:", "spotify:search:Focus",
+                                             "https://duckduckgo.com/?q=the+best+laptop"]);
+    // calendar without Google: kept as a reminder, read back from the reminders
+    let r = say("add dentist tomorrow at 10:00 to my calendar");
+    assert!(r["reply"].as_str().unwrap().starts_with("Google Calendar isn't connected yet, sir, so I've kept it as a reminder: Dentist, tomorrow at 10:00."));
+    assert!(say("what do i have tomorrow")["reply"].as_str().unwrap().contains("Dentist at 10:00"));
+    // parts that come back in later stages say so
+    assert!(say("volume up")["reply"].as_str().unwrap().contains("isn't rebuilt in Rust yet"));
+    assert!(say("send it to my phone")["reply"].as_str().unwrap().contains("isn't rebuilt in Rust yet"));
+    // lock: only with a PIN
+    call(&u, "set_pin", json!(["2468"]));
+    assert_eq!(say("lock")["action"], "locked");
+    assert_eq!(call(&u, "get_state", json!([0]))["locked"], true);
+}
+
+#[test]
+fn the_brain_answers_the_rest() {
+    use ultron_core::brain::{Engine, Gen, Msg};
+    struct Fake;
+    impl Engine for Fake {
+        fn chat(&mut self, m: &[Msg], _: &Gen) -> anyhow::Result<String> {
+            Ok(format!("Tokyo, sir. ({} messages, memory: {})", m.len(), m[0].content.contains("- likes tea")))
+        }
+    }
+    let (d, u) = setup();
+    let st = call(&u, "get_state", json!([0]));
+    assert_eq!((st["brain"]["status"].as_str().unwrap(), st["brain"]["model"].as_str().unwrap()),
+               ("not_installed", "qwen2.5-3b-instruct-q4_k_m"));
+    let r = call(&u, "send_message", json!(["what's the capital of Japan?"]));
+    assert!(r["reply"].as_str().unwrap().starts_with("My brain isn't installed yet, sir."));
+    assert_eq!(r["action"], Value::Null);
+
+    std::fs::create_dir_all(d.path().join("models")).unwrap();
+    std::fs::write(d.path().join("models/qwen2.5-3b-instruct-q4_k_m.gguf"), b"x").unwrap();
+    let u = Ultron::new(d.path(), &d.path().join("Ultron.exe")).unwrap();
+    u.store().remember("likes tea");
+    u.brain().load(Box::new(|_, _, _| Ok(Box::new(Fake))));
+    assert_eq!(call(&u, "get_state", json!([0]))["brain"]["status"], "ready");
+    let r = call(&u, "send_message", json!(["Ultron, what's the capital of Japan?"]));
+    // system prompt + the earlier exchange + this question (stored with "Ultron," and asked without it)
+    assert_eq!(r["reply"], "Tokyo, sir. (5 messages, memory: true)");
+}

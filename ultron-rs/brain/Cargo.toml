@@ -1,0 +1,15 @@
+[package]
+name = "ultron-brain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Runs Ultron's local model (GGUF) with llama.cpp"
+
+[dependencies]
+anyhow = "1.0.105"
+# no OpenMP: llama.cpp's own thread pool, so the .exe needs no extra DLL
+llama-cpp-2 = { version = "0.1.161", default-features = false }
+ultron-core = { version = "0.1.0", path = "../core" }
+
+[dev-dependencies]
+chrono = "0.4.46"

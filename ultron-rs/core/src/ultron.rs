@@ -1,20 +1,23 @@
 //! The bridge the dashboard talks to: every `api.method(...)` call in app.js lands in `Ultron::call`.
 //! Port of app/api.py. Parts not rebuilt in Rust yet answer "not connected / off" so the dashboard stays calm.
+use crate::brain::Brain;
 use crate::briefing;
 use crate::i18n::{detect_lang, t, ts};
 use crate::prefs::Prefs;
+use crate::router::{self, Context, Volume};
 use crate::settings::Settings;
 use crate::storage::{now, Storage};
 use crate::weather::{City, Weather};
 use crate::autostart;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
-use chrono::{Duration as Days, Local, TimeZone};
+use chrono::{Duration as Days, Local, NaiveDateTime, TimeZone};
 use parking_lot::Mutex;
-use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
+
+pub use crate::router::{is_briefing, strip_wake};
 
 pub const NOT_YET: &str = "not in the Rust version yet";
 
@@ -48,24 +51,11 @@ pub struct Ultron {
     live: Mutex<Live>,
     due: Mutex<()>,
     sys: Mutex<Option<sysinfo::System>>,
+    brain: Arc<Brain>,
+    /// config/apps.yaml: what "open …" and "close …" know
+    apps: Vec<(String, serde_yaml::Value)>,
     /// How the app opens a file, folder or web page (set by the desktop app; tests record the calls).
     pub opener: Box<dyn Fn(&str) + Send + Sync>,
-}
-
-static BRIEF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(concat!(
-    r"(?i)^(?:(?:give me |read me )?(?:my |the |a )?(?:daily |morning )?brief(?:ing)?(?: me)?|brief me(?: on (?:my|the) day)?|",
-    r"how(?:'s| is| does) my day(?: look(?:ing)?)?(?: today)?|what does my day look like(?: today)?|good morning(?: sir)?|",
-    r"(?:fais|fait)(?:[- ]moi)? (?:le|un) (?:point|briefing|résumé|resume)(?: de (?:la|ma) journée| du jour)?|",
-    r"(?:le |mon |un )?(?:point|briefing|résumé|resume)(?: de (?:la|ma) journée| du jour)|(?:mon |le |un )?briefing|",
-    r"comment se présente ma journée|comment se presente ma journee|bonjour)[\s,.!?]*(?:monsieur|sir|please|s'il te plaît|stp)?[\s.!?]*$"
-)).unwrap());
-static WAKE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*(?:hey |ok |okay |dis )?ultron[\s,.!?:]*").unwrap());
-
-pub fn strip_wake(text: &str) -> String {
-    WAKE_RE.replace(text, "").trim().to_string()
-}
-pub fn is_briefing(text: &str) -> bool {
-    BRIEF_RE.is_match(text.trim())
 }
 
 fn arg_str(args: &[Value], i: usize) -> String {
@@ -103,16 +93,21 @@ impl Ultron {
         let weather = Weather::new(cities, settings.i64("weather.refresh_minutes", 15) as u64);
         let has_pin = store.get_setting("pin_hash").is_some();
         let locked = prefs.get_bool("lock_on_start") && has_pin;
+        let model = settings.str("brain.model_file", "qwen2.5-3b-instruct-q4_k_m.gguf");
+        let threads = settings.get("brain.threads").as_u64().map(|n| n as usize);
+        let brain = Brain::new(root.join("models").join(model), threads, settings.i64("brain.context", 2048) as u32);
+        let apps = load_apps(root);
         let live = Live { mode: "bar".into(), locked, lock_reason: locked.then(|| "start".into()), next_timer: 1, ..Default::default() };
         Ok(Arc::new(Self {
             root: root.to_path_buf(), exe: exe.to_path_buf(), settings, store, prefs, weather,
             live: Mutex::new(live), due: Mutex::new(()), sys: Mutex::new(sysinfo::System::new().ok()),
-            opener: Box::new(open_with_os),
+            brain, apps, opener: Box::new(open_with_os),
         }))
     }
 
     /// Weather refresh and the timers / reminders loop (they fire even when the window is hidden).
     pub fn start_background(self: &Arc<Self>) {
+        self.brain.load_async();
         self.weather.start();
         let me = self.clone();
         std::thread::Builder::new().name("due".into()).spawn(move || loop {
@@ -136,6 +131,10 @@ impl Ultron {
     }
     pub fn prefs(&self) -> &Prefs {
         &self.prefs
+    }
+    /// The desktop app hands llama.cpp to the brain through this.
+    pub fn brain(&self) -> &Arc<Brain> {
+        &self.brain
     }
 
     /// One entry point for the whole dashboard: `api.method(args...)` in app.js.
@@ -209,7 +208,6 @@ impl Ultron {
                 None => json!({}),
             }
         };
-        let brain = self.settings.str("brain.model_file", "qwen2.5-3b-instruct-q4_k_m.gguf");
         json!({
             "now": t_now, "mode": mode, "locked": locked,
             "lock_reason": if locked { json!(lock_reason) } else { Value::Null },
@@ -229,7 +227,7 @@ impl Ultron {
             "phone": {"connected": false, "problem": null},
             "music": {"connected": false},
             "volume": {"level": null, "muted": null},
-            "brain": {"status": "brain not in Rust yet", "model": brain.trim_end_matches(".gguf")},
+            "brain": {"status": self.brain.status(), "model": self.brain.model_name()},
             "voice": {"status": "off"},
             "listen": {"status": "off"},
             "memory_count": self.store.memory_count(),
@@ -274,7 +272,7 @@ impl Ultron {
         }
     }
 
-    // ------------------------------------------------------------------ chat (the full command router comes in stage R2)
+    // ------------------------------------------------------------------ chat: the command router, then the brain
     fn last_lang(&self) -> &'static str {
         match self.store.recent_dialogue(1).first() {
             Some(m) if m["role"] == "user" => detect_lang(m["text"].as_str().unwrap_or("")),
@@ -293,19 +291,47 @@ impl Ultron {
         let bare = strip_wake(text);
         let mut lang = detect_lang(if bare.is_empty() { text } else { &bare });
         self.store.add_message("user", text, source, None, lang);
-        let (reply, action) = if bare.is_empty() {
-            (t(lang, "Yes, sir?", "Oui, monsieur ?").to_string(), None)
-        } else if is_briefing(&bare) {
-            (self.briefing(lang, None), Some("briefing"))
-        } else {
-            lang = detect_lang(&bare);
-            (t(lang, "I'm being rebuilt in Rust, sir: for now I can give you the briefing (\"brief me\"), and timers, \
-                      objectives and reminders work from the dashboard. Everything else returns very soon.",
-                   "Je suis en cours de reconstruction en Rust, monsieur : pour l'instant je peux faire le point (« fais-moi le point »), \
-                    et les minuteurs, objectifs et rappels marchent depuis le tableau de bord. Le reste revient très vite.").to_string(), None)
+        let (reply, action, silent) = match router::route(text, self) {
+            Some(r) => {
+                lang = r.lang;
+                (r.reply.clone(), r.action(), r.silent)
+            }
+            None => {
+                let history = self.store.recent_dialogue(6);
+                let reply = self.brain.reply(&bare, lang, &history, &self.store.memories(30)).unwrap_or_else(|e| ts(lang,
+                    format!("Something went wrong in my brain, sir: {e}"), format!("Un problème est survenu dans mon cerveau, monsieur : {e}")));
+                (reply, None, false)
+            }
         };
-        let id = self.store.add_message("ultron", &reply, "typed", action, lang);
-        json!({"ok": true, "id": id, "reply": reply, "lang": lang, "action": action, "silent": false})
+        let id = self.store.add_message("ultron", &reply, "typed", action.as_deref(), lang);
+        json!({"ok": true, "id": id, "reply": reply, "lang": lang, "action": action, "silent": silent})
+    }
+
+    // ------------------------------------------------------------------ apps (config/apps.yaml)
+    /// An app/site by name or alias -> (its settings, display name).
+    fn find_app(&self, name: &str) -> Option<(&serde_yaml::Value, String)> {
+        let mut wanted = name.to_lowercase();
+        wanted = wanted.trim_matches(|c| " .!?".contains(c)).to_string();
+        for art in ["the ", "le ", "la ", "l'", "l’", "my ", "mon ", "ma "] {
+            if let Some(rest) = wanted.strip_prefix(art) {
+                wanted = rest.to_string();
+            }
+        }
+        for (key, app) in &self.apps {
+            let mut names = vec![key.to_lowercase()];
+            if let Some(a) = app.get("aliases").and_then(|a| a.as_sequence()) {
+                names.extend(a.iter().filter_map(|x| x.as_str()).map(str::to_lowercase));
+            }
+            if names.iter().any(|n| *n == wanted || wanted.starts_with(&format!("{n} "))) {
+                let display = match app.get("name").and_then(|n| n.as_str()) {
+                    Some(n) if !n.is_empty() => n.to_string(),
+                    _ if key.chars().all(|c| !c.is_uppercase()) => title_case(key),
+                    _ => key.clone(),
+                };
+                return Some((app, display));
+            }
+        }
+        None
     }
 
     // ------------------------------------------------------------------ greeting and briefing
@@ -460,14 +486,160 @@ pub fn link(which: &str) -> Option<&'static str> {
     })
 }
 
+/// Opens a web page, a folder, a program ("chrome", "calc") or a link ("spotify:") the way Windows does
+/// (Python: os.startfile). Elsewhere: open / xdg-open.
+#[cfg(windows)]
 pub fn open_with_os(target: &str) {
-    #[cfg(windows)]
-    let r = std::process::Command::new("explorer").arg(target).spawn();
-    #[cfg(target_os = "macos")]
-    let r = std::process::Command::new("open").arg(target).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let r = std::process::Command::new("xdg-open").arg(target).spawn();
-    if let Err(e) = r {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (verb, file) = (wide("open"), wide(target));
+    // SAFETY: both strings are NUL-terminated UTF-16 and outlive the call; the other pointers may be null.
+    let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
+    if (r as isize) <= 32 {
+        eprintln!("[open] {target}: Windows error {}", r as isize);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn open_with_os(target: &str) {
+    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    if let Err(e) = std::process::Command::new(opener).arg(target).spawn() {
         eprintln!("[open] {target}: {e}");
+    }
+}
+
+/// config/apps.yaml, in file order.
+fn load_apps(root: &Path) -> Vec<(String, serde_yaml::Value)> {
+    let text = std::fs::read_to_string(root.join("config").join("apps.yaml")).unwrap_or_default();
+    let map: serde_yaml::Mapping = serde_yaml::from_str(&text).unwrap_or_default();
+    map.into_iter().filter_map(|(k, v)| Some((k.as_str()?.to_string(), v))).collect()
+}
+
+/// Python's str.title(): "task manager" -> "Task Manager".
+fn title_case(s: &str) -> String {
+    let mut out = String::new();
+    let mut start = true;
+    for c in s.chars() {
+        if c.is_alphabetic() {
+            if start { out.extend(c.to_uppercase()) } else { out.extend(c.to_lowercase()) }
+            start = false;
+        } else {
+            out.push(c);
+            start = true;
+        }
+    }
+    out
+}
+
+fn epoch(d: NaiveDateTime) -> f64 {
+    Local.from_local_datetime(&d).earliest().map(|d| d.timestamp_millis() as f64 / 1000.0).unwrap_or_else(now)
+}
+
+fn not_yet() -> Value {
+    json!({"ok": false, "error": "not_yet"})
+}
+
+/// What the command router may do (app/api.py's "router context" methods).
+impl Context for Ultron {
+    fn now(&self) -> NaiveDateTime {
+        Local::now().naive_local()
+    }
+    fn add_timer(&self, seconds: f64, label: &str, lang: &str) {
+        Ultron::add_timer(self, seconds, label, lang);
+    }
+    fn add_reminder(&self, text: &str, due: NaiveDateTime, lang: &str) {
+        self.store.add_reminder(text, epoch(due), lang);
+    }
+    fn add_objective(&self, text: &str) {
+        self.store.add_objective(text);
+    }
+    fn remember(&self, fact: &str) {
+        self.store.remember(fact);
+    }
+    fn open_target(&self, name: &str) -> Option<String> {
+        let (app, display) = self.find_app(name)?;
+        let target = app.get("url").or_else(|| app.get("open")).and_then(|v| v.as_str())?;
+        (self.opener)(target);
+        Some(display)
+    }
+    fn open_url(&self, url: &str) {
+        (self.opener)(url);
+    }
+    fn lock(&self) {
+        Ultron::lock(self);
+    }
+    fn stop_speaking(&self) {} // the voice comes back in stage R3
+    fn log(&self, kind: &str, text: &str) {
+        self.store.log(kind, text);
+    }
+    /// Spotify itself comes back in stage R5: until then, Spotify's own search (as Python does when not connected).
+    fn play_music(&self, query: &str, kind: Option<&str>, by: Option<&str>, _mine: bool) -> Value {
+        if kind == Some("liked") {
+            (self.opener)("spotify:collection:tracks");
+        } else {
+            let q = [Some(query), by].into_iter().flatten().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
+            (self.opener)(&format!("spotify:search:{}", router::quote_plus(&q)));
+        }
+        self.store.log("music", &format!("Spotify search: {query}"));
+        json!({"ok": true, "via": "search"})
+    }
+    fn music(&self, _cmd: &str, _value: Option<bool>) -> Value {
+        not_yet()
+    }
+    fn set_volume(&self, _v: Volume) -> Value {
+        not_yet()
+    }
+    fn pc_command(&self, _cmd: &str, _target: Option<&str>) -> Value {
+        not_yet()
+    }
+    /// The read-aloud web answers come back in stage R5: until then the router opens the search in the browser.
+    fn web_search(&self, _query: &str, _lang: &str) -> Value {
+        not_yet()
+    }
+    fn open_last_search(&self) -> Option<String> {
+        let rows = self.store.recent_searches(1);
+        let q = rows.first()?["query"].as_str()?.to_string();
+        let url = format!("https://duckduckgo.com/?q={}", router::quote_plus(&q));
+        (self.opener)(&url);
+        Some(url)
+    }
+    fn weather(&self, place: Option<&str>, lang: &str) -> Value {
+        let Some(place) = place.filter(|p| !p.is_empty()) else {
+            let cities = self.weather.snapshot()["cities"].clone();
+            let any = cities.as_array().is_some_and(|c| !c.is_empty());
+            return if any { json!({"ok": true, "cities": cities}) } else { json!({"ok": false, "cities": [], "error": "offline"}) };
+        };
+        match self.weather.lookup(place, lang) {
+            Ok(Some(c)) => json!({"ok": true, "cities": [c]}),
+            Ok(None) => json!({"ok": false, "error": "not_found"}),
+            Err(_) => json!({"ok": false, "error": "offline"}),
+        }
+    }
+    fn phone_send(&self, _text: &str) -> Value {
+        not_yet()
+    }
+    fn phone_ring(&self) -> Value {
+        not_yet()
+    }
+    fn last_reply(&self) -> Option<String> {
+        self.store.last_reply()
+    }
+    /// Google Calendar comes back in stage R5: until then, Ultron's own reminders (as Python when not connected).
+    fn calendar_events(&self, start: NaiveDateTime, end: NaiveDateTime) -> Value {
+        let events: Vec<Value> = self.store.reminders_between(epoch(start), epoch(end)).into_iter()
+            .map(|r| json!({"title": r["text"], "start": r["due"], "end": r["due"], "all_day": false})).collect();
+        json!({"ok": true, "source": "local", "events": events})
+    }
+    fn calendar_add(&self, title: &str, start: NaiveDateTime, _end: Option<NaiveDateTime>, all_day: bool, lang: &str) -> Value {
+        let due = if all_day { start.date().and_hms_opt(9, 0, 0).unwrap_or(start) } else { start };
+        if epoch(due) > now() {
+            self.store.add_reminder(title, epoch(due), lang);
+            return json!({"ok": false, "error": "not_connected", "reminder": true});
+        }
+        json!({"ok": false, "error": "not_connected"})
+    }
+    fn briefing(&self, lang: &str) -> String {
+        Ultron::briefing(self, lang, None)
     }
 }

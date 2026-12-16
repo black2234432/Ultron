@@ -29,8 +29,24 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ultron-rs
-      - name: Tests
-        run: cargo test --workspace
+      # A real (small) Qwen model for the brain test: same family and chat format as the 3B one Ultron uses.
+      - name: Cache the test model
+        uses: actions/cache@v4
+        with:
+          path: test-model
+          key: qwen2.5-0.5b-instruct-q4_k_m
+      - name: Get the test model
+        shell: bash
+        working-directory: .
+        run: |
+          mkdir -p test-model
+          [ -s test-model/qwen.gguf ] || curl -sSfL --retry 3 -o test-model/qwen.gguf \
+            https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+          ls -la test-model
+      - name: Tests (release, with the brain on a real model)
+        run: cargo test --workspace --release -- --nocapture
+        env:
+          ULTRON_TEST_MODEL: ${{ github.workspace }}\test-model\qwen.gguf
       - name: Build ultron.exe (release)
         run: cargo build --release -p ultron
       - uses: actions/upload-artifact@v4
@@ -58,3 +74,9 @@ jobs:
         run: pip install -r requirements.txt
       - name: Tests
         run: python -m pytest tests -q
+      # the Rust router is checked against these answers: they must match app/router.py as it is now
+      - name: Rust router answers are up to date
+        shell: bash
+        run: |
+          python ultron-rs/core/tests/golden/make_golden.py
+          git diff --exit-code -- ultron-rs/core/tests/golden/router.json

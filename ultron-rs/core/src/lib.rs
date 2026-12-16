@@ -1,9 +1,11 @@
 //! Ultron's core, in Rust: everything except the window. Shared data with the Python version
 //! (data\ultron.db, data\prefs.json, config\settings.yaml), so you can switch back and forth.
 pub mod autostart;
+pub mod brain;
 pub mod briefing;
 pub mod i18n;
 pub mod prefs;
+pub mod router;
 pub mod settings;
 pub mod storage;
 pub mod ultron;

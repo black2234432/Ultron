@@ -1,0 +1,5949 @@
+{
+ "now": "2026-03-10 14:05:00",
+ "cases": [
+  {
+   "text": "",
+   "result": {
+    "reply": "Yes, sir?",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": []
+  },
+  {
+   "text": "Ultron",
+   "result": {
+    "reply": "Yes, sir?",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": []
+  },
+  {
+   "text": "hey ultron, set a timer for 5 minutes",
+   "result": {
+    "reply": "Done, sir. Timer set for 5 minutes.",
+    "lang": "en",
+    "actions": [
+     "timer 05:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     300.0,
+     "5 minutes timer",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Ultron, mets un minuteur de 10 minutes",
+   "result": {
+    "reply": "C'est fait, monsieur. Minuteur réglé sur 10 minutes.",
+    "lang": "fr",
+    "actions": [
+     "timer 10:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     600.0,
+     "minuteur de 10 minutes",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "set a 25 minute timer and remind me to drink water",
+   "result": {
+    "reply": "Done, sir. Timer set for 25 minutes. I'll remind you to drink water at 14:30.",
+    "lang": "en",
+    "actions": [
+     "timer 25:00",
+     "reminder 14:30"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     1500.0,
+     "25 minutes timer",
+     "en"
+    ],
+    [
+     "add_reminder",
+     "drink water",
+     "2026-03-10 14:30:00",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "timer",
+   "result": {
+    "reply": "For how long, sir?",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": []
+  },
+  {
+   "text": "minuteur d'une heure et demie",
+   "result": {
+    "reply": "C'est fait, monsieur. Minuteur réglé sur 1 heure.",
+    "lang": "fr",
+    "actions": [
+     "timer 1:00:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     3600.0,
+     "minuteur de 1 heure",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "remind me in 10 minutes to call mom",
+   "result": {
+    "reply": "Very well, sir. I'll remind you at 14:15: call mom.",
+    "lang": "en",
+    "actions": [
+     "reminder 14:15"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_reminder",
+     "call mom",
+     "2026-03-10 14:15:00",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "rappelle-moi dans 2 heures de sortir le chien",
+   "result": {
+    "reply": "Très bien, monsieur. Je vous le rappellerai à 16:05 : sortir le chien.",
+    "lang": "fr",
+    "actions": [
+     "reminder 16:05"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_reminder",
+     "sortir le chien",
+     "2026-03-10 16:05:00",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "remind me at 6pm to cook",
+   "result": {
+    "reply": "Very well, sir. I'll remind you at 18:00: cook.",
+    "lang": "en",
+    "actions": [
+     "reminder 18:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_reminder",
+     "cook",
+     "2026-03-10 18:00:00",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "rappelle-moi à 9h30 que la réunion commence",
+   "result": {
+    "reply": "Très bien, monsieur. Je vous le rappellerai demain à 09:30 : la réunion commence.",
+    "lang": "fr",
+    "actions": [
+     "reminder 09:30"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_reminder",
+     "la réunion commence",
+     "2026-03-11 09:30:00",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "remind me to stretch",
+   "result": {
+    "reply": "When should I remind you, sir? For example: “remind me at 18:30 to call mom”.",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": []
+  },
+  {
+   "text": "remind me at 10:00 to stretch",
+   "result": {
+    "reply": "Very well, sir. I'll remind you tomorrow at 10:00: stretch.",
+    "lang": "en",
+    "actions": [
+     "reminder 10:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_reminder",
+     "stretch",
+     "2026-03-11 10:00:00",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "add objective: finish the report",
+   "result": {
+    "reply": "Added to today's objectives, sir: finish the report.",
+    "lang": "en",
+    "actions": [
+     "objective added"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_objective",
+     "finish the report"
+    ]
+   ]
+  },
+  {
+   "text": "ajoute un objectif : courir 5 km",
+   "result": {
+    "reply": "Ajouté aux objectifs du jour, monsieur : courir 5 km.",
+    "lang": "fr",
+    "actions": [
+     "objective added"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_objective",
+     "courir 5 km"
+    ]
+   ]
+  },
+  {
+   "text": "objectif: lire",
+   "result": {
+    "reply": "Ajouté aux objectifs du jour, monsieur : lire.",
+    "lang": "fr",
+    "actions": [
+     "objective added"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_objective",
+     "lire"
+    ]
+   ]
+  },
+  {
+   "text": "new goal learn rust",
+   "result": {
+    "reply": "Added to today's objectives, sir: learn rust.",
+    "lang": "en",
+    "actions": [
+     "objective added"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_objective",
+     "learn rust"
+    ]
+   ]
+  },
+  {
+   "text": "remember that my sister is called Lina",
+   "result": {
+    "reply": "Noted, sir. I'll remember that.",
+    "lang": "en",
+    "actions": [
+     "memory saved"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "remember",
+     "my sister is called Lina"
+    ]
+   ]
+  },
+  {
+   "text": "souviens-toi que j'aime le café",
+   "result": {
+    "reply": "C'est noté, monsieur. Je m'en souviendrai.",
+    "lang": "fr",
+    "actions": [
+     "memory saved"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "remember",
+     "j'aime le café"
+    ]
+   ]
+  },
+  {
+   "text": "note that the wifi code is 1234",
+   "result": {
+    "reply": "Noted, sir. I'll remember that.",
+    "lang": "en",
+    "actions": [
+     "memory saved"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "remember",
+     "the wifi code is 1234"
+    ]
+   ]
+  },
+  {
+   "text": "open chrome",
+   "result": {
+    "reply": "Chrome is open, sir.",
+    "lang": "en",
+    "actions": [
+     "launched Chrome"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_target",
+     "chrome"
+    ],
+    [
+     "log",
+     "app",
+     "Opened Chrome"
+    ]
+   ]
+  },
+  {
+   "text": "ouvre spotify et mets ma playlist Focus",
+   "result": {
+    "reply": "Je lance votre playlist Focus, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "launched Spotify",
+     "♫ Focus"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_target",
+     "spotify"
+    ],
+    [
+     "log",
+     "app",
+     "Opened Spotify"
+    ],
+    [
+     "play_music",
+     "Focus",
+     "playlist",
+     null,
+     true
+    ]
+   ]
+  },
+  {
+   "text": "open spotify and play Daft Punk",
+   "result": {
+    "reply": "Playing Daft Punk, sir.",
+    "lang": "en",
+    "actions": [
+     "launched Spotify",
+     "♫ Daft Punk"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_target",
+     "spotify"
+    ],
+    [
+     "log",
+     "app",
+     "Opened Spotify"
+    ],
+    [
+     "play_music",
+     "Daft Punk",
+     null,
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "lance chrome",
+   "result": {
+    "reply": "Chrome est ouvert, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "launched Chrome"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_target",
+     "chrome"
+    ],
+    [
+     "log",
+     "app",
+     "Opened Chrome"
+    ]
+   ]
+  },
+  {
+   "text": "open the unknown app",
+   "result": {
+    "reply": "I don't know how to open “the unknown app” yet, sir. You can add it in config/apps.yaml.",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_target",
+     "the unknown app"
+    ]
+   ]
+  },
+  {
+   "text": "ouvre le bloc-notes",
+   "result": {
+    "reply": "Je ne sais pas encore ouvrir « le bloc-notes », monsieur. Vous pouvez l'ajouter dans config/apps.yaml.",
+    "lang": "fr",
+    "actions": [],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_target",
+     "le bloc-notes"
+    ]
+   ]
+  },
+  {
+   "text": "close chrome",
+   "result": {
+    "reply": "chrome is closed, sir.",
+    "lang": "en",
+    "actions": [
+     "closed chrome"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "close",
+     "chrome"
+    ]
+   ]
+  },
+  {
+   "text": "ferme explorer",
+   "result": {
+    "reply": "Je préfère ne pas fermer File Explorer, monsieur : Windows en a besoin.",
+    "lang": "fr",
+    "actions": [],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "close",
+     "explorer"
+    ]
+   ]
+  },
+  {
+   "text": "quit youtube",
+   "result": {
+    "reply": "YouTube is a website, sir: I can only close apps, not browser tabs.",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "close",
+     "youtube"
+    ]
+   ]
+  },
+  {
+   "text": "close notepad",
+   "result": {
+    "reply": "Notepad isn't open, sir.",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "close",
+     "notepad"
+    ]
+   ]
+  },
+  {
+   "text": "close zzz",
+   "result": {
+    "reply": "I don't know how to close “zzz” yet, sir. Add its process to config/apps.yaml.",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "close",
+     "zzz"
+    ]
+   ]
+  },
+  {
+   "text": "lock",
+   "result": {
+    "reply": "Locking down, sir.",
+    "lang": "en",
+    "actions": [
+     "locked"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "lock"
+    ],
+    [
+     "log",
+     "security",
+     "Locked by owner"
+    ]
+   ]
+  },
+  {
+   "text": "verrouille-toi",
+   "result": {
+    "reply": "Verrouillage, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "locked"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "lock"
+    ],
+    [
+     "log",
+     "security",
+     "Locked by owner"
+    ]
+   ]
+  },
+  {
+   "text": "lock the computer",
+   "result": {
+    "reply": "Locking the computer, sir.",
+    "lang": "en",
+    "actions": [
+     "PC locked"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "lock",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "verrouille l'ordinateur",
+   "result": {
+    "reply": "Je verrouille l'ordinateur, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "PC locked"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "lock",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "take a screenshot",
+   "result": {
+    "reply": "Screenshot saved in Pictures, Ultron folder, sir.",
+    "lang": "en",
+    "actions": [
+     "screenshot"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "screenshot",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "fais une capture d'écran",
+   "result": {
+    "reply": "Capture enregistrée dans Images, dossier Ultron, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "screenshot"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "screenshot",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "stop",
+   "result": {
+    "reply": "Of course, sir.",
+    "lang": "en",
+    "actions": [
+     "voice stopped"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "stop_speaking"
+    ]
+   ]
+  },
+  {
+   "text": "tais-toi",
+   "result": {
+    "reply": "Bien, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "voice stopped"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "stop_speaking"
+    ]
+   ]
+  },
+  {
+   "text": "show yourself",
+   "result": {
+    "reply": "At your service, sir.",
+    "lang": "en",
+    "actions": [
+     "dashboard"
+    ],
+    "silent": true
+   },
+   "calls": []
+  },
+  {
+   "text": "cache-toi",
+   "result": {
+    "reply": "Comme vous voudrez, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "collapse"
+    ],
+    "silent": true
+   },
+   "calls": []
+  },
+  {
+   "text": "hide",
+   "result": {
+    "reply": "As you wish, sir.",
+    "lang": "en",
+    "actions": [
+     "collapse"
+    ],
+    "silent": true
+   },
+   "calls": []
+  },
+  {
+   "text": "volume 40",
+   "result": {
+    "reply": "Volume at 40 %, sir.",
+    "lang": "en",
+    "actions": [
+     "volume 40%"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     40,
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "mets le volume à 30 %",
+   "result": {
+    "reply": "Volume à 30 %, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "volume 30%"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     30,
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "volume up",
+   "result": {
+    "reply": "Louder, sir.",
+    "lang": "en",
+    "actions": [
+     "volume"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     10,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "turn it down a bit",
+   "result": {
+    "reply": "Quieter, sir.",
+    "lang": "en",
+    "actions": [
+     "volume"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     -5,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "monte le son de 20",
+   "result": {
+    "reply": "Plus fort, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "volume"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     20,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "baisse un peu le son",
+   "result": {
+    "reply": "Moins fort, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "volume"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     -5,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "mute",
+   "result": {
+    "reply": "Muted, sir.",
+    "lang": "en",
+    "actions": [
+     "muted"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     null,
+     true
+    ]
+   ]
+  },
+  {
+   "text": "unmute",
+   "result": {
+    "reply": "Sound is back, sir.",
+    "lang": "en",
+    "actions": [
+     "unmuted"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "coupe le son",
+   "result": {
+    "reply": "Son coupé, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "muted"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     null,
+     true
+    ]
+   ]
+  },
+  {
+   "text": "max volume",
+   "result": {
+    "reply": "Volume at 100 %, sir.",
+    "lang": "en",
+    "actions": [
+     "volume 100%"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     100,
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "le son à fond",
+   "result": {
+    "reply": "Volume à 100 %, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "volume 100%"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     100,
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "louder please",
+   "result": {
+    "reply": "Louder, sir.",
+    "lang": "en",
+    "actions": [
+     "volume"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     10,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "qui est plus fort, Messi ou Ronaldo ou le monde entier",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "pause",
+   "result": {
+    "reply": "Paused, sir.",
+    "lang": "en",
+    "actions": [
+     "⏸ pause"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "music",
+     "pause",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "next",
+   "result": {
+    "reply": "Next track, sir.",
+    "lang": "en",
+    "actions": [
+     "⏭ next"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "music",
+     "next",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "chanson suivante",
+   "result": {
+    "reply": "Titre suivant, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "⏭ next"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "music",
+     "next",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "previous",
+   "result": {
+    "reply": "Previous track, sir.",
+    "lang": "en",
+    "actions": [
+     "⏮ previous"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "music",
+     "prev",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "what's playing",
+   "result": {
+    "reply": "This is Get Lucky by Daft Punk, sir.",
+    "lang": "en",
+    "actions": [
+     "now playing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "music",
+     "now",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "c'est quoi cette chanson",
+   "result": {
+    "reply": "C'est Get Lucky, de Daft Punk, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "now playing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "music",
+     "now",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "like this song",
+   "result": {
+    "reply": "Added Get Lucky to your Liked Songs, sir.",
+    "lang": "en",
+    "actions": [
+     "♥ saved"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "music",
+     "like",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "shuffle off",
+   "result": {
+    "reply": "Shuffle off, sir.",
+    "lang": "en",
+    "actions": [
+     "shuffle off"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "music",
+     "shuffle",
+     false
+    ]
+   ]
+  },
+  {
+   "text": "active l'aléatoire",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "reprends la musique",
+   "result": {
+    "reply": "Je relance la musique, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "▶ play"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "music",
+     "resume",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "play some jazz",
+   "result": {
+    "reply": "Playing the playlist jazz, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ jazz"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "jazz",
+     "playlist",
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "play Get Lucky by Daft Punk",
+   "result": {
+    "reply": "Playing Get Lucky by Daft Punk, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ Get Lucky"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Get Lucky",
+     "track",
+     "Daft Punk",
+     false
+    ]
+   ]
+  },
+  {
+   "text": "mets l'album Discovery de Daft Punk",
+   "result": {
+    "reply": "Je lance l'album Discovery de Daft Punk, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "♫ Discovery"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Discovery",
+     "album",
+     "Daft Punk",
+     false
+    ]
+   ]
+  },
+  {
+   "text": "play my Focus playlist",
+   "result": {
+    "reply": "Playing your Focus playlist, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ Focus"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Focus",
+     "playlist",
+     null,
+     true
+    ]
+   ]
+  },
+  {
+   "text": "joue ma playlist de chill",
+   "result": {
+    "reply": "Je lance votre playlist chill, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "♫ chill"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "chill",
+     "playlist",
+     null,
+     true
+    ]
+   ]
+  },
+  {
+   "text": "play my liked songs",
+   "result": {
+    "reply": "Playing your Liked Songs, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ liked songs"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "liked songs",
+     "liked",
+     null,
+     true
+    ]
+   ]
+  },
+  {
+   "text": "mets mes titres likés",
+   "result": {
+    "reply": "Je lance vos titres likés, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "♫ liked songs"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "liked songs",
+     "liked",
+     null,
+     true
+    ]
+   ]
+  },
+  {
+   "text": "play the artist Daft Punk",
+   "result": {
+    "reply": "Playing Daft Punk, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ Daft Punk"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Daft Punk",
+     "artist",
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "play songs by Daft Punk",
+   "result": {
+    "reply": "Playing Daft Punk, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ Daft Punk"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Daft Punk",
+     "artist",
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "joue du rap",
+   "result": {
+    "reply": "Je lance la playlist rap, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "♫ rap"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "rap",
+     "playlist",
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "play nothingfound",
+   "result": {
+    "reply": "I couldn't find nothingfound on Spotify, sir.",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "nothingfound",
+     null,
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "play lofi on spotify",
+   "result": {
+    "reply": "Playing lofi, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ lofi"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "lofi",
+     null,
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "lance une playlist jazz",
+   "result": {
+    "reply": "Je lance la playlist jazz, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "♫ jazz"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "jazz",
+     "playlist",
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "play the song Hello by Adele",
+   "result": {
+    "reply": "Playing Hello by Adele, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ Hello"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Hello",
+     "track",
+     "Adele",
+     false
+    ]
+   ]
+  },
+  {
+   "text": "search the web for the best laptop",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "the best laptop",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "cherche sur internet le prix du pétrole",
+   "result": {
+    "reply": "Un instant, monsieur, je me renseigne.",
+    "lang": "fr",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "le prix du pétrole",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "google rust lang",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "rust lang",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "what's the news",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "today's top news",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "les actualités du jour",
+   "result": {
+    "reply": "Un instant, monsieur, je me renseigne.",
+    "lang": "fr",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "actualités jour",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "latest news about Raja",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "latest news Raja",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "quoi de neuf sur Apple",
+   "result": {
+    "reply": "Un instant, monsieur, je me renseigne.",
+    "lang": "fr",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "actualités Apple",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "who won the match yesterday?",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "who won the match yesterday",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "prix du bitcoin ?",
+   "result": {
+    "reply": "Un instant, monsieur, je me renseigne.",
+    "lang": "fr",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "prix du bitcoin",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "how much is 5 plus 3?",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "open the results",
+   "result": {
+    "reply": "Here are the results, sir.",
+    "lang": "en",
+    "actions": [
+     "opened results"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "open_last_search"
+    ]
+   ]
+  },
+  {
+   "text": "ouvre les résultats",
+   "result": {
+    "reply": "Voici les résultats, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "opened results"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "open_last_search"
+    ]
+   ]
+  },
+  {
+   "text": "play lofi on youtube",
+   "result": {
+    "reply": "Searching YouTube for lofi, sir.",
+    "lang": "en",
+    "actions": [
+     "opened YouTube search"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_url",
+     "https://www.youtube.com/results?search_query=lofi"
+    ],
+    [
+     "log",
+     "search",
+     "YouTube: lofi"
+    ]
+   ]
+  },
+  {
+   "text": "search youtube for cats",
+   "result": {
+    "reply": "Searching YouTube for cats, sir.",
+    "lang": "en",
+    "actions": [
+     "opened YouTube search"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_url",
+     "https://www.youtube.com/results?search_query=cats"
+    ],
+    [
+     "log",
+     "search",
+     "YouTube: cats"
+    ]
+   ]
+  },
+  {
+   "text": "cherche sur youtube des recettes",
+   "result": {
+    "reply": "Je cherche « des recettes » sur YouTube, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "opened YouTube search"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_url",
+     "https://www.youtube.com/results?search_query=des+recettes"
+    ],
+    [
+     "log",
+     "search",
+     "YouTube: des recettes"
+    ]
+   ]
+  },
+  {
+   "text": "what's the weather",
+   "result": {
+    "reply": "In Rabat it's 20 degrees, clear sky. In Salé it's 20 degrees, clear sky, sir.",
+    "lang": "en",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     null,
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "météo demain",
+   "result": {
+    "reply": "Demain à Rabat : pluie, de 11 à 22 degrés. Demain à Salé : pluie, de 11 à 22 degrés, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     null,
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "weather in Paris",
+   "result": {
+    "reply": "In Paris it's 20 degrees, clear sky, sir.",
+    "lang": "en",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     "Paris",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "quel temps fait-il à Marrakech ?",
+   "result": {
+    "reply": "À Marrakech, il fait 20 degrés, ciel dégagé, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     "Marrakech",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "weather in Atlantis",
+   "result": {
+    "reply": "I couldn't find a place called Atlantis, sir.",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     "Atlantis",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "will it rain tomorrow?",
+   "result": {
+    "reply": "Tomorrow in Rabat: rain, 11 to 22 degrees. Tomorrow in Salé: rain, 11 to 22 degrees, sir.",
+    "lang": "en",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     null,
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "il fait chaud à Fès aujourd'hui ?",
+   "result": {
+    "reply": "À Fès, il fait 20 degrés, ciel dégagé, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     "Fès",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "send it to my phone",
+   "result": {
+    "reply": "Sent to your phone, sir.",
+    "lang": "en",
+    "actions": [
+     "sent to phone"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "last_reply"
+    ],
+    [
+     "phone_send",
+     "The last answer"
+    ]
+   ]
+  },
+  {
+   "text": "envoie ça sur mon téléphone",
+   "result": {
+    "reply": "C'est envoyé sur votre téléphone, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "sent to phone"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "last_reply"
+    ],
+    [
+     "phone_send",
+     "The last answer"
+    ]
+   ]
+  },
+  {
+   "text": "text me: buy bread",
+   "result": {
+    "reply": "Sent to your phone, sir.",
+    "lang": "en",
+    "actions": [
+     "sent to phone"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "phone_send",
+     "buy bread"
+    ]
+   ]
+  },
+  {
+   "text": "send hello to my phone",
+   "result": {
+    "reply": "Sent to your phone, sir.",
+    "lang": "en",
+    "actions": [
+     "sent to phone"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "phone_send",
+     "hello"
+    ]
+   ]
+  },
+  {
+   "text": "envoie-moi la liste sur mon portable",
+   "result": {
+    "reply": "C'est envoyé sur votre téléphone, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "sent to phone"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "phone_send",
+     "la liste"
+    ]
+   ]
+  },
+  {
+   "text": "where is my phone",
+   "result": {
+    "reply": "I've sent three alerts to your phone. Telegram should make it ring.",
+    "lang": "en",
+    "actions": [
+     "phone alert"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "phone_ring"
+    ]
+   ]
+  },
+  {
+   "text": "fais sonner mon téléphone",
+   "result": {
+    "reply": "J'ai envoyé trois alertes sur votre téléphone, monsieur. Telegram devrait le faire sonner.",
+    "lang": "fr",
+    "actions": [
+     "phone alert"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "phone_ring"
+    ]
+   ]
+  },
+  {
+   "text": "call me",
+   "result": {
+    "reply": "I can't place phone calls, sir, but I've sent three alerts to your phone. Telegram should make it ring.",
+    "lang": "en",
+    "actions": [
+     "phone alert"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "phone_ring"
+    ]
+   ]
+  },
+  {
+   "text": "appelle-moi",
+   "result": {
+    "reply": "Je ne peux pas passer d'appels, monsieur, mais j'ai envoyé trois alertes sur votre téléphone. Telegram devrait le faire sonner.",
+    "lang": "fr",
+    "actions": [
+     "phone alert"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "phone_ring"
+    ]
+   ]
+  },
+  {
+   "text": "what's on my calendar today",
+   "result": {
+    "reply": "You have 2 events today, sir: Dentist at 15:05 and Holiday (all day).",
+    "lang": "en",
+    "actions": [
+     "calendar read"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_events",
+     "2026-03-10 14:05:00",
+     "2026-03-11 00:00:00"
+    ]
+   ]
+  },
+  {
+   "text": "my day",
+   "result": {
+    "reply": "You have 2 events for the rest of today, sir: Dentist at 15:05 and Holiday (all day).",
+    "lang": "en",
+    "actions": [
+     "calendar read"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_events",
+     "2026-03-10 14:05:00",
+     "2026-03-11 00:00:00"
+    ]
+   ]
+  },
+  {
+   "text": "qu'est-ce que j'ai demain ?",
+   "result": {
+    "reply": "Vous avez 2 rendez-vous demain, monsieur : Dentist à 01:00 et Holiday (toute la journée).",
+    "lang": "fr",
+    "actions": [
+     "calendar read"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_events",
+     "2026-03-11 00:00:00",
+     "2026-03-12 00:00:00"
+    ]
+   ]
+  },
+  {
+   "text": "what do i have this week",
+   "result": {
+    "reply": "You have 2 events this week, sir: Dentist today at 01:00 and Holiday (today all day).",
+    "lang": "en",
+    "actions": [
+     "calendar read"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_events",
+     "2026-03-10 00:00:00",
+     "2026-03-17 00:00:00"
+    ]
+   ]
+  },
+  {
+   "text": "mon agenda de la semaine prochaine",
+   "result": {
+    "reply": "Vous avez 2 rendez-vous cette semaine, monsieur : Dentist aujourd'hui à 01:00 et Holiday (aujourd'hui toute la journée).",
+    "lang": "fr",
+    "actions": [
+     "calendar read"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_events",
+     "2026-03-10 00:00:00",
+     "2026-03-17 00:00:00"
+    ]
+   ]
+  },
+  {
+   "text": "am i free on friday",
+   "result": {
+    "reply": "You have 2 events on Friday, sir: Dentist at 01:00 and Holiday (all day).",
+    "lang": "en",
+    "actions": [
+     "calendar read"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_events",
+     "2026-03-13 00:00:00",
+     "2026-03-14 00:00:00"
+    ]
+   ]
+  },
+  {
+   "text": "add meeting with Sam tomorrow at 15:00 to my calendar",
+   "result": {
+    "reply": "Done, sir. “Meeting with Sam” is in your calendar tomorrow at 15:00.",
+    "lang": "en",
+    "actions": [
+     "calendar 11/03 15:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_add",
+     "Meeting with Sam",
+     "2026-03-11 15:00:00",
+     null,
+     false,
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "ajoute dentiste vendredi à 10h à mon agenda",
+   "result": {
+    "reply": "C'est fait, monsieur. « Dentiste » est dans votre agenda vendredi à 10:00.",
+    "lang": "fr",
+    "actions": [
+     "calendar 13/03 10:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_add",
+     "Dentiste",
+     "2026-03-13 10:00:00",
+     null,
+     false,
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "schedule a call with Paul on 12 april from 9 to 10",
+   "result": {
+    "reply": "Done, sir. “Call with Paul” is in your calendar on 12 April at 09:00.",
+    "lang": "en",
+    "actions": [
+     "calendar 12/04 09:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_add",
+     "Call with Paul",
+     "2026-04-12 09:00:00",
+     "2026-04-12 10:00:00",
+     false,
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "book lunch on 3/4 at 1pm for 2 hours",
+   "result": {
+    "reply": "Done, sir. “Lunch” is in your calendar on 3 April at 13:00.",
+    "lang": "en",
+    "actions": [
+     "calendar 03/04 13:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_add",
+     "Lunch",
+     "2026-04-03 13:00:00",
+     "2026-04-03 15:00:00",
+     false,
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "add an event to my calendar",
+   "result": {
+    "reply": "What should I put in your calendar, sir?",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": []
+  },
+  {
+   "text": "ajoute un rendez-vous chez le coiffeur le 20 mars",
+   "result": {
+    "reply": "C'est fait, monsieur. « Rendez-vous chez le coiffeur » est dans votre agenda le 20 mars.",
+    "lang": "fr",
+    "actions": [
+     "calendar 20/03"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_add",
+     "Rendez-vous chez le coiffeur",
+     "2026-03-20 00:00:00",
+     null,
+     true,
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "put gym in my calendar next monday at 7am for an hour",
+   "result": {
+    "reply": "Done, sir. “Gym” is in your calendar on Monday at 07:00.",
+    "lang": "en",
+    "actions": [
+     "calendar 16/03 07:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_add",
+     "Gym",
+     "2026-03-16 07:00:00",
+     "2026-03-16 08:00:00",
+     false,
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "schedule review",
+   "result": {
+    "reply": "When is “Review”, sir? For example: “add Review tomorrow at 15:00 to my calendar”.",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": []
+  },
+  {
+   "text": "plan party on march 30",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "brief me",
+   "result": {
+    "reply": "BRIEF-en",
+    "lang": "en",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "fais-moi le point",
+   "result": {
+    "reply": "BRIEF-fr",
+    "lang": "fr",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "bonjour",
+   "result": {
+    "reply": "BRIEF-fr",
+    "lang": "fr",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "good morning sir",
+   "result": {
+    "reply": "BRIEF-en",
+    "lang": "en",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "how does my day look?",
+   "result": {
+    "reply": "BRIEF-en",
+    "lang": "en",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "tell me a joke",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "what's the capital of Japan?",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "who are you",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "merci",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "thanks",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "a timer for 1.5 minutes",
+   "result": {
+    "reply": "Done, sir. Timer set for 1 minute and 30 seconds.",
+    "lang": "en",
+    "actions": [
+     "timer 01:30"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     90.0,
+     "1 minute and 30 seconds timer",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "minuteur 90 secondes",
+   "result": {
+    "reply": "C'est fait, monsieur. Minuteur réglé sur 1 minute et 30 secondes.",
+    "lang": "fr",
+    "actions": [
+     "timer 01:30"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     90.0,
+     "minuteur de 1 minute et 30 secondes",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "set a countdown of 2h30",
+   "result": {
+    "reply": "For how long, sir?",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": []
+  },
+  {
+   "text": "start a timer of half an hour",
+   "result": {
+    "reply": "Done, sir. Timer set for 30 minutes.",
+    "lang": "en",
+    "actions": [
+     "timer 30:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     1800.0,
+     "30 minutes timer",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Tests for Ultron's Python side (run: python -m pytest tests).",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Ultron, set a 25 minute timer",
+   "result": {
+    "reply": "Done, sir. Timer set for 25 minutes.",
+    "lang": "en",
+    "actions": [
+     "timer 25:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     1500.0,
+     "25 minutes timer",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Ultron, mets un minuteur de 10 minutes et rappelle-moi de boire de l'eau",
+   "result": {
+    "reply": "C'est fait, monsieur. Minuteur réglé sur 10 minutes. Je vous rappellerai « boire de l'eau » à 14:15.",
+    "lang": "fr",
+    "actions": [
+     "timer 10:00",
+     "reminder 14:15"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     600.0,
+     "minuteur de 10 minutes",
+     "fr"
+    ],
+    [
+     "add_reminder",
+     "boire de l'eau",
+     "2026-03-10 14:15:00",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "Set a 25 minute timer and remind me to drink water on my phone",
+   "result": {
+    "reply": "Done, sir. Timer set for 25 minutes. I'll remind you to drink water at 14:30.",
+    "lang": "en",
+    "actions": [
+     "timer 25:00",
+     "reminder 14:30"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     1500.0,
+     "25 minutes timer",
+     "en"
+    ],
+    [
+     "add_reminder",
+     "drink water",
+     "2026-03-10 14:30:00",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "drink water",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "remind me in 20 minutes to call mom",
+   "result": {
+    "reply": "Very well, sir. I'll remind you at 14:25: call mom.",
+    "lang": "en",
+    "actions": [
+     "reminder 14:25"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_reminder",
+     "call mom",
+     "2026-03-10 14:25:00",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "remind me to call mom",
+   "result": {
+    "reply": "When should I remind you, sir? For example: “remind me at 18:30 to call mom”.",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": []
+  },
+  {
+   "text": "ajoute l'objectif finir le chapitre 4",
+   "result": {
+    "reply": "Ajouté aux objectifs du jour, monsieur : finir le chapitre 4.",
+    "lang": "fr",
+    "actions": [
+     "objective added"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_objective",
+     "finir le chapitre 4"
+    ]
+   ]
+  },
+  {
+   "text": "add objective: read 30 pages",
+   "result": {
+    "reply": "Added to today's objectives, sir: read 30 pages.",
+    "lang": "en",
+    "actions": [
+     "objective added"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_objective",
+     "read 30 pages"
+    ]
+   ]
+  },
+  {
+   "text": "Ultron, ouvre Spotify et mets ma playlist focus",
+   "result": {
+    "reply": "Je lance votre playlist focus, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "launched Spotify",
+     "♫ focus"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_target",
+     "Spotify"
+    ],
+    [
+     "log",
+     "app",
+     "Opened Spotify"
+    ],
+    [
+     "play_music",
+     "focus",
+     "playlist",
+     null,
+     true
+    ]
+   ]
+  },
+  {
+   "text": "open youtube",
+   "result": {
+    "reply": "YouTube is open, sir.",
+    "lang": "en",
+    "actions": [
+     "launched YouTube"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_target",
+     "youtube"
+    ],
+    [
+     "log",
+     "app",
+     "Opened YouTube"
+    ]
+   ]
+  },
+  {
+   "text": "open banana app",
+   "result": {
+    "reply": "I don't know how to open “banana app” yet, sir. You can add it in config/apps.yaml.",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_target",
+     "banana app"
+    ]
+   ]
+  },
+  {
+   "text": "search best restaurants in Rabat",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "best restaurants in Rabat",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "cherche sur youtube recette tajine",
+   "result": {
+    "reply": "Je cherche « recette tajine » sur YouTube, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "opened YouTube search"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_url",
+     "https://www.youtube.com/results?search_query=recette+tajine"
+    ],
+    [
+     "log",
+     "search",
+     "YouTube: recette tajine"
+    ]
+   ]
+  },
+  {
+   "text": "remember that my mom's birthday is on 3 January",
+   "result": {
+    "reply": "Noted, sir. I'll remember that.",
+    "lang": "en",
+    "actions": [
+     "memory saved"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "remember",
+     "my mom's birthday is on 3 January"
+    ]
+   ]
+  },
+  {
+   "text": "what is the capital of Japan?",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "test timer",
+   "result": {
+    "reply": "For how long, sir?",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": []
+  },
+  {
+   "text": "25 minutes",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "25 minute timer",
+   "result": {
+    "reply": "Done, sir. Timer set for 25 minutes.",
+    "lang": "en",
+    "actions": [
+     "timer 25:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     1500.0,
+     "25 minutes timer",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "10 min",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "1 hour 30 min",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "45 secondes",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "une heure",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "une demi-heure",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "1,5 heures",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "remind me at 21:15 to x",
+   "result": {
+    "reply": "Very well, sir. I'll remind you at 21:15: x.",
+    "lang": "en",
+    "actions": [
+     "reminder 21:15"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_reminder",
+     "x",
+     "2026-03-10 21:15:00",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "rappelle-moi à 18h30 de x",
+   "result": {
+    "reply": "Très bien, monsieur. Je vous le rappellerai à 18:30 : x.",
+    "lang": "fr",
+    "actions": [
+     "reminder 18:30"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_reminder",
+     "x",
+     "2026-03-10 18:30:00",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "at 7pm",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "à 22h",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Set a 25 minute timer",
+   "result": {
+    "reply": "Done, sir. Timer set for 25 minutes.",
+    "lang": "en",
+    "actions": [
+     "timer 25:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     1500.0,
+     "25 minutes timer",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "open spotify",
+   "result": {
+    "reply": "Spotify is open, sir.",
+    "lang": "en",
+    "actions": [
+     "launched Spotify"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_target",
+     "spotify"
+    ],
+    [
+     "log",
+     "app",
+     "Opened Spotify"
+    ]
+   ]
+  },
+  {
+   "text": "mets un minuteur de 10 minutes",
+   "result": {
+    "reply": "C'est fait, monsieur. Minuteur réglé sur 10 minutes.",
+    "lang": "fr",
+    "actions": [
+     "timer 10:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     600.0,
+     "minuteur de 10 minutes",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "ouvre Spotify",
+   "result": {
+    "reply": "Spotify est ouvert, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "launched Spotify"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "open_target",
+     "Spotify"
+    ],
+    [
+     "log",
+     "app",
+     "Opened Spotify"
+    ]
+   ]
+  },
+  {
+   "text": "quelle heure est-il ?",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "boire de l'eau",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "call mom",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "finir le chapitre 4",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "read 30 pages",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "my mom's birthday is on 3 January",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Just enough of spotipy.Spotify.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "mets un minuteur de 5 minutes",
+   "result": {
+    "reply": "C'est fait, monsieur. Minuteur réglé sur 5 minutes.",
+    "lang": "fr",
+    "actions": [
+     "timer 05:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     300.0,
+     "minuteur de 5 minutes",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "mets le volume à 30",
+   "result": {
+    "reply": "Volume à 30 %, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "volume 30%"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     30,
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "Ultron, play my Focus playlist",
+   "result": {
+    "reply": "Playing your Focus playlist, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ Focus"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Focus",
+     "playlist",
+     null,
+     true
+    ]
+   ]
+  },
+  {
+   "text": "Ultron, mets ma playlist chill vibes",
+   "result": {
+    "reply": "Je lance votre playlist chill vibes, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "♫ chill vibes"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "chill vibes",
+     "playlist",
+     null,
+     true
+    ]
+   ]
+  },
+  {
+   "text": "play Daft Punk",
+   "result": {
+    "reply": "Playing Daft Punk, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ Daft Punk"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Daft Punk",
+     null,
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "Playing Daft Punk, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "joue Get Lucky de Daft Punk",
+   "result": {
+    "reply": "Je lance Get Lucky de Daft Punk, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "♫ Get Lucky"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Get Lucky",
+     "track",
+     "Daft Punk",
+     false
+    ]
+   ]
+  },
+  {
+   "text": "Je lance Get Lucky de Daft Punk, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "track:Get Lucky artist:Daft Punk",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "play the album Discovery",
+   "result": {
+    "reply": "Playing the album Discovery, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ Discovery"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Discovery",
+     "album",
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "album Discovery by Daft Punk",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Playing the playlist Jazz Classics, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Je lance vos titres likés, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Je lance votre playlist Focus, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Titre suivant, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "previous song",
+   "result": {
+    "reply": "Previous track, sir.",
+    "lang": "en",
+    "actions": [
+     "⏮ previous"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "music",
+     "prev",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "shuffle on",
+   "result": {
+    "reply": "Shuffle on, sir.",
+    "lang": "en",
+    "actions": [
+     "shuffle on"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "music",
+     "shuffle",
+     true
+    ]
+   ]
+  },
+  {
+   "text": "c'est quoi cette chanson ?",
+   "result": {
+    "reply": "C'est Get Lucky, de Daft Punk, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "now playing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "music",
+     "now",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "C'est Get Lucky, de Daft Punk, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Nothing is playing",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "isn't open on any device",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Device not found",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Player command failed: Restriction violated",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Paused, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "play the song Zzzqx",
+   "result": {
+    "reply": "Playing Zzzqx, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ Zzzqx"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Zzzqx",
+     "track",
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "I couldn't find Zzzqx on Spotify, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "chanson précédente",
+   "result": {
+    "reply": "Titre précédent, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "⏮ previous"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "music",
+     "prev",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "Volume at 30 %, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Volume à 40 %, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Ultron, lock the computer",
+   "result": {
+    "reply": "Locking the computer, sir.",
+    "lang": "en",
+    "actions": [
+     "PC locked"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "lock",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "Je verrouille l'ordinateur, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Screenshot saved",
+   "result": {
+    "reply": "Screenshot saved in Pictures, Ultron folder, sir.",
+    "lang": "en",
+    "actions": [
+     "screenshot"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "screenshot",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "Capture enregistrée",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Spotify is closed, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Chrome n'est pas ouvert, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Windows needs it",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "\"client_id\": \"0123456789abcdef0123456789ABCDEF\"",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Random Access Memories",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Get Lucky",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Daft Punk",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "mets ma playlist focus",
+   "result": {
+    "reply": "Je lance votre playlist focus, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "♫ focus"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "focus",
+     "playlist",
+     null,
+     true
+    ]
+   ]
+  },
+  {
+   "text": "Play the playlist Chill Vibes on Spotify",
+   "result": {
+    "reply": "Playing the playlist Chill Vibes, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ Chill Vibes"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Chill Vibes",
+     "playlist",
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "play Get Lucky by Daft Punk please",
+   "result": {
+    "reply": "Playing Get Lucky by Daft Punk, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ Get Lucky"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Get Lucky",
+     "track",
+     "Daft Punk",
+     false
+    ]
+   ]
+  },
+  {
+   "text": "mets du rap",
+   "result": {
+    "reply": "Je lance la playlist rap, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "♫ rap"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "rap",
+     "playlist",
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "écoute la chanson Bohemian Rhapsody",
+   "result": {
+    "reply": "Je lance Bohemian Rhapsody, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "♫ Bohemian Rhapsody"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Bohemian Rhapsody",
+     "track",
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "lance ma playlist sport",
+   "result": {
+    "reply": "Je lance votre playlist sport, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "♫ sport"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "sport",
+     "playlist",
+     null,
+     true
+    ]
+   ]
+  },
+  {
+   "text": "play songs by Coldplay",
+   "result": {
+    "reply": "Playing Coldplay, sir.",
+    "lang": "en",
+    "actions": [
+     "♫ Coldplay"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "play_music",
+     "Coldplay",
+     "artist",
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "mets en pause",
+   "result": {
+    "reply": "En pause, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "⏸ pause"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "music",
+     "pause",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "arrête la musique",
+   "result": {
+    "reply": "En pause, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "⏸ pause"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "music",
+     "pause",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "stop the music",
+   "result": {
+    "reply": "Paused, sir.",
+    "lang": "en",
+    "actions": [
+     "⏸ pause"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "music",
+     "pause",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "next song",
+   "result": {
+    "reply": "Next track, sir.",
+    "lang": "en",
+    "actions": [
+     "⏭ next"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "music",
+     "next",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "j'aime cette chanson",
+   "result": {
+    "reply": "Get Lucky est ajouté à vos titres likés, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "♥ saved"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "music",
+     "like",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "mode aléatoire",
+   "result": {
+    "reply": "Lecture aléatoire activée, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "shuffle on"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "music",
+     "shuffle",
+     true
+    ]
+   ]
+  },
+  {
+   "text": "désactive le mode aléatoire",
+   "result": {
+    "reply": "Lecture aléatoire désactivée, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "shuffle off"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "music",
+     "shuffle",
+     false
+    ]
+   ]
+  },
+  {
+   "text": "turn on shuffle",
+   "result": {
+    "reply": "Shuffle on, sir.",
+    "lang": "en",
+    "actions": [
+     "shuffle on"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "music",
+     "shuffle",
+     true
+    ]
+   ]
+  },
+  {
+   "text": "volume 50",
+   "result": {
+    "reply": "Volume at 50 %, sir.",
+    "lang": "en",
+    "actions": [
+     "volume 50%"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     50,
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "set the volume to 30%",
+   "result": {
+    "reply": "Volume at 30 %, sir.",
+    "lang": "en",
+    "actions": [
+     "volume 30%"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     30,
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "mets le volume à 70",
+   "result": {
+    "reply": "Volume à 70 %, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "volume 70%"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     70,
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "monte le son",
+   "result": {
+    "reply": "Plus fort, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "volume"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     10,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "turn it up a lot",
+   "result": {
+    "reply": "Louder, sir.",
+    "lang": "en",
+    "actions": [
+     "volume"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     25,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "volume up by 20",
+   "result": {
+    "reply": "Louder, sir.",
+    "lang": "en",
+    "actions": [
+     "volume"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     20,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "son à fond",
+   "result": {
+    "reply": "Volume à 100 %, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "volume 100%"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     100,
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "remets le son",
+   "result": {
+    "reply": "Le son est rétabli, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "unmuted"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     null,
+     false
+    ]
+   ]
+  },
+  {
+   "text": "plus fort s'il te plaît",
+   "result": {
+    "reply": "Plus fort, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "volume"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     10,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "what's the weather in Rabat",
+   "result": {
+    "reply": "In Rabat it's 20 degrees, clear sky, sir.",
+    "lang": "en",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     "Rabat",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "coupe la musique",
+   "result": {
+    "reply": "En pause, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "⏸ pause"
+    ],
+    "silent": true
+   },
+   "calls": [
+    [
+     "music",
+     "pause",
+     null
+    ]
+   ]
+  },
+  {
+   "text": "qui est plus fort, Messi ou Ronaldo ?",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "can you make it louder",
+   "result": {
+    "reply": "Louder, sir.",
+    "lang": "en",
+    "actions": [
+     "volume"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     null,
+     10,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "Playing your Focus playlist, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Je lance votre playlist Chill Vibes, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "launched Spotify",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "♫ Focus",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "isn't connected",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Locking the computer, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "rm -rf",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "{\"access_token\": \"t\"}",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Windows: would press real keys",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Chill Vibes",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Sport 2026",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "liked songs",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Bohemian Rhapsody",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Player command failed: Premium required",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "The access token expired",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "volume 30",
+   "result": {
+    "reply": "Volume at 30 %, sir.",
+    "lang": "en",
+    "actions": [
+     "volume 30%"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "set_volume",
+     30,
+     null,
+     null
+    ]
+   ]
+  },
+  {
+   "text": "close Spotify",
+   "result": {
+    "reply": "Spotify is closed, sir.",
+    "lang": "en",
+    "actions": [
+     "closed Spotify"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "close",
+     "Spotify"
+    ]
+   ]
+  },
+  {
+   "text": "ferme Chrome",
+   "result": {
+    "reply": "Chrome est fermé, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "closed Chrome"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "close",
+     "Chrome"
+    ]
+   ]
+  },
+  {
+   "text": "close youtube",
+   "result": {
+    "reply": "YouTube is a website, sir: I can only close apps, not browser tabs.",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "close",
+     "youtube"
+    ]
+   ]
+  },
+  {
+   "text": "close file explorer",
+   "result": {
+    "reply": "file explorer is closed, sir.",
+    "lang": "en",
+    "actions": [
+     "closed file explorer"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "close",
+     "file explorer"
+    ]
+   ]
+  },
+  {
+   "text": "close banana",
+   "result": {
+    "reply": "banana is closed, sir.",
+    "lang": "en",
+    "actions": [
+     "closed banana"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "pc_command",
+     "close",
+     "banana"
+    ]
+   ]
+  },
+  {
+   "text": "Jazz Classics",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "One More Time",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Le Raja a battu le Wydad 2-1, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Raja Casablanca 2-1 Wydad: match report",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Raja Casablanca beat Wydad 2-1 on Sunday evening at the Mohammed V stadium in the Botola Pro derby.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Botola Pro: Raja wins the derby",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Raja won the Casablanca derby 2-1 thanks to a late goal.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "same page again",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "no snippet",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Raja beat Wydad",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Raja beat Wydad 2-1 in the derby.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "MAP Express",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Raja beat Wydad 2-1 on Sunday, sir [1]. See https://hespress.com",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "brain reply",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Partly cloudy",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Partiellement nuageux",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Light rain",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Pluie légère",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "search did not finish",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "did not finish",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "best tajine in Rabat",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "qui a gagné le match du Raja hier",
+   "result": {
+    "reply": "Un instant, monsieur, je me renseigne.",
+    "lang": "fr",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "qui a gagné le match du Raja hier",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "capital of Japan",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Raja won 2-1, sir. More at",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Here's what I found, sir, according to wikipedia.org: Rabat is the capital of Morocco.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Voici ce que j'ai trouvé, monsieur, selon wikipedia.org",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Ultron, search who won the Raja match",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "who won the Raja match",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Raja beat Wydad 2-1 on Sunday, sir. See",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "cherche le résultat du match du Raja",
+   "result": {
+    "reply": "Un instant, monsieur, je me renseigne.",
+    "lang": "fr",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "le résultat du match du Raja",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "Un instant, monsieur, je me renseigne.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "search capital of Morocco",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "capital of Morocco",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Here's what I found, sir, according to hespress.com:",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "search anything",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "anything",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "search zzqxv",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "zzqxv",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "I found nothing about zzqxv, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "what time is it?",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "haven't searched",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "search tajine recipe",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "tajine recipe",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "quel temps fait-il à Rabat ?",
+   "result": {
+    "reply": "À Rabat, il fait 20 degrés, ciel dégagé, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     "Rabat",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "À Rabat, il fait 17 degrés, partiellement nuageux, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "what's the weather in Sale tomorrow?",
+   "result": {
+    "reply": "Tomorrow in Sale: rain, 11 to 22 degrees, sir.",
+    "lang": "en",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     "Sale",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Tomorrow in Salé: overcast, 9 to 18 degrees, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Ultron, what's the weather?",
+   "result": {
+    "reply": "In Rabat it's 20 degrees, clear sky. In Salé it's 20 degrees, clear sky, sir.",
+    "lang": "en",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     null,
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "In Rabat it's 17 degrees, partly cloudy. In Salé it's 16 degrees, light rain, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "À Paris, il fait 4 degrés, brouillard, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "I couldn't find a place called Atlantisville, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "isn't available",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "remind me at 8:00 to take an umbrella",
+   "result": {
+    "reply": "Very well, sir. I'll remind you tomorrow at 08:00: take an umbrella.",
+    "lang": "en",
+    "actions": [
+     "reminder 08:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_reminder",
+     "take an umbrella",
+     "2026-03-11 08:00:00",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "[1] T0",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Raja won 2-1, sir [1][2]. **More** at https://x.com/a",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Rabat is the capital of Morocco. It has 600,000 people.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "One moment, sir. I'm looking it up.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "who won the Raja match",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "who won the Raja match",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "[1] Raja beat Wydad",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "web · 3 sources",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "can't reach the internet",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "searching the web",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "who won the Raja match yesterday?",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "who won the Raja match yesterday",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "who won the Raja match yesterday",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "who won the Raja match yesterday",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "qui a gagné le match du Raja hier ?",
+   "result": {
+    "reply": "Un instant, monsieur, je me renseigne.",
+    "lang": "fr",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "qui a gagné le match du Raja hier",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "prix du bitcoin",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "how much is the iPhone 17 in Morocco?",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "how much is the iPhone 17 in Morocco",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "how much is the iPhone 17 in Morocco",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "how much is the iPhone 17 in Morocco",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "what's the latest news about Morocco",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "latest news Morocco",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "latest news Morocco",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "les dernières nouvelles du Raja",
+   "result": {
+    "reply": "Un instant, monsieur, je me renseigne.",
+    "lang": "fr",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "actualités Raja",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "actualités Raja",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "les actualités",
+   "result": {
+    "reply": "Un instant, monsieur, je me renseigne.",
+    "lang": "fr",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "actualités du jour",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "actualités du jour",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "what's the news?",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "today's top news",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "today's top news",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "look up the train times Rabat Casablanca",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "the train times Rabat Casablanca",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "the train times Rabat Casablanca",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "what's the weather in Rabat today?",
+   "result": {
+    "reply": "In Rabat it's 20 degrees, clear sky, sir.",
+    "lang": "en",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     "Rabat",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "quel temps fait-il à Salé demain",
+   "result": {
+    "reply": "Demain à Salé : pluie, de 11 à 22 degrés, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     "Salé",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "météo à Paris",
+   "result": {
+    "reply": "À Paris, il fait 20 degrés, ciel dégagé, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     "Paris",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "weather in new york tomorrow",
+   "result": {
+    "reply": "Tomorrow in new york: rain, 11 to 22 degrees, sir.",
+    "lang": "en",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     "new york",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "new york",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "quelle est la météo en ce moment",
+   "result": {
+    "reply": "À Rabat, il fait 20 degrés, ciel dégagé. À Salé, il fait 20 degrés, ciel dégagé, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     null,
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "will it rain tomorrow in Marrakech",
+   "result": {
+    "reply": "Tomorrow in Marrakech: rain, 11 to 22 degrees, sir.",
+    "lang": "en",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     "Marrakech",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Failed to establish a new connection",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "weather in Atlantisville",
+   "result": {
+    "reply": "In Atlantisville it's 20 degrees, clear sky, sir.",
+    "lang": "en",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     "Atlantisville",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Failed to establish",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "No module named ddgs",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Answers like api.telegram.org.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Answers like oauth2.googleapis.com and the Calendar API.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "connected to your phone",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "what's the weather?",
+   "result": {
+    "reply": "In Rabat it's 20 degrees, clear sky. In Salé it's 20 degrees, clear sky, sir.",
+    "lang": "en",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     null,
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "hi Ultron",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "hi again",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "in a group",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "sent last night",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "GOOGLE CALENDAR CONNECTED",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "CALENDAR CONNECTED",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Click Phone",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Cliquez sur Téléphone",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "The pharmacy closes at 21:00, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "send that to my phone",
+   "result": {
+    "reply": "Sent to your phone, sir.",
+    "lang": "en",
+    "actions": [
+     "sent to phone"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "last_reply"
+    ],
+    [
+     "phone_send",
+     "The last answer"
+    ]
+   ]
+  },
+  {
+   "text": "C'est envoyé sur votre téléphone, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "acheter du pain",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "couldn't reach your phone",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "call my phone",
+   "result": {
+    "reply": "I can't place phone calls, sir, but I've sent three alerts to your phone. Telegram should make it ring.",
+    "lang": "en",
+    "actions": [
+     "phone alert"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "phone_ring"
+    ]
+   ]
+  },
+  {
+   "text": "I can't place phone calls, sir, but I've sent three alerts",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "J'ai envoyé trois alertes",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "set a 5 minute timer",
+   "result": {
+    "reply": "Done, sir. Timer set for 5 minutes.",
+    "lang": "en",
+    "actions": [
+     "timer 05:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     300.0,
+     "5 minutes timer",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Done, sir. Timer set for 5 minutes.",
+   "result": {
+    "reply": "Done, sir. Timer set for 5 minutes.",
+    "lang": "en",
+    "actions": [
+     "timer 05:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     300.0,
+     "5 minutes timer",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "⏱ Sir, your 5 minutes timer is done.",
+   "result": {
+    "reply": "Done, sir. Timer set for 5 minutes.",
+    "lang": "en",
+    "actions": [
+     "timer 05:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     300.0,
+     "5 minutes timer",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "set a 1 minute timer",
+   "result": {
+    "reply": "Done, sir. Timer set for 1 minute.",
+    "lang": "en",
+    "actions": [
+     "timer 01:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     60.0,
+     "1 minute timer",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Pharmacie Agdal is open tonight, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "add dentist tomorrow at 15:00 to my calendar",
+   "result": {
+    "reply": "Done, sir. “Dentist” is in your calendar tomorrow at 15:00.",
+    "lang": "en",
+    "actions": [
+     "calendar 11/03 15:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_add",
+     "Dentist",
+     "2026-03-11 15:00:00",
+     null,
+     false,
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Google Calendar isn't connected yet, sir, so I've kept it as a reminder: Dentist, tomorrow at 15:00.",
+   "result": {
+    "reply": "Very well, sir. I'll remind you at 15:00: Google Calendar isn't connected yet, sir, so I've kept it as a reminder: Dentist, tomorrow.",
+    "lang": "en",
+    "actions": [
+     "reminder 15:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_reminder",
+     "Google Calendar isn't connected yet, sir, so I've kept it as a reminder: Dentist, tomorrow",
+     "2026-03-10 15:00:00",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "what do I have tomorrow?",
+   "result": {
+    "reply": "You have 2 events tomorrow, sir: Dentist at 01:00 and Holiday (all day).",
+    "lang": "en",
+    "actions": [
+     "calendar read"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_events",
+     "2026-03-11 00:00:00",
+     "2026-03-12 00:00:00"
+    ]
+   ]
+  },
+  {
+   "text": "You have 1 reminder tomorrow, sir: Dentist at 15:00.",
+   "result": {
+    "reply": "Very well, sir. I'll remind you at 15:00: You have 1 reminder tomorrow, sir: Dentist.",
+    "lang": "en",
+    "actions": [
+     "reminder 15:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_reminder",
+     "You have 1 reminder tomorrow, sir: Dentist",
+     "2026-03-10 15:00:00",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "ajoute rendez-vous dentiste demain à 15h à mon agenda",
+   "result": {
+    "reply": "C'est fait, monsieur. « Rendez-vous dentiste » est dans votre agenda demain à 15:00.",
+    "lang": "fr",
+    "actions": [
+     "calendar 11/03 15:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_add",
+     "Rendez-vous dentiste",
+     "2026-03-11 15:00:00",
+     null,
+     false,
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "C'est fait, monsieur. « Rendez-vous dentiste » est dans votre agenda demain à 15:00.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Rendez-vous dentiste",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "You have 2 events tomorrow, sir: Gym at 18:00 and Dentist at 15:00.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Rien dans votre agenda demain, monsieur. Vous êtes libre.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "sign in again",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Done, sir. Timer set for 30 minutes.",
+   "result": {
+    "reply": "Done, sir. Timer set for 30 minutes.",
+    "lang": "en",
+    "actions": [
+     "timer 30:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     1800.0,
+     "30 minutes timer",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "/start 000000",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "/start 111111",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "echo what's the weather?",
+   "result": {
+    "reply": "In Rabat it's 20 degrees, clear sky. In Salé it's 20 degrees, clear sky, sir.",
+    "lang": "en",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     null,
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Mom's birthday",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "schedule a meeting with Karim tomorrow at 10 for 2 hours",
+   "result": {
+    "reply": "Done, sir. “Meeting with Karim” is in your calendar tomorrow at 10:00.",
+    "lang": "en",
+    "actions": [
+     "calendar 11/03 10:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_add",
+     "Meeting with Karim",
+     "2026-03-11 10:00:00",
+     "2026-03-11 12:00:00",
+     false,
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "planifie une réunion demain de 10h à 11h30",
+   "result": {
+    "reply": "C'est fait, monsieur. « Réunion » est dans votre agenda demain à 10:00.",
+    "lang": "fr",
+    "actions": [
+     "calendar 11/03 10:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_add",
+     "Réunion",
+     "2026-03-11 10:00:00",
+     "2026-03-11 11:30:00",
+     false,
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "football Saturday from 6pm to 8pm",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "anniversaire de maman le 3 janvier",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "dinner on 20/12 at 20h",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "gym at 9:00",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "call at 6pm for half an hour",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "mardi à 9h",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Sent to your phone, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "what's on my calendar?",
+   "result": {
+    "reply": "You have 2 events for the rest of today, sir: Dentist at 15:05 and Holiday (all day).",
+    "lang": "en",
+    "actions": [
+     "calendar read"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_events",
+     "2026-03-10 14:05:00",
+     "2026-03-11 00:00:00"
+    ]
+   ]
+  },
+  {
+   "text": "⏰ Reminder, sir: call mom.",
+   "result": {
+    "reply": "When should I remind you, sir? For example: “remind me at 18:30 to call mom”.",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": []
+  },
+  {
+   "text": "cherche la pharmacie de garde à Rabat",
+   "result": {
+    "reply": "Un instant, monsieur, je me renseigne.",
+    "lang": "fr",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "la pharmacie de garde à Rabat",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "Sir, Dentist starts in 5 minutes, at ",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "calendar read",
+   "result": {
+    "reply": "You have 2 events for the rest of today, sir: Dentist at 15:05 and Holiday (all day).",
+    "lang": "en",
+    "actions": [
+     "calendar read"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_events",
+     "2026-03-10 14:05:00",
+     "2026-03-11 00:00:00"
+    ]
+   ]
+  },
+  {
+   "text": "objective added",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "reminder 18:30",
+   "result": {
+    "reply": "When should I remind you, sir? For example: “remind me at 18:30 to call mom”.",
+    "lang": "en",
+    "actions": [],
+    "silent": false
+   },
+   "calls": []
+  },
+  {
+   "text": "no internet",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "my agenda this week",
+   "result": {
+    "reply": "You have 2 events this week, sir: Dentist today at 01:00 and Holiday (today all day).",
+    "lang": "en",
+    "actions": [
+     "calendar read"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_events",
+     "2026-03-10 00:00:00",
+     "2026-03-17 00:00:00"
+    ]
+   ]
+  },
+  {
+   "text": "la semaine prochaine",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "hello there",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "sent to phone",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "envoie sur mon portable : acheter du pain",
+   "result": {
+    "reply": "C'est envoyé sur votre téléphone, monsieur.",
+    "lang": "fr",
+    "actions": [
+     "sent to phone"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "phone_send",
+     "acheter du pain"
+    ]
+   ]
+  },
+  {
+   "text": "text me buy milk",
+   "result": {
+    "reply": "Sent to your phone, sir.",
+    "lang": "en",
+    "actions": [
+     "sent to phone"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "phone_send",
+     "buy milk"
+    ]
+   ]
+  },
+  {
+   "text": "what's on my calendar tomorrow?",
+   "result": {
+    "reply": "You have 2 events tomorrow, sir: Dentist at 01:00 and Holiday (all day).",
+    "lang": "en",
+    "actions": [
+     "calendar read"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_events",
+     "2026-03-11 00:00:00",
+     "2026-03-12 00:00:00"
+    ]
+   ]
+  },
+  {
+   "text": "what's on my calendar today?",
+   "result": {
+    "reply": "You have 2 events today, sir: Dentist at 15:05 and Holiday (all day).",
+    "lang": "en",
+    "actions": [
+     "calendar read"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_events",
+     "2026-03-10 14:05:00",
+     "2026-03-11 00:00:00"
+    ]
+   ]
+  },
+  {
+   "text": "what's the weather tomorrow?",
+   "result": {
+    "reply": "Tomorrow in Rabat: rain, 11 to 22 degrees. Tomorrow in Salé: rain, 11 to 22 degrees, sir.",
+    "lang": "en",
+    "actions": [
+     "weather"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "weather",
+     null,
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "add objective read 30 pages",
+   "result": {
+    "reply": "Added to today's objectives, sir: read 30 pages.",
+    "lang": "en",
+    "actions": [
+     "objective added"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_objective",
+     "read 30 pages"
+    ]
+   ]
+  },
+  {
+   "text": "remind me at 18:30 on my phone to call mom",
+   "result": {
+    "reply": "Very well, sir. I'll remind you at 18:30: call mom.",
+    "lang": "en",
+    "actions": [
+     "reminder 18:30"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_reminder",
+     "call mom",
+     "2026-03-10 18:30:00",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "half an hour",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "an hour",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "1 hour and half an hour",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "set a timer for half an hour",
+   "result": {
+    "reply": "Done, sir. Timer set for 30 minutes.",
+    "lang": "en",
+    "actions": [
+     "timer 30:00"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "add_timer",
+     1800.0,
+     "30 minutes timer",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Not Found",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "what's up",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "où est mon téléphone ?",
+   "result": {
+    "reply": "J'ai envoyé trois alertes sur votre téléphone, monsieur. Telegram devrait le faire sonner.",
+    "lang": "fr",
+    "actions": [
+     "phone alert"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "phone_ring"
+    ]
+   ]
+  },
+  {
+   "text": "Pharmacies de garde",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Pharmacie Agdal is open tonight.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Token has been expired or revoked.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Invalid Credentials",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Google Calendar API has not been used in project 1 before or it is disabled.",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "Calendar API has not been used in project 1 before or it is disabled",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "send a message to mom",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Step 9: daily briefing, settings (gear button), start with Windows (run: python -m pytest tests).",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Bonjour, monsieur. Nous sommes le vendredi 1er janvier. Aucun rappel pour le reste de la journée.",
+   "result": {
+    "reply": "Quand dois-je vous le rappeler, monsieur ? Par exemple : « rappelle-moi à 18h30 d'appeler maman ».",
+    "lang": "fr",
+    "actions": [],
+    "silent": false
+   },
+   "calls": []
+  },
+  {
+   "text": "À Rabat, il fait 17 degrés, partiellement nuageux.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Un objectif en cours : Courir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "my morning briefing",
+   "result": {
+    "reply": "BRIEF-en",
+    "lang": "en",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "what does my day look like today",
+   "result": {
+    "reply": "BRIEF-en",
+    "lang": "en",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "good morning",
+   "result": {
+    "reply": "BRIEF-en",
+    "lang": "en",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "Good morning, sir.",
+   "result": {
+    "reply": "BRIEF-en",
+    "lang": "en",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "le point du jour",
+   "result": {
+    "reply": "BRIEF-fr",
+    "lang": "fr",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "résumé de ma journée",
+   "result": {
+    "reply": "BRIEF-fr",
+    "lang": "fr",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "mon briefing",
+   "result": {
+    "reply": "BRIEF-fr",
+    "lang": "fr",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "Bonjour monsieur !",
+   "result": {
+    "reply": "BRIEF-fr",
+    "lang": "fr",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "comment se présente ma journée",
+   "result": {
+    "reply": "BRIEF-fr",
+    "lang": "fr",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "what do i have today",
+   "result": {
+    "reply": "You have 2 events today, sir: Dentist at 15:05 and Holiday (all day).",
+    "lang": "en",
+    "actions": [
+     "calendar read"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "calendar_events",
+     "2026-03-10 14:05:00",
+     "2026-03-11 00:00:00"
+    ]
+   ]
+  },
+  {
+   "text": "bonjour, ouvre spotify",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "brief history of time",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "search good morning songs",
+   "result": {
+    "reply": "One moment, sir. I'm looking it up.",
+    "lang": "en",
+    "actions": [
+     "searching the web"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "web_search",
+     "good morning songs",
+     "en"
+    ]
+   ]
+  },
+  {
+   "text": "{not json",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Finish chapter 4",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Gym bag",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Bonjour, monsieur.",
+   "result": {
+    "reply": "BRIEF-fr",
+    "lang": "fr",
+    "actions": [
+     "briefing"
+    ],
+    "silent": false
+   },
+   "calls": [
+    [
+     "briefing",
+     "fr"
+    ]
+   ]
+  },
+  {
+   "text": "Good afternoon, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Bon après-midi, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Good evening, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Bonsoir, monsieur.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Today you have 6 events:",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": ", and 2 more.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": ", 0, False",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "In Rabat it's 17 degrees",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Gym bag at",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "One objective is open: Finish chapter 4.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Bon après-midi",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "Hello, sir.",
+   "result": null,
+   "calls": []
+  },
+  {
+   "text": "☀️ Good morning, sir.",
+   "result": null,
+   "calls": []
+  }
+ ]
+}
