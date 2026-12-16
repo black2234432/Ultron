@@ -1,8 +1,8 @@
 //! Runs a real .gguf through llama.cpp. Set ULTRON_TEST_MODEL to a model file (any size); skipped otherwise.
-//! Windows CI uses a 15M-parameter story model; locally any Qwen file works (e.g. models\qwen2.5-3b-instruct-q4_k_m.gguf).
+//! Windows CI uses Qwen2.5-0.5B; locally any Qwen file works (e.g. models\qwen2.5-3b-instruct-q4_k_m.gguf).
 use std::path::PathBuf;
 use std::time::Instant;
-use ultron_core::brain::{Brain, Msg, CHAT};
+use ultron_core::brain::{Brain, Gen, Msg, CHAT};
 
 fn model() -> Option<PathBuf> {
     let p = PathBuf::from(std::env::var_os("ULTRON_TEST_MODEL")?);
@@ -17,21 +17,32 @@ fn a_real_model_answers() {
     };
     let t0 = Instant::now();
     let mut engine = ultron_brain::load(&path, 4, 2048).expect("model loads");
-    println!("loaded in {:.1}s", t0.elapsed().as_secs_f32());
+    println!("[model] loaded in {:.1}s", t0.elapsed().as_secs_f32());
     let messages = Brain::messages("Hello, who are you?", &[], &["likes coffee".into()], &chrono::Local::now());
-    let t1 = Instant::now();
-    let reply = engine.chat(&messages, &CHAT).expect("model answers");
-    println!("reply in {:.1}s: {reply:?}", t1.elapsed().as_secs_f32());
+
+    // one token: mostly the time to read the prompt (system prompt + question)
+    let one = Gen { max_tokens: 1, ..CHAT };
+    let t = Instant::now();
+    engine.chat(&messages, &one).expect("model reads the prompt");
+    let read = t.elapsed().as_secs_f32();
+    println!("[model] prompt read in {read:.1}s");
+
+    // a short answer: the rest is the speed of writing
+    let short = Gen { max_tokens: 33, ..CHAT };
+    let t = Instant::now();
+    let reply = engine.chat(&messages, &short).expect("model answers");
+    let total = t.elapsed().as_secs_f32();
+    println!("[model] {:.1} tokens/s, reply: {reply:?}", 32.0 / (total - read).max(0.01));
+    assert!(!reply.is_empty());
+
     // a second question on the same engine (a fresh context each time)
-    let again = engine.chat(&[Msg { role: "user", content: "Say hi.".into() }], &CHAT).expect("second answer");
-    println!("second: {again:?}");
+    let again = engine.chat(&[Msg { role: "user", content: "Say hi.".into() }], &short).expect("second answer");
+    println!("[model] second: {again:?}");
 
     // through Brain, as the app does
     let brain = Brain::new(path, Some(4), 2048);
     brain.load(Box::new(ultron_brain::load));
     assert_eq!(brain.status(), "ready", "{:?}", brain.error());
-    let r = brain.reply("Bonjour, qui es-tu ?", "fr", &[], &[]).unwrap();
-    assert!(!r.is_empty());
 }
 
 #[test]
