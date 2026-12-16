@@ -54,9 +54,11 @@ jobs:
         timeout-minutes: 10
         working-directory: ${{ github.workspace }}
         run: |
-          Start-Process -Wait -NoNewWindow -FilePath ultron-rs\target\release\ultron.exe -ArgumentList '--check-brain', 'test-model\qwen.gguf'
+          $p = Start-Process -PassThru -NoNewWindow -FilePath ultron-rs\target\release\ultron.exe -ArgumentList '--check-brain', 'test-model\qwen.gguf'
+          $done = $p.WaitForExit(420000)
           Get-Content data\brain-check.txt
-          if (Select-String -Quiet -Path data\brain-check.txt -Pattern "didn't work") { exit 1 }
+          if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 7 minutes: stopped"; exit 1 }
+          if (-not (Select-String -Quiet -Path data\brain-check.txt -Pattern "^reply:")) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: ultron-windows

@@ -120,24 +120,24 @@ pub fn system_info() -> String {
 }
 
 /// `Ultron.exe --check-brain`: loads the model, times one short answer and says how fast it is.
-pub fn check(path: &Path, threads: usize, ctx: u32) -> anyhow::Result<String> {
-    let mut out = vec![
-        format!("model:   {}", path.display()),
-        format!("threads: {threads}, context: {ctx}"),
-        format!("cpu:     {}", system_info()),
-    ];
+/// Each line goes to `say` as soon as it is known, so a slow machine still shows how far it got.
+pub fn check(path: &Path, threads: usize, ctx: u32, say: &mut dyn FnMut(&str)) -> anyhow::Result<()> {
+    say(&format!("model:   {}", path.display()));
+    say(&format!("threads: {threads}, context: {ctx}"));
+    backend()?;
+    say(&format!("cpu:     {}", system_info()));
     let t = Instant::now();
     let mut engine = load(path, threads, ctx)?;
-    out.push(format!("loaded in {:.1}s", t.elapsed().as_secs_f32()));
+    say(&format!("loaded in {:.1}s", t.elapsed().as_secs_f32()));
     let messages = Brain::messages("Hello, who are you?", &[], &[], &chrono::Local::now());
     let t = Instant::now();
     engine.chat(&messages, &Gen { max_tokens: 1, ..CHAT })?;
     let read = t.elapsed().as_secs_f32();
-    out.push(format!("prompt read in {read:.1}s"));
+    say(&format!("prompt read in {read:.1}s"));
     let t = Instant::now();
-    let reply = engine.chat(&messages, &Gen { max_tokens: 33, ..CHAT })?;
-    let speed = 32.0 / (t.elapsed().as_secs_f32() - read).max(0.01);
-    out.push(format!("writes {speed:.1} tokens/s (a full answer is up to {} tokens)", CHAT.max_tokens));
-    out.push(format!("reply:   {reply}"));
-    Ok(out.join("\n"))
+    let reply = engine.chat(&messages, &Gen { max_tokens: 17, ..CHAT })?;
+    let speed = 16.0 / (t.elapsed().as_secs_f32() - read).max(0.01);
+    say(&format!("writes {speed:.1} tokens/s (a full answer is up to {} tokens)", CHAT.max_tokens));
+    say(&format!("reply:   {reply}"));
+    Ok(())
 }

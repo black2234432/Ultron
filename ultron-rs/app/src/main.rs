@@ -105,10 +105,17 @@ fn main() {
     if let Some(i) = args.iter().position(|a| a == "--check-brain") {
         let brain = core.brain();
         let path = args.get(i + 1).map(PathBuf::from).unwrap_or_else(|| brain.path().to_path_buf());
-        let report = ultron_brain::check(&path, brain.threads(), brain.context())
-            .unwrap_or_else(|e| format!("model:   {}\nthe brain didn't work: {e:#}", path.display()));
-        println!("{report}");
-        let _ = std::fs::write(root.join("data").join("brain-check.txt"), format!("{report}\n"));
+        let file = root.join("data").join("brain-check.txt");
+        let _ = std::fs::write(&file, "");
+        let mut say = |line: &str| {
+            println!("{line}");
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&file) {
+                let _ = writeln!(f, "{line}");
+            }
+        };
+        if let Err(e) = ultron_brain::check(&path, brain.threads(), brain.context(), &mut say) {
+            say(&format!("the brain didn't work: {e:#}"));
+        }
         return;
     }
     // the local model (models\*.gguf), run by llama.cpp; it loads in the background once the window is up
