@@ -100,11 +100,12 @@ fn main() {
         Ok(c) => c,
         Err(e) => panic!("Ultron could not start from {}: {e}", root.display()),
     };
-    // `Ultron.exe --check-brain [file.gguf]`: time the local model and write the result to data\brain-check.txt
+    // `Ultron.exe --check-brain [file.gguf] [threads]`: time the local model and write the result to data\brain-check.txt
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--check-brain") {
         let brain = core.brain();
         let path = args.get(i + 1).map(PathBuf::from).unwrap_or_else(|| brain.path().to_path_buf());
+        let threads = args.get(i + 2).and_then(|n| n.parse().ok()).unwrap_or(brain.threads());
         let file = root.join("data").join("brain-check.txt");
         let _ = std::fs::write(&file, "");
         let mut say = |line: &str| {
@@ -113,7 +114,7 @@ fn main() {
                 let _ = writeln!(f, "{line}");
             }
         };
-        if let Err(e) = ultron_brain::check(&path, brain.threads(), brain.context(), &mut say) {
+        if let Err(e) = ultron_brain::check(&path, threads, brain.context(), &mut say) {
             say(&format!("the brain didn't work: {e:#}"));
         }
         return;

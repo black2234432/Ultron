@@ -49,16 +49,27 @@ jobs:
       - name: Build ultron.exe (release)
         timeout-minutes: 40
         run: cargo build --release -p ultron
-      # the real brain in the real .exe: load the model, time a short answer (report in data\brain-check.txt)
-      - name: The brain on a real model (release)
-        timeout-minutes: 10
+      # how llama.cpp was compiled here (optimisation flags, build type): the brain's speed depends on it
+      - name: llama.cpp build settings
         working-directory: ${{ github.workspace }}
         run: |
-          $p = Start-Process -PassThru -NoNewWindow -FilePath ultron-rs\target\release\ultron.exe -ArgumentList '--check-brain', 'test-model\qwen.gguf'
-          $done = $p.WaitForExit(420000)
-          Get-Content data\brain-check.txt
-          if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 7 minutes: stopped"; exit 1 }
-          if (-not (Select-String -Quiet -Path data\brain-check.txt -Pattern "^reply:")) { exit 1 }
+          $c = Get-ChildItem -Recurse -Filter CMakeCache.txt ultron-rs\target\release\build | Where-Object FullName -like '*llama-cpp-sys-2*' | Select-Object -First 1
+          Select-String -Path $c.FullName -Pattern '^CMAKE_(BUILD_TYPE|GENERATOR|C_FLAGS|CXX_FLAGS|C_COMPILER|CXX_COMPILER)[:_A-Z]*=|^GGML_(AVX|AVX2|FMA|F16C|NATIVE|OPENMP|LLAMAFILE)[:A-Z]*=' | ForEach-Object { $_.Line }
+          Get-ChildItem -Recurse -Filter ggml-cpu.vcxproj ultron-rs\target\release\build | Select-Object -First 1 | ForEach-Object { Select-String -Path $_.FullName -Pattern '<Optimization>|<EnableEnhancedInstructionSet>|<RuntimeChecks>|<AdditionalOptions>|<BasicRuntimeChecks>' | Select-Object -First 12 | ForEach-Object { $_.Line.Trim() } }
+      # the real brain in the real .exe: load the model, time a short answer (report in data\brain-check.txt)
+      - name: The brain on a real model (release)
+        timeout-minutes: 12
+        working-directory: ${{ github.workspace }}
+        run: |
+          $ok = $true
+          foreach ($n in 4, 1) {
+            $p = Start-Process -PassThru -NoNewWindow -FilePath ultron-rs\target\release\ultron.exe -ArgumentList '--check-brain', 'test-model\qwen.gguf', "$n"
+            $done = $p.WaitForExit(240000)
+            Get-Content data\brain-check.txt
+            if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "($n threads) still running after 4 minutes: stopped" }
+            if (-not (Select-String -Quiet -Path data\brain-check.txt -Pattern '^reply:')) { $ok = $false }
+          }
+          if (-not $ok) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: ultron-windows
