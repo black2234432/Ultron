@@ -73,11 +73,33 @@ jobs:
         run: |
           python -m pip install --quiet "piper-tts>=1.3" numpy
           python ultron-rs/voice/tests/golden/piper_reference.py test-voices
+      # The ears' models as the Python version uses them (sherpa-onnx): the "Ultron" keyword spotter, voice ID (CAM++)
+      # and Whisper "small" (sherpa-onnx's ONNX export, what the Rust version reads)
+      - name: Cache the ears
+        uses: actions/cache@v4
+        with:
+          path: test-ears
+          key: sherpa-kws-campplus-whisper-small-v1
+      - name: Get the ears
+        shell: bash
+        working-directory: .
+        run: |
+          python scripts/download_wake.py test-ears
+          python scripts/download_whisper.py small test-ears/whisper --rust
+          mkdir -p test-ears/tts && cp test-voices/*.onnx test-voices/*.onnx.json test-ears/tts/
+          ls -la test-ears/*
+      # what Python's sherpa-onnx hears in clips said by Ultron's voices: the Rust ears must hear the same
+      - name: What Python's ears hear
+        working-directory: .
+        run: |
+          python -m pip install --quiet sherpa-onnx
+          python ultron-rs/voice/tests/golden/ears_reference.py test-ears
       - name: Tests
         timeout-minutes: 40
         run: cargo test --workspace -- --nocapture
         env:
           ULTRON_TEST_VOICES: ${{ github.workspace }}\test-voices
+          ULTRON_TEST_EARS: ${{ github.workspace }}\test-ears
       - name: Build ultron.exe (release)
         timeout-minutes: 40
         run: cargo build --release -p ultron
@@ -103,6 +125,20 @@ jobs:
           Get-Content data\voice-check.txt
           if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 4 minutes: stopped"; exit 1 }
           if ((Select-String -Path data\voice-check.txt -Pattern ': saved ').Count -ne 2) { exit 1 }
+      # the real ears in the real .exe: Whisper small, "Ultron" and voice ID on a sentence said by Ultron's voice
+      # (no microphone on the build machine: the recording part is skipped)
+      - name: The ears (release)
+        timeout-minutes: 6
+        working-directory: ${{ github.workspace }}
+        run: |
+          New-Item -ItemType Directory -Force models\whisper | Out-Null
+          Copy-Item test-ears\whisper\* models\whisper\
+          Copy-Item -Recurse -Force test-ears\wake, test-ears\voiceid models\
+          $p = Start-Process -PassThru -NoNewWindow -FilePath ultron-rs\target\release\ultron.exe -ArgumentList '--check-ears', '0'
+          $done = $p.WaitForExit(240000)
+          Get-Content data\ears-check.txt
+          if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 4 minutes: stopped"; exit 1 }
+          if (-not (Select-String -Quiet -Path data\ears-check.txt -Pattern "^Ultron's voice: .* -> ")) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: ultron-voice-samples
@@ -143,3 +179,6 @@ jobs:
       # the Rust voice is checked against what app/voice.py does to text and sound
       - name: Rust voice references are up to date
         run: python ultron-rs/core/tests/golden/make_voice_golden.py --check
+      # the Rust ears' logic is checked against what app/guard.py computes (MFCC, match distance, voice set-up)
+      - name: Rust ears references are up to date
+        run: python ultron-rs/core/tests/golden/make_guard_golden.py --check

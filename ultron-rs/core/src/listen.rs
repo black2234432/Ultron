@@ -1,0 +1,397 @@
+//! Ultron's ears (app/listen.py): record from the microphone and turn speech into text, offline.
+//!
+//! - Recording stops by itself when you stop talking (a simple energy detector that measures the room's noise
+//!   first), or when you click the mic again.
+//! - Speech-to-text: Whisper, French or English only: the language is picked between the two.
+//!
+//! The microphone and Whisper themselves are in ultron-voice; this file is the logic around them.
+use parking_lot::Mutex;
+use regex::Regex;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
+use std::time::Instant;
+
+pub const SR: usize = 16000;
+pub const FRAME: usize = 480; // 30 ms
+
+/// Microphone frames (30 ms, 16 kHz) until `stop` is set; Err if the microphone can't be opened.
+pub type Frames = Box<dyn Iterator<Item = Vec<f32>> + Send>;
+
+pub trait Mic: Send + Sync {
+    fn open(&self, stop: Arc<AtomicBool>) -> anyhow::Result<Frames>;
+}
+
+/// Speech to text: (text, language).
+pub trait Transcriber: Send + Sync {
+    fn transcribe(&self, audio: &[f32]) -> anyhow::Result<(String, String)>;
+}
+
+/// Makes the transcriber (slow: it loads Whisper), in a background thread.
+pub type TranscriberLoader = Box<dyn FnOnce(&Path, &Settings) -> anyhow::Result<Arc<dyn Transcriber>> + Send>;
+
+#[derive(Clone, Debug)]
+pub struct Settings {
+    pub model: String,
+    pub max_seconds: f64,
+    pub wait_seconds: f64,
+    pub silence_seconds: f64,
+    pub beam_size: i64,
+    pub threads: usize,
+    pub languages: Vec<String>,
+}
+
+impl Settings {
+    /// listen: in settings.yaml (the keys listen.py knows; the others keep their defaults).
+    pub fn from(cfg: &Value) -> Self {
+        let f = |k: &str, d: f64| cfg.get(k).and_then(Value::as_f64).unwrap_or(d);
+        let languages: Vec<String> = cfg.get("languages").and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .filter(|v: &Vec<String>| !v.is_empty())
+            .unwrap_or_else(|| vec!["fr".into(), "en".into()]);
+        Self {
+            model: cfg.get("model").and_then(Value::as_str).unwrap_or("small").to_string(),
+            max_seconds: f("max_seconds", 15.0),
+            wait_seconds: f("wait_seconds", 6.0),
+            silence_seconds: f("silence_seconds", 0.9),
+            beam_size: f("beam_size", 1.0) as i64,
+            threads: f("threads", 4.0).max(1.0) as usize,
+            languages,
+        }
+    }
+}
+
+/// Things Whisper sometimes "hears" in silence or noise.
+static HALLUCINATIONS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(merci( beaucoup)?|thank you( for watching| very much)?|thanks for watching|sous-titr.*|.*amara\.org.*|subtitles by.*|you|bye|\.+|…)[\s.!?]*$").unwrap()
+});
+
+pub fn clean_transcript(text: &str) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() || HALLUCINATIONS.is_match(&text) {
+        return String::new();
+    }
+    text
+}
+
+pub fn rms(frame: &[f32]) -> f32 {
+    if frame.is_empty() {
+        return 0.0;
+    }
+    (frame.iter().map(|x| x * x).sum::<f32>() / frame.len() as f32).sqrt()
+}
+
+// ---------------------------------------------------------------------------------------------- endpointing
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    Done,
+    NoSpeech,
+    Max,
+}
+
+/// Decides when you started and stopped talking, from 30 ms frames.
+pub struct Endpointer {
+    silence_frames: usize,
+    wait_frames: usize,
+    max_frames: usize,
+    frames: usize,
+    noise: Vec<f32>,
+    threshold: f32,
+    loud_run: usize,
+    quiet_run: usize,
+    pub started: bool,
+    pub level: f32,
+}
+
+const CALIB_FRAMES: usize = 8; // the first 240 ms = room noise
+
+impl Endpointer {
+    pub fn new(silence_seconds: f64, wait_seconds: f64, max_seconds: f64) -> Self {
+        let fps = SR as f64 / FRAME as f64;
+        Self {
+            silence_frames: (silence_seconds * fps) as usize,
+            wait_frames: (wait_seconds * fps) as usize,
+            max_frames: (max_seconds * fps) as usize,
+            frames: 0,
+            noise: Vec::new(),
+            threshold: 0.015,
+            loud_run: 0,
+            quiet_run: 0,
+            started: false,
+            level: 0.0,
+        }
+    }
+
+    pub fn feed(&mut self, frame: &[f32]) -> Option<End> {
+        let r = rms(frame);
+        self.level = 0.5 * self.level + 0.5 * (r * 12.0).min(1.0);
+        self.frames += 1;
+        if self.frames <= CALIB_FRAMES {
+            self.noise.push(r);
+            if self.frames == CALIB_FRAMES {
+                self.threshold = (median(&self.noise) * 3.0).max(0.012);
+            }
+            return None;
+        }
+        if !self.started {
+            self.loud_run = if r > self.threshold { self.loud_run + 1 } else { 0 };
+            if self.loud_run >= 3 {
+                self.started = true;
+            } else if self.frames >= self.wait_frames {
+                return Some(End::NoSpeech);
+            }
+        } else {
+            self.quiet_run = if r < self.threshold * 0.7 { self.quiet_run + 1 } else { 0 };
+            if self.quiet_run >= self.silence_frames {
+                return Some(End::Done);
+            }
+        }
+        if self.frames >= self.max_frames {
+            return Some(if self.started { End::Max } else { End::NoSpeech });
+        }
+        None
+    }
+}
+
+fn median(v: &[f32]) -> f32 {
+    let mut s = v.to_vec();
+    s.sort_by(f32::total_cmp);
+    let n = s.len();
+    if n % 2 == 1 { s[n / 2] } else { (s[n / 2 - 1] + s[n / 2]) / 2.0 }
+}
+
+// ---------------------------------------------------------------------------------------------- Listener
+
+struct Live {
+    status: &'static str,
+    error: Option<String>,
+    state: &'static str, // idle | listening | transcribing
+    level: f32,
+    seq: u64,
+    result: Option<Value>,
+    last_audio: Option<Arc<Vec<f32>>>,
+}
+
+/// Push-to-talk (listen.py's Listener): start(), stop(), cancel(), poll().
+pub struct Listener {
+    pub cfg: Settings,
+    /// listen.device in settings.yaml: the microphone's name (or part of it); none = Windows' default
+    pub device: Option<String>,
+    model_dir: PathBuf,
+    live: Mutex<Live>,
+    transcriber: Mutex<Option<Arc<dyn Transcriber>>>,
+    /// the wake word path also uses Whisper: one at a time
+    model_lock: Mutex<()>,
+    mic: Mutex<Option<Arc<dyn Mic>>>,
+    loader: Mutex<Option<TranscriberLoader>>,
+    stop: Mutex<Arc<AtomicBool>>,
+    cancel: Mutex<Arc<AtomicBool>>,
+}
+
+impl Listener {
+    pub fn new(model_dir: &Path, cfg: &Value) -> Arc<Self> {
+        let enabled = cfg.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+        Arc::new(Self {
+            cfg: Settings::from(cfg),
+            device: cfg.get("device").and_then(|d| d.as_str().map(str::to_string).or_else(|| d.as_i64().map(|n| n.to_string()))),
+            model_dir: model_dir.to_path_buf(),
+            live: Mutex::new(Live { status: if enabled { "idle" } else { "off" }, error: None, state: "idle", level: 0.0,
+                                    seq: 0, result: None, last_audio: None }),
+            transcriber: Mutex::new(None),
+            model_lock: Mutex::new(()),
+            mic: Mutex::new(None),
+            loader: Mutex::new(None),
+            stop: Mutex::new(Arc::new(AtomicBool::new(false))),
+            cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
+        })
+    }
+
+    pub fn model_dir(&self) -> &Path {
+        &self.model_dir
+    }
+
+    /// The app gives the microphone and how to load Whisper (the core has neither).
+    pub fn set_parts(&self, mic: Arc<dyn Mic>, loader: TranscriberLoader) {
+        *self.mic.lock() = Some(mic);
+        *self.loader.lock() = Some(loader);
+    }
+
+    pub fn status(&self) -> &'static str {
+        self.live.lock().status
+    }
+
+    pub fn state(&self) -> &'static str {
+        self.live.lock().state
+    }
+
+    pub fn last_audio(&self) -> Option<Arc<Vec<f32>>> {
+        self.live.lock().last_audio.clone()
+    }
+
+    /// Loads Whisper in the background (status: loading -> ready / not_installed / error).
+    pub fn load_async(self: &Arc<Self>) {
+        let Some(loader) = self.loader.lock().take() else { return };
+        {
+            let mut l = self.live.lock();
+            if l.status != "idle" {
+                return;
+            }
+            l.status = "loading";
+        }
+        let me = self.clone();
+        std::thread::Builder::new().name("whisper-load".into()).spawn(move || {
+            let t0 = Instant::now();
+            match loader(&me.model_dir, &me.cfg) {
+                Ok(t) => {
+                    *me.transcriber.lock() = Some(t);
+                    me.live.lock().status = "ready";
+                    println!("[listen] speech model ready in {:.1}s", t0.elapsed().as_secs_f32());
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    let mut l = me.live.lock();
+                    l.status = if msg.starts_with("not installed") { "not_installed" } else { "error" };
+                    println!("[listen] {msg}");
+                    l.error = Some(msg);
+                }
+            }
+        }).ok();
+    }
+
+    pub fn start(self: &Arc<Self>) -> Value {
+        let seq = {
+            let mut l = self.live.lock();
+            if l.status != "ready" {
+                return json!({"ok": false, "error": l.status});
+            }
+            if l.state != "idle" {
+                return json!({"ok": false, "error": "busy"});
+            }
+            l.seq += 1;
+            l.state = "listening";
+            l.result = None;
+            l.level = 0.0;
+            l.seq
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(AtomicBool::new(false));
+        *self.stop.lock() = stop.clone();
+        *self.cancel.lock() = cancel.clone();
+        let me = self.clone();
+        std::thread::Builder::new().name("listen".into()).spawn(move || me.session(seq, stop, cancel)).ok();
+        json!({"ok": true, "seq": seq})
+    }
+
+    /// Stop recording now and transcribe what was said.
+    pub fn stop(&self) {
+        self.stop.lock().store(true, Ordering::SeqCst);
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.lock().store(true, Ordering::SeqCst);
+        self.stop.lock().store(true, Ordering::SeqCst);
+    }
+
+    /// Transcribes a clip outside a session (used for "Ultron, <command>" in one breath).
+    pub fn transcribe(&self, audio: &[f32]) -> (String, Option<String>) {
+        let Some(t) = self.transcriber.lock().clone() else { return (String::new(), None) };
+        if self.status() != "ready" {
+            return (String::new(), None);
+        }
+        let _one = self.model_lock.lock();
+        match t.transcribe(audio) {
+            Ok((text, lang)) => (clean_transcript(&text), Some(lang)),
+            Err(e) => {
+                println!("[listen] {e}");
+                (String::new(), None)
+            }
+        }
+    }
+
+    pub fn poll(&self) -> Value {
+        let l = self.live.lock();
+        json!({"state": l.state, "level": (l.level as f64 * 1000.0).round() / 1000.0, "seq": l.seq, "result": l.result})
+    }
+
+    pub fn snapshot(&self) -> Value {
+        let l = self.live.lock();
+        json!({"status": l.status, "error": l.error, "state": l.state, "model": self.cfg.model})
+    }
+
+    fn finish(&self, seq: u64, result: Value) {
+        let mut l = self.live.lock();
+        let mut r = json!({"seq": seq});
+        if let (Some(o), Value::Object(extra)) = (r.as_object_mut(), result) {
+            o.extend(extra);
+        }
+        l.result = Some(r);
+        l.level = 0.0;
+        l.state = "idle";
+    }
+
+    fn session(&self, seq: u64, stop: Arc<AtomicBool>, cancel: Arc<AtomicBool>) {
+        let c = &self.cfg;
+        let mut ep = Endpointer::new(c.silence_seconds, c.wait_seconds, c.max_seconds);
+        let mut frames: Vec<f32> = Vec::new();
+        let mic = self.mic.lock().clone();
+        let opened = match mic {
+            Some(m) => m.open(stop.clone()),
+            None => Err(anyhow::anyhow!("no microphone")),
+        };
+        let mut reason = None;
+        match opened {
+            Err(e) => {
+                stop.store(true, Ordering::SeqCst);
+                return self.finish(seq, json!({"text": "", "lang": null, "reason": "mic_error", "error": e.to_string()}));
+            }
+            Ok(stream) => {
+                for frame in stream {
+                    frames.extend_from_slice(&frame);
+                    let r = ep.feed(&frame);
+                    self.live.lock().level = ep.level;
+                    if r.is_some() {
+                        reason = r;
+                        break;
+                    }
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                }
+            }
+        }
+        stop.store(true, Ordering::SeqCst);
+        if cancel.load(Ordering::SeqCst) {
+            return self.finish(seq, json!({"text": "", "lang": null, "reason": "cancelled"}));
+        }
+        if reason == Some(End::NoSpeech) || !ep.started {
+            return self.finish(seq, json!({"text": "", "lang": null, "reason": "no_speech"}));
+        }
+        let audio = Arc::new(frames);
+        {
+            let mut l = self.live.lock();
+            l.state = "transcribing";
+            l.level = 0.0;
+            l.last_audio = Some(audio.clone());
+        }
+        let Some(t) = self.transcriber.lock().clone() else {
+            return self.finish(seq, json!({"text": "", "lang": null, "reason": "error", "error": "no speech model"}));
+        };
+        let t0 = Instant::now();
+        let res = {
+            let _one = self.model_lock.lock();
+            t.transcribe(&audio)
+        };
+        match res {
+            Ok((text, lang)) => {
+                let text = clean_transcript(&text);
+                let took = t0.elapsed().as_secs_f64();
+                println!("[listen] {:.1}s of audio -> {took:.1}s: {text:?} ({lang})", audio.len() as f64 / SR as f64);
+                let reason = if text.is_empty() { "no_speech" } else { "ok" };
+                self.finish(seq, json!({"text": text, "lang": lang, "reason": reason, "seconds": (took * 100.0).round() / 100.0}));
+            }
+            Err(e) => self.finish(seq, json!({"text": "", "lang": null, "reason": "error", "error": e.to_string()})),
+        }
+    }
+}

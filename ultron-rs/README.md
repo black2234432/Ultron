@@ -14,9 +14,9 @@ It shares everything with the Python version, so you can switch back and forth:
 
 | Folder | What | Python equivalent |
 |---|---|---|
-| `core/` | all the logic, no window: storage, PIN, timers, reminders, objectives, weather, briefing, settings, the command router, the brain's prompts, the deep voice filter and its queue | `api.py`, `storage.py`, `prefs.py`, `briefing.py`, `weather.py`, `autostart.py`, `router.py`, `brain.py`, `voice.py` |
+| `core/` | all the logic, no window: storage, PIN, timers, reminders, objectives, weather, briefing, settings, the command router, the brain's prompts, the deep voice filter and its queue, the ears (when you start and stop talking, the wake word watcher, voice set-up, the voiceprint, the 3 strikes) | `api.py`, `storage.py`, `prefs.py`, `briefing.py`, `weather.py`, `autostart.py`, `router.py`, `brain.py`, `voice.py`, `listen.py`, `guard.py` |
 | `brain/` | runs the model file with llama.cpp (built into `ultron.exe`, no DLL) | `llama-cpp-python` |
-| `voice/` | the Piper voices: espeak-ng (phonemes) and ONNX Runtime (the voice model), both built into `ultron.exe`, and the speakers | `piper-tts`, `sounddevice` |
+| `voice/` | the Piper voices: espeak-ng (phonemes) and ONNX Runtime (the voice model), both built into `ultron.exe`, and the speakers; the ears' models on the same ONNX Runtime: Whisper, the "Ultron" keyword spotter and voice ID; the microphone | `piper-tts`, `sounddevice`, `faster-whisper`, `sherpa-onnx` |
 | `app/` | the window (Tauri, WebView2 like before), top bar ↔ dashboard, Ctrl+Space, one Ultron at a time | `main.py`, `instance.py` |
 
 ## Stages
@@ -26,7 +26,7 @@ It shares everything with the Python version, so you can switch back and forth:
 | R1 | Window and dashboard, top bar, PIN lock, timers, objectives, reminders, weather, daily briefing ("brief me"), ⚙ settings, start with Windows, one Ultron at a time, Ctrl+Space, crash log | ✅ |
 | R2 | Every typed command (FR + EN: timers, reminders, objectives, memory, open apps…) and the local brain (llama.cpp from Rust, same `.gguf` file) | ✅ |
 | R3 | Deep voice (same Piper voices, ONNX Runtime) | ✅ |
-| R4 | Ears (Whisper), wake word "Ultron" and voice ID, 3 strikes | ⏳ next |
+| R4 | Ears (Whisper), wake word "Ultron" and voice ID, 3 strikes | ✅ |
 | R5 | Spotify, volume and media keys, PC control, web search, phone (Telegram), Google Calendar | |
 | R6 | Health check, one-click installer, switch your start-with-Windows to Rust | |
 
@@ -70,6 +70,39 @@ Until R6, keep using the Python version day to day: the Rust one says so politel
 - **Hear it**: `ultron.exe --check-voice` says one sentence with each voice, times it and saves
   `data\voice-en.wav` and `data\voice-fr.wav`. GitHub does the same on every push: download
   **ultron-voice-samples** from the run to listen.
+
+### What R4 does
+
+- **Ultron hears you again**: the mic button and Ctrl+Shift+Space record you until you stop talking, then Whisper
+  writes what you said, in French or English (it picks between the two), offline. `listen:` in `config\settings.yaml`
+  (model, silence, wait, max, languages, threads, device) works as before.
+- **"Ultron, …"**: always listening for the wake word, with the same two detectors as before: the English keyword
+  spotter, and a match with your own "Ultron" recordings (so your pronunciation works). Only the start of a sentence
+  counts; the ear rests while Ultron talks.
+- **Only your voice**: voice set-up (click **Voice ID**, PIN, 7 short sentences) and the 3-strike rule work exactly as
+  in the Python version: an unknown voice locks the dashboard until you speak, after 3 in a row only the PIN unlocks it.
+  **Your voiceprint carries over**: `data\voiceprint.npz` is the same file, both versions read and write it.
+- Everything runs inside `ultron.exe` on the same ONNX Runtime as the voice: no Python, no DLL.
+- **One extra download**: the Python version's Whisper (faster-whisper) isn't readable from Rust, so the Rust version
+  uses sherpa-onnx's export of the same Whisper model. Get it once (any Python works, nothing to install):
+
+  ```
+  python scripts\download_whisper.py --rust
+  ```
+
+  It adds `models\whisper\small-encoder.int8.onnx`, `small-decoder.int8.onnx` and `small-tokens.txt` (about
+  360 MB) next to the Python version's model. `python scripts\download_whisper.py base --rust` for the faster one
+  (then `model: base` under `listen:`). The wake word and voice ID models are the ones you already have.
+- **Checked against the Python version**: the sound features match kaldi-native-fbank (what sherpa-onnx uses) and
+  Whisper's own; voice ID gives the same voiceprint as sherpa-onnx (similarity 1.0000); the keyword spotter fires on
+  exactly the same sound samples; Whisper writes the same text (on GitHub with "small"); the "Ultron" match, the
+  set-up calibration and the voiceprint file match `app/guard.py`; and the strikes, lock and unlock follow `app/api.py`.
+- **Try your microphone**: `ultron.exe --check-ears` loads the three models, times them on a sentence said by Ultron's
+  voice, then records you for 5 seconds (say "Ultron, what time is it?") and writes what it understood to
+  `data\ears-check.txt` (your recording: `data\ears-mic.wav`). `--check-ears 10` records 10 seconds.
+- Not the same as Python: faster-whisper's extra noise filter (VAD) and hint words ("Spotify", "Rabat"…) have no
+  equivalent in this Whisper; the endpointing already cuts the silence around what you say. Tell me if a word you use
+  often comes out wrong.
 
 ## Try it
 

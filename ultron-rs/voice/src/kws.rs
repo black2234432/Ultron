@@ -9,6 +9,7 @@ use ort::value::Tensor;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// How the English model spells the sound "Ultron" (the BPE tokens of ULTRON and ALTRON), as guard.py.
 pub const KEYWORDS: [&str; 2] = ["▁ UL T RO N", "▁A L T RO N"];
@@ -266,8 +267,8 @@ impl KeywordModel {
         })
     }
 
-    pub fn stream(&self) -> KwsStream<'_> {
-        let mut s = KwsStream { model: self, fbank: Fbank::new(80), frames: Vec::new(), states: Vec::new(),
+    pub fn stream(self: &Arc<Self>) -> KwsStream {
+        let mut s = KwsStream { model: self.clone(), fbank: Fbank::new(80), frames: Vec::new(), states: Vec::new(),
                                 hyps: Vec::new(), frame_offset: 0 };
         s.reset();
         s
@@ -306,8 +307,8 @@ fn best(hyps: &[Hyp]) -> &Hyp {
 }
 
 /// One microphone's listening: feed 16 kHz samples, it says when it heard the keyword.
-pub struct KwsStream<'a> {
-    model: &'a KeywordModel,
+pub struct KwsStream {
+    model: Arc<KeywordModel>,
     fbank: Fbank,
     frames: Vec<Vec<f32>>,
     states: Vec<State>,
@@ -315,7 +316,7 @@ pub struct KwsStream<'a> {
     frame_offset: usize,
 }
 
-impl KwsStream<'_> {
+impl KwsStream {
     /// Forgets the search (not the sound already heard), as sherpa-onnx's reset_stream.
     pub fn reset(&mut self) {
         self.states = self.model.init.iter().map(|s| State { name: s.name.clone(), shape: s.shape.clone(), data: s.data.clone() }).collect();
@@ -348,7 +349,7 @@ impl KwsStream<'_> {
     }
 
     fn decode_chunk(&mut self) -> anyhow::Result<bool> {
-        let m = self.model;
+        let m = self.model.clone();
         let x = Tensor::from_array(([1usize, m.chunk, 80], self.frames[..m.chunk].concat()))?;
         let mut inputs: Vec<(String, ort::value::DynValue)> = vec![("x".into(), x.into_dyn())];
         for s in &self.states {
@@ -390,7 +391,7 @@ impl KwsStream<'_> {
 
     /// One step of the beam search (sherpa-onnx's TransducerKeywordDecoder::Decode for one frame).
     fn search_frame(&mut self, enc: &[f32]) -> anyhow::Result<bool> {
-        let m = self.model;
+        let m = self.model.clone();
         let prev = std::mem::take(&mut self.hyps);
         let n = prev.len();
         let y: Vec<i64> = prev.iter().flat_map(|h| h.ys[h.ys.len() - 2..].to_vec()).collect();

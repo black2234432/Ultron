@@ -110,9 +110,17 @@ pub fn installed(dir: &Path) -> Option<String> {
     dir.join(format!("{size}-tokens.txt")).exists().then_some(size)
 }
 
+/// The size to load: the one asked for (listen.model) if its files are there, else any installed one.
+pub fn pick_size(dir: &Path, want: Option<&str>) -> Option<String> {
+    let has = |s: &str| dir.join(format!("{s}-tokens.txt")).exists()
+        && ["int8.onnx", "onnx"].iter().any(|e| dir.join(format!("{s}-encoder.{e}")).exists());
+    want.filter(|w| has(w)).map(str::to_string).or_else(|| installed(dir))
+}
+
 impl Whisper {
-    pub fn load(dir: &Path, threads: usize) -> anyhow::Result<Self> {
-        let size = installed(dir).ok_or_else(|| anyhow!("no Whisper model in {}", dir.display()))?;
+    /// `size`: "tiny", "base", "small", … (the files <size>-encoder/-decoder(.int8).onnx and <size>-tokens.txt).
+    pub fn load(dir: &Path, size: Option<&str>, threads: usize) -> anyhow::Result<Self> {
+        let size = pick_size(dir, size).ok_or_else(|| anyhow!("not installed: no Whisper model in {}", dir.display()))?;
         let pick = |part: &str| {
             let q = dir.join(format!("{size}-{part}.int8.onnx"));
             if q.exists() { q } else { dir.join(format!("{size}-{part}.onnx")) }

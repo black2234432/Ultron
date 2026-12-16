@@ -56,7 +56,7 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 fn voice_id_gives_python_voiceprints() {
     let Some(d) = ears_dir() else { return eprintln!("[ears] ULTRON_TEST_EARS not set: skipped") };
     let model = ultron_voice::speaker_id::SpeakerModel::load(&d.join("voiceid").join(ultron_voice::speaker_id::MODEL), 2).unwrap();
-    for (name, r) in reference(&d) {
+    for (name, r) in reference(&d).into_iter().filter(|(n, _)| !n.starts_with('_')) {
         let audio = read_wav(&d.join("clips").join(format!("{name}.wav")));
         let e = model.embed(&audio).unwrap();
         let sim = cosine(&e, &floats(&r["embedding"]));
@@ -71,7 +71,7 @@ fn keyword_spotter_fires_where_python_fires() {
     let refs = reference(&d);
     let clip = |name: &str| read_wav(&d.join("clips").join(format!("{name}.wav")));
     for th in ["0.15", "0.05"] {
-        let model = ultron_voice::kws::KeywordModel::load(&d.join("wake"), th.parse().unwrap(), 1).unwrap();
+        let model = std::sync::Arc::new(ultron_voice::kws::KeywordModel::load(&d.join("wake"), th.parse().unwrap(), 1).unwrap());
         for (name, r) in &refs {
             // "_stream" is every clip one after the other, in the order the reference script lists them
             let audio = if name == "_stream" {
@@ -107,7 +107,7 @@ fn whisper_spectrogram_matches_kaldi_native_fbank() {
 #[test]
 fn whisper_writes_what_python_writes() {
     let Some(d) = ears_dir() else { return eprintln!("[ears] ULTRON_TEST_EARS not set: skipped") };
-    let w = ultron_voice::whisper::Whisper::load(&d.join("whisper"), 2).unwrap();
+    let w = ultron_voice::whisper::Whisper::load(&d.join("whisper"), None, 2).unwrap();
     let both = ["fr".to_string(), "en".to_string()];
     let mut exact = 0;
     let refs = reference(&d);

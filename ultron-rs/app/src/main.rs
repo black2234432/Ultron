@@ -135,10 +135,33 @@ fn main() {
         }
         return;
     }
+    // `Ultron.exe --check-ears [seconds]`: load Whisper, the "Ultron" spotter and voice ID, time them on a sentence
+    // said by Ultron's voice, then record you (5 s by default) and write what was understood to data\ears-check.txt
+    if let Some(i) = args.iter().position(|a| a == "--check-ears") {
+        let seconds = args.get(i + 1).and_then(|n| n.parse().ok()).unwrap_or(5.0);
+        let file = root.join("data").join("ears-check.txt");
+        let _ = std::fs::write(&file, "");
+        let mut say = |line: &str| {
+            println!("{line}");
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&file) {
+                let _ = writeln!(f, "{line}");
+            }
+        };
+        let listener = core.listener();
+        if let Err(e) = ultron_voice::ears::check(&root, &listener.cfg, listener.device.clone(), &core.voice().models(), seconds, &mut say) {
+            say(&format!("the ears didn't work: {e:#}"));
+        }
+        return;
+    }
     // the local model (models\*.gguf), run by llama.cpp; it loads in the background once the window is up
     core.brain().set_loader(Box::new(ultron_brain::load));
     // the deep voice (models\voices\*.onnx: Piper, espeak-ng and ONNX Runtime inside the program)
     core.voice().set_loader(Box::new(ultron_voice::load));
+    // the ears: the microphone (listen.device), Whisper (models\whisper), "Ultron" (models\wake), voice ID (models\voiceid)
+    let mic: Arc<dyn ultron_core::listen::Mic> = Arc::new(ultron_voice::mic::Microphone { device: core.listener().device.clone() });
+    core.listener().set_parts(mic.clone(), ultron_voice::ears::whisper_loader());
+    let wake_threads = core.gate().wake_cfg["threads"].as_u64().unwrap_or(1).max(1) as usize;
+    core.gate().set_parts(ultron_voice::ears::guard_parts(&root, mic, wake_threads));
     let talk = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
     let open = Shortcut::new(Some(Modifiers::CONTROL), Code::Space);
 
@@ -160,6 +183,13 @@ fn main() {
         .manage(State(core.clone()))
         .invoke_handler(tauri::generate_handler![call])
         .setup(move |app| {
+            // "Ultron" heard, or an unknown voice: tell the dashboard right away (window.ultron.wake / .intruder)
+            let handle = app.handle().clone();
+            core.set_notifier(Box::new(move |name, payload| {
+                if let Some(w) = window(&handle) {
+                    let _ = w.eval(format!("window.ultron && window.ultron.{name}({payload})"));
+                }
+            }));
             core.start_background();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Ultron")

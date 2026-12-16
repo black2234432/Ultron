@@ -5,6 +5,7 @@ Both come from the sherpa-onnx project (Apache-2.0), about 45 MB in total:
 - speaker model CAM++ trained on VoxCeleb (recognises your voice).
 
 Usage:  python scripts\download_wake.py
+        python scripts\download_wake.py <folder>   (into <folder>\wake and <folder>\voiceid instead of models\)
 """
 import shutil
 import sys
@@ -31,8 +32,9 @@ def fetch(url: str, dest: Path) -> None:
 
 
 def main() -> int:
-    wake_dir = ROOT / "models" / "wake" / KWS_NAME
-    spk = ROOT / "models" / "voiceid" / SPK_NAME
+    base = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "models"
+    wake_dir = base / "wake" / KWS_NAME
+    spk = base / "voiceid" / SPK_NAME
     if not (wake_dir / "tokens.txt").exists():
         print("Downloading the wake word model (about 18 MB)…")
         with tempfile.TemporaryDirectory() as td:

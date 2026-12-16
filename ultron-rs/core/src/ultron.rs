@@ -1,6 +1,8 @@
 //! The bridge the dashboard talks to: every `api.method(...)` call in app.js lands in `Ultron::call`.
 //! Port of app/api.py. Parts not rebuilt in Rust yet answer "not connected / off" so the dashboard stays calm.
 use crate::brain::Brain;
+use crate::guard::{Gatekeeper, Wake};
+use crate::listen::{Listener, SR};
 use crate::voice::Voice;
 use crate::briefing;
 use crate::i18n::{detect_lang, t, ts};
@@ -16,7 +18,8 @@ use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
 
 pub use crate::router::{is_briefing, strip_wake};
 
@@ -40,6 +43,13 @@ struct Live {
     timers: BTreeMap<i64, Timer>,
     next_timer: i64,
     events: Vec<Value>,
+    /// unknown voices in a row (step 5): at max_strikes only the PIN unlocks
+    strikes: u32,
+    /// "Ultron" heard on its own, waiting for the command: (when, audio)
+    pending_wake: Option<(f64, Arc<Vec<f32>>)>,
+    /// the last push-to-talk result, checked against your voice once
+    vetted: Option<Value>,
+    last_spoke: f64,
 }
 
 pub struct Ultron {
@@ -54,6 +64,12 @@ pub struct Ultron {
     sys: Mutex<Option<sysinfo::System>>,
     brain: Arc<Brain>,
     voice: Arc<Voice>,
+    /// the ears: speech to text (listen:), the wake word and voice ID (wake:, voice_id:)
+    listener: Arc<Listener>,
+    gate: Arc<Gatekeeper>,
+    wake_busy: AtomicBool,
+    /// How the app tells the dashboard something right away (window.ultron.<name>(payload)).
+    notify: Mutex<Option<Box<dyn Fn(&str, &Value) + Send + Sync>>>,
     /// config/apps.yaml: what "open …" and "close …" know
     apps: Vec<(String, serde_yaml::Value)>,
     /// How the app opens a file, folder or web page (set by the desktop app; tests record the calls).
@@ -101,12 +117,15 @@ impl Ultron {
         // the deep voice: models\voices\*.onnx, settings under voice: in settings.yaml
         let voice_cfg = serde_json::to_value(settings.get("voice")).unwrap_or(Value::Null);
         let voice = Voice::new(&root.join("models").join("voices"), &voice_cfg);
+        let cfg = |k: &str| serde_json::to_value(settings.get(k)).unwrap_or(Value::Null);
+        let listener = Listener::new(&root.join("models").join("whisper"), &cfg("listen"));
+        let gate = Gatekeeper::new(root, &cfg("wake"), &cfg("voice_id"));
         let apps = load_apps(root);
         let live = Live { mode: "bar".into(), locked, lock_reason: locked.then(|| "start".into()), next_timer: 1, ..Default::default() };
         Ok(Arc::new(Self {
             root: root.to_path_buf(), exe: exe.to_path_buf(), settings, store, prefs, weather,
             live: Mutex::new(live), due: Mutex::new(()), sys: Mutex::new(sysinfo::System::new().ok()),
-            brain, voice, apps, opener: Box::new(open_with_os),
+            brain, voice, listener, gate, wake_busy: AtomicBool::new(false), notify: Mutex::new(None), apps, opener: Box::new(open_with_os),
         }))
     }
 
@@ -114,6 +133,7 @@ impl Ultron {
     pub fn start_background(self: &Arc<Self>) {
         self.brain.load_async();
         self.voice.start();
+        self.start_ears();
         self.weather.start();
         let me = self.clone();
         std::thread::Builder::new().name("due".into()).spawn(move || loop {
@@ -146,6 +166,31 @@ impl Ultron {
     /// The desktop app hands the Piper voices and the speakers to the voice through this.
     pub fn voice(&self) -> &Arc<Voice> {
         &self.voice
+    }
+
+    /// The desktop app hands the microphone and Whisper to the ears through this.
+    pub fn listener(&self) -> &Arc<Listener> {
+        &self.listener
+    }
+
+    /// The desktop app hands the microphone, the keyword spotter and the speaker model through this.
+    pub fn gate(&self) -> &Arc<Gatekeeper> {
+        &self.gate
+    }
+
+    /// Loads Whisper and starts the always-on "Ultron" ear (once the app has handed over the models).
+    pub fn start_ears(self: &Arc<Self>) {
+        self.listener.load_async();
+        let (w1, w2) = (Arc::downgrade(self), Arc::downgrade(self));
+        self.gate.start(
+            Arc::new(move |w| if let Some(me) = Weak::upgrade(&w1) { me.on_wake(w) }),
+            Arc::new(move || Weak::upgrade(&w2).is_none_or(|me| me.wake_paused())),
+        );
+    }
+
+    /// How to run window.ultron.<name>(payload) in the dashboard (the wake word and intruder alerts).
+    pub fn set_notifier(&self, f: Box<dyn Fn(&str, &Value) + Send + Sync>) {
+        *self.notify.lock() = Some(f);
     }
 
     /// One entry point for the whole dashboard: `api.method(args...)` in app.js.
@@ -181,12 +226,21 @@ impl Ultron {
             "say" => { let lang = s(1); json!(self.voice.say(&s(0), if lang.is_empty() { "en" } else { &lang })) }
             "stop_speaking" => { self.voice.stop(); Value::Null }
             "voice_level" => json!({"speaking": self.voice.speaking(), "level": (self.voice.level() as f64 * 1000.0).round() / 1000.0}),
-            "stop_listening" | "cancel_listening" | "voiceid_cancel" | "spotify_cancel" | "phone_cancel"
+            // the ears (step 4) and voice ID (step 5)
+            "start_listening" => self.start_listening(),
+            "stop_listening" => { self.listener.stop(); Value::Null }
+            "cancel_listening" => { self.listener.cancel(); Value::Null }
+            "listen_status" => self.listen_status(),
+            "voiceid_begin" => self.voiceid_begin(&s(0)),
+            "voiceid_record" => { self.voice.stop(); self.gate.enroll_record(id(0)) }
+            "voiceid_status" => self.gate.enroll_status(),
+            "voiceid_finish" => self.voiceid_finish(),
+            "voiceid_cancel" => { self.gate.enroll_cancel(); Value::Null }
+            "voiceid_forget" => self.voiceid_forget(&s(0)),
+            "spotify_cancel" | "phone_cancel"
             | "calendar_cancel" | "open_spotify_dashboard" => Value::Null,
-            "start_listening" | "voiceid_begin" | "voiceid_record" | "voiceid_finish" | "voiceid_forget" | "spotify_connect"
+            "spotify_connect"
             | "phone_connect" | "phone_test" | "calendar_connect" | "media_button" | "volume_set" | "volume_mute" => err(NOT_YET),
-            "listen_status" => json!({"state": "idle", "level": 0, "seq": 0, "result": null}),
-            "voiceid_status" => json!({"state": "idle", "level": 0, "result": null, "done": []}),
             "spotify_status" => json!({"connected": false, "redirect_uri": self.settings.str("spotify.redirect_uri", "http://127.0.0.1:8765/callback")}),
             "phone_status" | "calendar_status" => json!({"connected": false}),
             "spotify_connect_status" | "phone_pair_status" | "calendar_connect_status" => json!({"stage": "error", "error": NOT_YET}),
@@ -224,8 +278,8 @@ impl Ultron {
         json!({
             "now": t_now, "mode": mode, "locked": locked,
             "lock_reason": if locked { json!(lock_reason) } else { Value::Null },
-            "strikes": 0, "max_strikes": self.settings.i64("voice_id.max_strikes", 3), "voice_unlock": false,
-            "guard": {"status": "off", "enrolled": false},
+            "strikes": self.live.lock().strikes, "max_strikes": self.gate.max_strikes(), "voice_unlock": self.voice_can_unlock(),
+            "guard": self.gate.snapshot(),
             "has_pin": self.has_pin(),
             "pin_blocked_for": (block - t_now).max(0.0).round(),
             "timers": timers,
@@ -242,7 +296,7 @@ impl Ultron {
             "volume": {"level": null, "muted": null},
             "brain": {"status": self.brain.status(), "model": self.brain.model_name()},
             "voice": self.voice.snapshot(),
-            "listen": {"status": "off"},
+            "listen": self.listener.snapshot(),
             "memory_count": self.store.memory_count(),
             "system": system,
             "speak": self.prefs.get_bool("speak"),
@@ -461,6 +515,7 @@ impl Ultron {
             let mut l = self.live.lock();
             l.locked = false;
             l.lock_reason = None;
+            l.strikes = 0;
             return ok();
         };
         let good = PasswordHash::new(&stored).map(|h| Argon2::default().verify_password(pin.as_bytes(), &h).is_ok()).unwrap_or(false);
@@ -480,8 +535,222 @@ impl Ultron {
         l.pin_fail = 0;
         l.locked = false;
         l.lock_reason = None;
+        l.strikes = 0;
         drop(l);
         self.store.log("security", "Unlocked with PIN");
+        ok()
+    }
+}
+
+// ---------------------------------------------------------------------- the ears, wake word, voice ID, strikes
+impl Ultron {
+    fn pin_ok(&self, pin: &str) -> bool {
+        self.store.get_setting("pin_hash")
+            .is_some_and(|h| PasswordHash::new(&h).is_ok_and(|h| Argon2::default().verify_password(pin.as_bytes(), &h).is_ok()))
+    }
+
+    fn push_js(&self, name: &str, payload: Value) {
+        if let Some(f) = self.notify.lock().as_ref() {
+            f(name, &payload);
+        }
+    }
+
+    fn strikes_lock(&self) -> bool {
+        let l = self.live.lock();
+        l.locked && l.lock_reason.as_deref() == Some("strikes")
+    }
+
+    fn voice_can_unlock(&self) -> bool {
+        let (locked, reason) = { let l = self.live.lock(); (l.locked, l.lock_reason.clone()) };
+        locked && reason.as_deref() != Some("strikes") && self.gate.id_active()
+    }
+
+    /// The always-on ear rests while Ultron talks (so it can't hear itself) or is busy.
+    fn wake_paused(&self) -> bool {
+        let t = now();
+        let last = {
+            let mut l = self.live.lock();
+            if self.voice.speaking() {
+                l.last_spoke = t;
+            }
+            l.last_spoke
+        };
+        t - last < 0.8 || self.listener.state() != "idle" || self.wake_busy.load(Ordering::SeqCst)
+            || self.gate.enrolling() || self.strikes_lock()
+    }
+
+    fn strike(&self, source: &str, score: Option<f64>) {
+        let mx = self.gate.max_strikes();
+        let n = { let mut l = self.live.lock(); l.strikes += 1; l.strikes };
+        self.store.log("security", &format!("Unknown voice ({n}/{mx})"));
+        println!("[guard] unknown voice via {source}, score {score:?}, strike {n}/{mx}");
+        if !self.has_pin() {
+            return;
+        }
+        if n >= mx {
+            { let mut l = self.live.lock(); l.locked = true; l.lock_reason = Some("strikes".into()); }
+            self.store.log("security", "Voice locked: PIN required");
+            self.push_js("intruder", json!({"final": true, "strikes": n, "max": mx}));
+        } else {
+            {
+                let mut l = self.live.lock();
+                if !(l.locked && l.lock_reason.as_deref() == Some("strikes")) {
+                    l.locked = true;
+                    l.lock_reason = Some("voice".into());
+                }
+            }
+            self.push_js("intruder", json!({"final": false, "strikes": n, "max": mx}));
+        }
+    }
+
+    /// Your voice was recognised: reset the strikes; unlock unless the PIN is required.
+    fn owner_heard(&self) -> bool {
+        let unlocked = {
+            let mut l = self.live.lock();
+            l.strikes = 0;
+            if l.locked && l.lock_reason.as_deref() != Some("strikes") {
+                l.locked = false;
+                l.lock_reason = None;
+                true
+            } else {
+                false
+            }
+        };
+        if unlocked {
+            self.store.log("security", "Unlocked by voice");
+        }
+        unlocked
+    }
+
+    /// Called by the always-on ear when a sentence starts with "Ultron".
+    fn on_wake(&self, w: Wake) {
+        if self.strikes_lock() {
+            return;
+        }
+        self.wake_busy.store(true, Ordering::SeqCst);
+        self.wake(w);
+        self.wake_busy.store(false, Ordering::SeqCst);
+    }
+
+    fn wake(&self, w: Wake) {
+        let seconds = w.audio.len() as f64 / SR as f64;
+        if seconds < self.gate.wake_seconds() + 0.7 {
+            // just "Ultron": too short to judge the voice; ask for the command, judge both together
+            let locked = self.live.lock().locked;
+            if locked && !self.voice_can_unlock() {
+                return;
+            }
+            self.live.lock().pending_wake = Some((now(), Arc::new(w.audio)));
+            self.push_js("wake", json!({"mode": "listen", "locked": locked}));
+            return;
+        }
+        let (verdict, score) = self.gate.verify(&w.audio);
+        if verdict == Some(false) {
+            // a stranger: count it only if they clearly said "Ultron" (keyword spotter)
+            if w.kws {
+                self.strike("wake", score);
+            }
+            return;
+        }
+        let unlocked = verdict == Some(true) && self.owner_heard();
+        if self.live.lock().locked {
+            return;
+        }
+        let (text, lang) = self.listener.transcribe(&w.audio);
+        let command = if text.is_empty() { String::new() } else { strip_wake(&text) };
+        println!("[guard] wake ({}), voice {score:?}: {text:?}", if w.kws { "kws" } else { "match" });
+        self.push_js("wake", json!({"mode": if command.is_empty() { "listen" } else { "command" }, "text": text, "lang": lang,
+                                    "unlocked": unlocked}));
+    }
+
+    /// Start recording your voice. Ultron stops talking first so it doesn't hear itself.
+    /// While locked by an unknown voice, this is how you prove it's you.
+    fn start_listening(&self) -> Value {
+        if self.live.lock().locked && !self.voice_can_unlock() {
+            return err("locked");
+        }
+        self.voice.stop();
+        self.listener.start()
+    }
+
+    fn listen_status(&self) -> Value {
+        let mut st = self.listener.poll();
+        let res = st["result"].clone();
+        if res["reason"] == "ok" {
+            let seen = self.live.lock().vetted.as_ref().is_some_and(|v| v["seq"] == res["seq"]);
+            if !seen {
+                let v = self.vet_listen(res);
+                self.live.lock().vetted = Some(v);
+            }
+            st["result"] = self.live.lock().vetted.clone().unwrap_or(Value::Null);
+        } else if res.is_object() && self.live.lock().locked {
+            if let Some(o) = st["result"].as_object_mut() {
+                o.remove("text");
+            }
+        }
+        st
+    }
+
+    /// Push-to-talk / after "Ultron": is it really you?
+    fn vet_listen(&self, mut res: Value) -> Value {
+        let mut audio = self.listener.last_audio();
+        let pend = self.live.lock().pending_wake.take();
+        if let (Some((t, wake)), Some(a)) = (pend, audio.as_ref()) {
+            if now() - t < 20.0 {
+                audio = Some(Arc::new([wake.as_slice(), a.as_slice()].concat()));
+            }
+        }
+        let (verdict, score) = audio.map_or((None, None), |a| self.gate.verify(&a));
+        res["voice_score"] = json!(score);
+        if verdict == Some(false) {
+            self.strike("listen", score);
+            let l = self.live.lock();
+            res["text"] = json!("");
+            res["reason"] = json!("unknown_voice");
+            res["strikes"] = json!(l.strikes);
+            res["final"] = json!(l.lock_reason.as_deref() == Some("strikes"));
+            return res;
+        }
+        if verdict == Some(true) {
+            res["unlocked"] = json!(self.owner_heard());
+        }
+        if self.live.lock().locked {
+            // no voice ID: only the PIN unlocks
+            res["text"] = json!("");
+            res["reason"] = json!("locked");
+        }
+        res
+    }
+
+    /// Voice set-up needs the PIN, so nobody else can register their voice.
+    fn voiceid_begin(&self, pin: &str) -> Value {
+        if self.has_pin() {
+            if self.live.lock().locked {
+                return err("locked");
+            }
+            if !self.pin_ok(pin) {
+                return err("wrong_pin");
+            }
+        }
+        self.voice.stop();
+        self.gate.enroll_begin()
+    }
+
+    fn voiceid_finish(&self) -> Value {
+        let r = self.gate.enroll_finish();
+        if r["ok"] == true {
+            self.live.lock().strikes = 0;
+            self.store.log("security", "Voice ID set up");
+        }
+        r
+    }
+
+    fn voiceid_forget(&self, pin: &str) -> Value {
+        if self.has_pin() && !self.pin_ok(pin) {
+            return err("wrong_pin");
+        }
+        self.gate.forget();
+        self.store.log("security", "Voice ID deleted");
         ok()
     }
 }
