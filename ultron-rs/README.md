@@ -68,8 +68,9 @@ The first build takes a few minutes longer than R1: it compiles llama.cpp.
 
 **Is the brain fast enough?** `ultron.exe --check-brain` loads your model, times a short answer and writes the
 result to `data\brain-check.txt` (also `ultron.exe --check-brain D:\other-model.gguf`). GitHub runs this on every push
-with the small Qwen2.5-0.5B model. Time the brain on a release build: a debug build (`cargo run`, `cargo test`)
-runs llama.cpp far slower on Windows.
+with the small Qwen2.5-0.5B model (on GitHub's 4-core Windows machine: prompt read in 2.7 s, 34 tokens/s).
+On Windows llama.cpp runs its threads with OpenMP (`vcomp140.dll`, part of the Visual C++ runtime the program
+already needs): its own thread pool was ten times slower there.
 
 To test the brain from the tests on a real model: `set ULTRON_TEST_MODEL=C:\Ultron\models\qwen2.5-3b-instruct-q4_k_m.gguf`
 before `cargo test --workspace --release -- --nocapture`.
