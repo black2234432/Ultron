@@ -8,8 +8,13 @@ description = "Runs Ultron's local model (GGUF) with llama.cpp"
 [dependencies]
 chrono = "0.4.46"
 anyhow = "1.0.105"
-# no OpenMP: llama.cpp's own thread pool, so the .exe needs no extra DLL
+# Linux/macOS: llama.cpp's own thread pool. Windows: OpenMP (below), as llama.cpp's own Windows builds do.
 llama-cpp-2 = { version = "0.1.161", default-features = false }
 llama-cpp-sys-2 = "0.1.161" # same build llama-cpp-2 uses: only for llama.cpp's own CPU report
 ultron-core = { version = "0.1.0", path = "../core" }
 
+
+# On Windows llama.cpp's own thread pool collapses with several threads (4 threads: 49 s to read a prompt that
+# 1 thread reads in 4 s). OpenMP's vcomp140.dll comes with the Visual C++ runtime that ultron.exe already needs.
+[target.'cfg(windows)'.dependencies]
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["openmp"] }
