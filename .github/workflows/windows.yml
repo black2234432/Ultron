@@ -46,9 +46,10 @@ jobs:
       - name: Tests
         timeout-minutes: 40
         run: cargo test --workspace
+      # same build as above (--workspace), so nothing is recompiled; only the model test runs
       - name: The brain on a real model
-        timeout-minutes: 10
-        run: cargo test -p ultron-brain -- --nocapture
+        timeout-minutes: 15
+        run: cargo test --workspace --test model -- --nocapture
         env:
           ULTRON_TEST_MODEL: ${{ github.workspace }}\test-model\qwen.gguf
       - name: Build ultron.exe (release)
