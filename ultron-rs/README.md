@@ -14,8 +14,9 @@ It shares everything with the Python version, so you can switch back and forth:
 
 | Folder | What | Python equivalent |
 |---|---|---|
-| `core/` | all the logic, no window: storage, PIN, timers, reminders, objectives, weather, briefing, settings, the command router, the brain's prompts | `api.py`, `storage.py`, `prefs.py`, `briefing.py`, `weather.py`, `autostart.py`, `router.py`, `brain.py` |
+| `core/` | all the logic, no window: storage, PIN, timers, reminders, objectives, weather, briefing, settings, the command router, the brain's prompts, the deep voice filter and its queue | `api.py`, `storage.py`, `prefs.py`, `briefing.py`, `weather.py`, `autostart.py`, `router.py`, `brain.py`, `voice.py` |
 | `brain/` | runs the model file with llama.cpp (built into `ultron.exe`, no DLL) | `llama-cpp-python` |
+| `voice/` | the Piper voices: espeak-ng (phonemes) and ONNX Runtime (the voice model), both built into `ultron.exe`, and the speakers | `piper-tts`, `sounddevice` |
 | `app/` | the window (Tauri, WebView2 like before), top bar ↔ dashboard, Ctrl+Space, one Ultron at a time | `main.py`, `instance.py` |
 
 ## Stages
@@ -24,8 +25,8 @@ It shares everything with the Python version, so you can switch back and forth:
 |---|---|---|
 | R1 | Window and dashboard, top bar, PIN lock, timers, objectives, reminders, weather, daily briefing ("brief me"), ⚙ settings, start with Windows, one Ultron at a time, Ctrl+Space, crash log | ✅ |
 | R2 | Every typed command (FR + EN: timers, reminders, objectives, memory, open apps…) and the local brain (llama.cpp from Rust, same `.gguf` file) | ✅ |
-| R3 | Deep voice (same Piper voices, ONNX Runtime) | ⏳ next |
-| R4 | Ears (Whisper), wake word "Ultron" and voice ID, 3 strikes | |
+| R3 | Deep voice (same Piper voices, ONNX Runtime) | ✅ |
+| R4 | Ears (Whisper), wake word "Ultron" and voice ID, 3 strikes | ⏳ next |
 | R5 | Spotify, volume and media keys, PC control, web search, phone (Telegram), Google Calendar | |
 | R6 | Health check, one-click installer, switch your start-with-Windows to Rust | |
 
@@ -48,6 +49,27 @@ Until R6, keep using the Python version day to day: the Rust one says so politel
   GitHub keeps that file in step with `app/router.py`.
 - The Windows build needs a processor with AVX2 (Intel from 2013, AMD from 2015: your i5 has it); that is what makes the
   brain fast.
+
+### What R3 does
+
+- **Ultron speaks again**, with the same voices (`models\voices\en_GB-alan-medium.onnx`, `fr_FR-tom-medium.onnx`)
+  and the same deep, metallic sound: Piper speaks a little fast, then the sound is slowed down (deeper pitch and a
+  bigger chest together), with bass, a metallic ring and a short room echo. `voice:` in `config\settings.yaml`
+  (pitch, speed, bass, metal, reverb, volume) works as before.
+- Sentence by sentence, so Ultron starts talking before the whole answer is ready; a new answer, or the stop button,
+  cuts the old one. The orb follows the loudness of the voice.
+- Everything is inside `ultron.exe`: espeak-ng (it turns text into phonemes, as in Piper; its English and French data
+  is unpacked into `models\voices\espeak-ng-data` on first use) and ONNX Runtime (it runs the voice model). No Python,
+  no DLL.
+- **Checked against the Python version**: the deep filter gives the same sound as `app/voice.py` (to a ten-thousandth),
+  the text is cleaned the same way (emojis, links, "14:30" read as "14 heures 30"), the phonemes are Piper's for 37
+  French and English sentences, and on GitHub the real Alan and Tom voices give the same sound as Python's Piper
+  (similarity 1.0000 for both).
+- **Speed** (GitHub's Windows machine): a voice loads in about 4.5 s the first time; then 7 s of speech is made in
+  0.6 s, and the first sentence is ready after 0.2 s.
+- **Hear it**: `ultron.exe --check-voice` says one sentence with each voice, times it and saves
+  `data\voice-en.wav` and `data\voice-fr.wav`. GitHub does the same on every push: download
+  **ultron-voice-samples** from the run to listen.
 
 ## Try it
 
