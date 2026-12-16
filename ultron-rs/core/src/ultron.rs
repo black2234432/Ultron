@@ -1,6 +1,7 @@
 //! The bridge the dashboard talks to: every `api.method(...)` call in app.js lands in `Ultron::call`.
 //! Port of app/api.py. Parts not rebuilt in Rust yet answer "not connected / off" so the dashboard stays calm.
 use crate::brain::Brain;
+use crate::voice::Voice;
 use crate::briefing;
 use crate::i18n::{detect_lang, t, ts};
 use crate::prefs::Prefs;
@@ -52,6 +53,7 @@ pub struct Ultron {
     due: Mutex<()>,
     sys: Mutex<Option<sysinfo::System>>,
     brain: Arc<Brain>,
+    voice: Arc<Voice>,
     /// config/apps.yaml: what "open …" and "close …" know
     apps: Vec<(String, serde_yaml::Value)>,
     /// How the app opens a file, folder or web page (set by the desktop app; tests record the calls).
@@ -96,18 +98,22 @@ impl Ultron {
         let model = settings.str("brain.model_file", "qwen2.5-3b-instruct-q4_k_m.gguf");
         let threads = settings.get("brain.threads").as_u64().map(|n| n as usize);
         let brain = Brain::new(root.join("models").join(model), threads, settings.i64("brain.context", 2048) as u32);
+        // the deep voice: models\voices\*.onnx, settings under voice: in settings.yaml
+        let voice_cfg = serde_json::to_value(settings.get("voice")).unwrap_or(Value::Null);
+        let voice = Voice::new(&root.join("models").join("voices"), &voice_cfg);
         let apps = load_apps(root);
         let live = Live { mode: "bar".into(), locked, lock_reason: locked.then(|| "start".into()), next_timer: 1, ..Default::default() };
         Ok(Arc::new(Self {
             root: root.to_path_buf(), exe: exe.to_path_buf(), settings, store, prefs, weather,
             live: Mutex::new(live), due: Mutex::new(()), sys: Mutex::new(sysinfo::System::new().ok()),
-            brain, apps, opener: Box::new(open_with_os),
+            brain, voice, apps, opener: Box::new(open_with_os),
         }))
     }
 
     /// Weather refresh and the timers / reminders loop (they fire even when the window is hidden).
     pub fn start_background(self: &Arc<Self>) {
         self.brain.load_async();
+        self.voice.start();
         self.weather.start();
         let me = self.clone();
         std::thread::Builder::new().name("due".into()).spawn(move || loop {
@@ -135,6 +141,11 @@ impl Ultron {
     /// The desktop app hands llama.cpp to the brain through this.
     pub fn brain(&self) -> &Arc<Brain> {
         &self.brain
+    }
+
+    /// The desktop app hands the Piper voices and the speakers to the voice through this.
+    pub fn voice(&self) -> &Arc<Voice> {
+        &self.voice
     }
 
     /// One entry point for the whole dashboard: `api.method(args...)` in app.js.
@@ -166,10 +177,12 @@ impl Ultron {
             // window: handled by the desktop app before it reaches here
             "expand" | "collapse" | "quit" => Value::Null,
             // ---- not rebuilt in Rust yet: calm answers so every card and window keeps working
-            "say" => json!(false),
-            "stop_speaking" | "stop_listening" | "cancel_listening" | "voiceid_cancel" | "spotify_cancel" | "phone_cancel"
+            // the deep voice: false = not available, the dashboard then uses the browser's voice
+            "say" => { let lang = s(1); json!(self.voice.say(&s(0), if lang.is_empty() { "en" } else { &lang })) }
+            "stop_speaking" => { self.voice.stop(); Value::Null }
+            "voice_level" => json!({"speaking": self.voice.speaking(), "level": (self.voice.level() as f64 * 1000.0).round() / 1000.0}),
+            "stop_listening" | "cancel_listening" | "voiceid_cancel" | "spotify_cancel" | "phone_cancel"
             | "calendar_cancel" | "open_spotify_dashboard" => Value::Null,
-            "voice_level" => json!({"speaking": false, "level": 0}),
             "start_listening" | "voiceid_begin" | "voiceid_record" | "voiceid_finish" | "voiceid_forget" | "spotify_connect"
             | "phone_connect" | "phone_test" | "calendar_connect" | "media_button" | "volume_set" | "volume_mute" => err(NOT_YET),
             "listen_status" => json!({"state": "idle", "level": 0, "seq": 0, "result": null}),
@@ -228,7 +241,7 @@ impl Ultron {
             "music": {"connected": false},
             "volume": {"level": null, "muted": null},
             "brain": {"status": self.brain.status(), "model": self.brain.model_name()},
-            "voice": {"status": "off"},
+            "voice": self.voice.snapshot(),
             "listen": {"status": "off"},
             "memory_count": self.store.memory_count(),
             "system": system,
@@ -569,7 +582,9 @@ impl Context for Ultron {
     fn lock(&self) {
         Ultron::lock(self);
     }
-    fn stop_speaking(&self) {} // the voice comes back in stage R3
+    fn stop_speaking(&self) {
+        self.voice.stop();
+    }
     fn log(&self, kind: &str, text: &str) {
         self.store.log(kind, text);
     }

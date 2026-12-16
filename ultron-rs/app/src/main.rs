@@ -119,8 +119,26 @@ fn main() {
         }
         return;
     }
+    // `Ultron.exe --check-voice`: say a sentence in each voice, time it, save data\voice-en.wav and voice-fr.wav
+    if args.iter().any(|a| a == "--check-voice") {
+        let file = root.join("data").join("voice-check.txt");
+        let _ = std::fs::write(&file, "");
+        let mut say = |line: &str| {
+            println!("{line}");
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&file) {
+                let _ = writeln!(f, "{line}");
+            }
+        };
+        let voice = core.voice();
+        if let Err(e) = ultron_voice::check(&voice.models(), &voice.settings, &root.join("data"), &mut say) {
+            say(&format!("the voice didn't work: {e:#}"));
+        }
+        return;
+    }
     // the local model (models\*.gguf), run by llama.cpp; it loads in the background once the window is up
     core.brain().set_loader(Box::new(ultron_brain::load));
+    // the deep voice (models\voices\*.onnx: Piper, espeak-ng and ONNX Runtime inside the program)
+    core.voice().set_loader(Box::new(ultron_voice::load));
     let talk = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
     let open = Shortcut::new(Some(Modifiers::CONTROL), Code::Space);
 

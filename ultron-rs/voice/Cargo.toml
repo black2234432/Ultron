@@ -1,0 +1,26 @@
+[package]
+name = "ultron-voice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Ultron's deep voice: Piper voices (espeak-ng + ONNX Runtime) and the speakers"
+
+[dependencies]
+anyhow = "1.0.105"
+parking_lot = "0.13.0"
+serde_json = "1"
+ultron-core = { version = "0.1.0", path = "../core" }
+# espeak-ng, built from source into the program: text -> phonemes, as in Piper
+espeak-rs-sys = { version = "0.2.0", features = ["compile-espeak-intonations"] }
+unicode-normalization = "0.1"
+# ONNX Runtime, linked statically (no DLL): runs the Piper voice models
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls"] }
+# the speakers
+cpal = "0.18.2"
+
+[build-dependencies]
+# only so its build (which compiles espeak-ng's data) runs before build.rs, which puts that data in the program
+espeak-rs-sys = { version = "0.2.0", features = ["compile-espeak-intonations"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

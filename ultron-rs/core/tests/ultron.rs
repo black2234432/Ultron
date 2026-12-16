@@ -160,7 +160,6 @@ fn links_are_a_fixed_list() {
 #[test]
 fn parts_not_rebuilt_yet_answer_calmly() {
     let (_d, u) = setup();
-    assert_eq!(call(&u, "say", json!(["Hello", "en"])), json!(false));
     assert_eq!(call(&u, "spotify_status", json!([]))["connected"], false);
     assert_eq!(call(&u, "phone_connect", json!(["x"]))["ok"], false);
     assert_eq!(call(&u, "listen_status", json!([]))["state"], "idle");
@@ -243,4 +242,56 @@ fn the_brain_answers_the_rest() {
     let r = call(&u, "send_message", json!(["Ultron, what's the capital of Japan?"]));
     // system prompt + the earlier exchange + this question (stored with "Ultron," and asked without it)
     assert_eq!(r["reply"], "Tokyo, sir. (5 messages, memory: true)");
+}
+
+#[test]
+fn the_dashboard_makes_ultron_speak() {
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+    use ultron_core::voice::{Player, Tts};
+    struct Said(Arc<Mutex<Vec<String>>>);
+    impl Tts for Said {
+        fn languages(&self) -> Vec<String> { vec!["en".into(), "fr".into()] }
+        fn load(&mut self, _: &str) -> anyhow::Result<()> { Ok(()) }
+        fn synth(&mut self, text: &str, lang: &str, _: f32, out: &mut dyn FnMut(Vec<f32>, u32) -> bool) -> anyhow::Result<()> {
+            self.0.lock().unwrap().push(format!("{lang}: {text}"));
+            out(vec![0.2; 2205], 22050);
+            Ok(())
+        }
+    }
+    struct Quiet;
+    impl Player for Quiet {
+        fn push(&self, _: Vec<f32>) {}
+        fn clear(&self) {}
+        fn busy(&self) -> bool { false }
+        fn level(&self) -> f32 { 0.25 }
+        fn close_if_idle(&self, _: f32) {}
+    }
+    let (_d, u) = setup();
+    let st = call(&u, "get_state", json!([0]));
+    assert_eq!(st["voice"]["status"], "idle");
+    assert_eq!(call(&u, "say", json!(["Hello", "en"])), json!(false), "before the voice is loaded: the browser speaks");
+
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let s2 = said.clone();
+    u.voice().set_loader(Box::new(move |models: &BTreeMap<String, PathBuf>| {
+        assert!(models["en"].ends_with("models/voices/en_GB-alan-medium.onnx"), "{:?}", models["en"]);
+        assert!(models["fr"].ends_with("models/voices/fr_FR-tom-medium.onnx"));
+        let p: Arc<dyn Player> = Arc::new(Quiet);
+        Ok((Box::new(Said(s2)) as Box<dyn Tts>, p))
+    }));
+    u.voice().start();
+    let t = std::time::Instant::now();
+    while call(&u, "get_state", json!([0]))["voice"]["status"] != "ready" {
+        assert!(t.elapsed().as_secs() < 10);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(call(&u, "say", json!(["Il est 14:30, **monsieur**", "fr"])), json!(true));
+    while said.lock().unwrap().is_empty() {
+        assert!(t.elapsed().as_secs() < 10);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(said.lock().unwrap()[0], "fr: Il est 14 heures 30, monsieur");
+    assert_eq!(call(&u, "voice_level", json!([]))["level"], 0.25);
+    assert_eq!(call(&u, "stop_speaking", json!([])), Value::Null);
 }

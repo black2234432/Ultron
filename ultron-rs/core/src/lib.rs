@@ -9,6 +9,7 @@ pub mod router;
 pub mod settings;
 pub mod storage;
 pub mod ultron;
+pub mod voice;
 pub mod weather;
 
 pub use ultron::Ultron;

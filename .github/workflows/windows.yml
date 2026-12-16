@@ -1,5 +1,6 @@
 # Builds and tests Ultron on a real Windows machine (GitHub's), on every push to a claude/ branch.
-# The Rust build is uploaded as "ultron-windows" (ultron.exe): download it from the run's Summary page.
+# The Rust build is uploaded as "ultron-windows" (ultron.exe): download it from the run's Summary page;
+# "ultron-voice-samples" holds what the Rust voice sounds like (voice-en.wav, voice-fr.wav).
 name: Windows build and tests
 
 on:
@@ -43,32 +44,69 @@ jobs:
           [ -s test-model/qwen.gguf ] || curl -sSfL --retry 3 -o test-model/qwen.gguf \
             https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
           ls -la test-model
+      # Ultron's two Piper voices, and what piper-tts (Python) says with them: the Rust voice must match it
+      - name: Cache the voices
+        uses: actions/cache@v4
+        with:
+          path: test-voices
+          key: piper-alan-tom-medium
+      - name: Get the voices
+        shell: bash
+        working-directory: .
+        run: |
+          mkdir -p test-voices
+          base=https://huggingface.co/rhasspy/piper-voices/resolve/main
+          for v in en/en_GB/alan/medium/en_GB-alan-medium fr/fr_FR/tom/medium/fr_FR-tom-medium; do
+            for ext in .onnx .onnx.json; do
+              f=test-voices/$(basename $v)$ext
+              [ -s $f ] || curl -sSfL --retry 3 -o $f $base/$v$ext
+            done
+          done
+          ls -la test-voices
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: What Python's Piper says
+        working-directory: .
+        run: |
+          python -m pip install --quiet "piper-tts>=1.3" numpy
+          python ultron-rs/voice/tests/golden/piper_reference.py test-voices
       - name: Tests
         timeout-minutes: 40
-        run: cargo test --workspace
+        run: cargo test --workspace -- --nocapture
+        env:
+          ULTRON_TEST_VOICES: ${{ github.workspace }}\test-voices
       - name: Build ultron.exe (release)
         timeout-minutes: 40
         run: cargo build --release -p ultron
-      # how llama.cpp was compiled here (optimisation flags, build type): the brain's speed depends on it
-      - name: llama.cpp build settings
-        working-directory: ${{ github.workspace }}
-        run: |
-          $c = Get-ChildItem -Recurse -Filter CMakeCache.txt ultron-rs\target\release\build | Where-Object FullName -like '*llama-cpp-sys-2*' | Select-Object -First 1
-          Select-String -Path $c.FullName -Pattern '^CMAKE_(BUILD_TYPE|GENERATOR|C_FLAGS|CXX_FLAGS|C_COMPILER|CXX_COMPILER)[:_A-Z]*=|^GGML_(AVX|AVX2|FMA|F16C|NATIVE|OPENMP|LLAMAFILE)|^OpenMP_[A-Z_]*(FLAGS|LIBRARY|LIB_NAMES)[:A-Z]*=[:A-Z]*=' | ForEach-Object { $_.Line }
       # the real brain in the real .exe: load the model, time a short answer (report in data\brain-check.txt)
       - name: The brain on a real model (release)
-        timeout-minutes: 14
+        timeout-minutes: 6
         working-directory: ${{ github.workspace }}
         run: |
-          $ok = $true
-          foreach ($n in 4, 2, 1) {
-            $p = Start-Process -PassThru -NoNewWindow -FilePath ultron-rs\target\release\ultron.exe -ArgumentList '--check-brain', 'test-model\qwen.gguf', "$n"
-            $done = $p.WaitForExit(180000)
-            Get-Content data\brain-check.txt
-            if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "($n threads) still running after 3 minutes: stopped" }
-            if (-not (Select-String -Quiet -Path data\brain-check.txt -Pattern '^reply:')) { $ok = $false }
-          }
-          if (-not $ok) { exit 1 }
+          $p = Start-Process -PassThru -NoNewWindow -FilePath ultron-rs\target\release\ultron.exe -ArgumentList '--check-brain', 'test-model\qwen.gguf'
+          $done = $p.WaitForExit(240000)
+          Get-Content data\brain-check.txt
+          if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 4 minutes: stopped"; exit 1 }
+          if (-not (Select-String -Quiet -Path data\brain-check.txt -Pattern '^reply:')) { exit 1 }
+      # the real voice in the real .exe: both voices say a sentence, saved as data\voice-en.wav and voice-fr.wav
+      - name: The voice (release)
+        timeout-minutes: 6
+        working-directory: ${{ github.workspace }}
+        run: |
+          New-Item -ItemType Directory -Force models\voices | Out-Null
+          Copy-Item test-voices\*.onnx, test-voices\*.onnx.json models\voices\
+          $p = Start-Process -PassThru -NoNewWindow -FilePath ultron-rs\target\release\ultron.exe -ArgumentList '--check-voice'
+          $done = $p.WaitForExit(240000)
+          Get-Content data\voice-check.txt
+          if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 4 minutes: stopped"; exit 1 }
+          if ((Select-String -Path data\voice-check.txt -Pattern ': saved ').Count -ne 2) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ultron-voice-samples
+          path: |
+            data/voice-en.wav
+            data/voice-fr.wav
       - uses: actions/upload-artifact@v4
         with:
           name: ultron-windows
@@ -100,3 +138,6 @@ jobs:
         run: |
           python ultron-rs/core/tests/golden/make_golden.py
           git diff --exit-code -- ultron-rs/core/tests/golden/router.json
+      # the Rust voice is checked against what app/voice.py does to text and sound
+      - name: Rust voice references are up to date
+        run: python ultron-rs/core/tests/golden/make_voice_golden.py --check
