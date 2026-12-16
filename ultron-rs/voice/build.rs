@@ -5,13 +5,27 @@ use std::path::{Path, PathBuf};
 const FILES: &[&str] = &["phondata", "phonindex", "phontab", "intonations", "en_dict", "fr_dict"];
 const LANGS: &[(&str, &str)] = &[("gmw", "en"), ("roa", "fr")];
 
-/// The newest espeak-ng-data compiled under target/<profile>/build/espeak-rs-sys-*/out/share.
+/// The subfolders of a folder.
+fn dirs(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).map(|r| r.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect())
+        .unwrap_or_default()
+}
+
+/// The newest espeak-ng-data that espeak-rs-sys compiled, in either of Cargo's layouts:
+/// target/<profile>/build/espeak-rs-sys-<hash>/out (older Cargo) or build/espeak-rs-sys/<hash>/out (newer).
 fn find_data(out_dir: &Path) -> Option<PathBuf> {
     let build = out_dir.ancestors().find(|p| p.file_name().is_some_and(|n| n == "build"))?;
-    std::fs::read_dir(build).ok()?
-        .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().starts_with("espeak-rs-sys-"))
-        .map(|e| e.path().join("out").join("share").join("espeak-ng-data"))
+    let mut outs = Vec::new();
+    for d in dirs(build) {
+        let name = d.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if name.starts_with("espeak-rs-sys-") {
+            outs.push(d.join("out"));
+        } else if name == "espeak-rs-sys" {
+            outs.extend(dirs(&d).into_iter().map(|h| h.join("out")));
+        }
+    }
+    outs.into_iter()
+        .map(|o| o.join("share").join("espeak-ng-data"))
         .filter(|p| p.join("phondata").exists() && p.join("en_dict").exists())
         .max_by_key(|p| p.join("phondata").metadata().and_then(|m| m.modified()).ok())
 }
