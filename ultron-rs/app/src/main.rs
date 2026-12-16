@@ -100,6 +100,17 @@ fn main() {
         Ok(c) => c,
         Err(e) => panic!("Ultron could not start from {}: {e}", root.display()),
     };
+    // `Ultron.exe --check-brain [file.gguf]`: time the local model and write the result to data\brain-check.txt
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--check-brain") {
+        let brain = core.brain();
+        let path = args.get(i + 1).map(PathBuf::from).unwrap_or_else(|| brain.path().to_path_buf());
+        let report = ultron_brain::check(&path, brain.threads(), brain.context())
+            .unwrap_or_else(|e| format!("model:   {}\nthe brain didn't work: {e:#}", path.display()));
+        println!("{report}");
+        let _ = std::fs::write(root.join("data").join("brain-check.txt"), format!("{report}\n"));
+        return;
+    }
     // the local model (models\*.gguf), run by llama.cpp; it loads in the background once the window is up
     core.brain().set_loader(Box::new(ultron_brain::load));
     let talk = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);

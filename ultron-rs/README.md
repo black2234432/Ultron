@@ -66,8 +66,13 @@ cargo build --release -p ultron
 The program is `ultron-rs\target\release\ultron.exe`. `ultron.exe --full` opens straight on the dashboard.
 The first build takes a few minutes longer than R1: it compiles llama.cpp.
 
-To also test the brain on a real model: `set ULTRON_TEST_MODEL=C:\Ultron\models\qwen2.5-3b-instruct-q4_k_m.gguf`
-before `cargo test --workspace --release -- --nocapture` (it prints how long the model takes to load and answer).
+**Is the brain fast enough?** `ultron.exe --check-brain` loads your model, times a short answer and writes the
+result to `data\brain-check.txt` (also `ultron.exe --check-brain D:\other-model.gguf`). GitHub runs this on every push
+with the small Qwen2.5-0.5B model. Time the brain on a release build: a debug build (`cargo run`, `cargo test`)
+runs llama.cpp far slower on Windows.
+
+To test the brain from the tests on a real model: `set ULTRON_TEST_MODEL=C:\Ultron\models\qwen2.5-3b-instruct-q4_k_m.gguf`
+before `cargo test --workspace --release -- --nocapture`.
 
 ## Differences to know
 

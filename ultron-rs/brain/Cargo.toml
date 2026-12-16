@@ -6,10 +6,10 @@ license.workspace = true
 description = "Runs Ultron's local model (GGUF) with llama.cpp"
 
 [dependencies]
+chrono = "0.4.46"
 anyhow = "1.0.105"
 # no OpenMP: llama.cpp's own thread pool, so the .exe needs no extra DLL
 llama-cpp-2 = { version = "0.1.161", default-features = false }
+llama-cpp-sys-2 = "0.1.161" # same build llama-cpp-2 uses: only for llama.cpp's own CPU report
 ultron-core = { version = "0.1.0", path = "../core" }
 
-[dev-dependencies]
-chrono = "0.4.46"

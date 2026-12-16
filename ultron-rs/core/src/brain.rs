@@ -81,6 +81,15 @@ impl Brain {
     pub fn error(&self) -> Option<String> {
         self.status.lock().1.clone()
     }
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+    pub fn threads(&self) -> usize {
+        self.threads
+    }
+    pub fn context(&self) -> u32 {
+        self.ctx
+    }
     pub fn model_name(&self) -> String {
         self.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
     }

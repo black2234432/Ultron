@@ -4461,6 +4461,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "llama-cpp-2",
+ "llama-cpp-sys-2",
  "ultron-core",
 ]
 
