@@ -12,3 +12,8 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# llama.cpp is always built optimised, even for tests: a debug build of it answers 100x slower
+[profile.dev.package.llama-cpp-sys-2]
+opt-level = 3
+debug = false
