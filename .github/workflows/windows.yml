@@ -13,10 +13,9 @@ permissions:
 
 jobs:
   rust:
-    runs-on: windows-latest
-    env:
-      # espeak-ng needs this with Visual Studio 2026 (see the header).
-      CFLAGS_x86_64_pc_windows_msvc: /FI${{ github.workspace }}\ultron-rs\voice\msvc-compat.h
+    # Visual Studio 2022: the espeak-ng bundled by espeak-rs-sys does not compile with
+    # Visual Studio 2026's MSVC 14.52 (its __has_include_next checks, fixed upstream later).
+    runs-on: windows-2022
     defaults:
       run:
         working-directory: ultron-rs
