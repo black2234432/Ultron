@@ -1,6 +1,11 @@
 //! Ultron's deep voice in Rust: Piper voice models (espeak-ng for phonemes, ONNX Runtime for the model)
 //! and the speakers. The rest of the voice (the deep filter, the queue) is `ultron_core::voice`.
 pub mod espeak;
+pub mod fbank;
+pub mod kws;
+pub mod onnx;
+pub mod speaker_id;
+pub mod whisper;
 pub mod piper;
 pub mod speakers;
 

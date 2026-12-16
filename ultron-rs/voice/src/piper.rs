@@ -1,25 +1,17 @@
 //! Piper voice models (`models\voices\*.onnx` + `.onnx.json`), run with ONNX Runtime the way piper-tts does:
 //! phonemes -> ids (^ _ p1 _ p2 _ ... $), the model gives the sound of one sentence, normalised to its peak.
 use crate::espeak;
-use anyhow::{anyhow, bail, Context as _};
+use anyhow::{bail, Context as _};
 use ort::session::Session;
 use ort::value::Tensor;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use ultron_core::voice::Tts;
 
 /// What voice.py asks Piper for (SynthesisConfig): a little variation in tone and rhythm.
 pub const NOISE_SCALE: f32 = 0.6;
 pub const NOISE_W: f32 = 0.8;
-
-static ENV: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
-
-fn env() -> anyhow::Result<&'static ort::environment::Environment> {
-    ENV.get_or_init(|| ort::init().with_name("ultron-voice").build().map_err(|e| e.to_string()))
-        .as_ref().map_err(|e| anyhow!("ONNX Runtime didn't start: {e}"))
-}
 
 pub struct PiperVoice {
     session: Session,
@@ -51,9 +43,7 @@ impl PiperVoice {
             }
         }
         let speaker = (cfg["num_speakers"].as_u64().unwrap_or(1) > 1).then_some(0);
-        let session = Session::builder(env()?).map_err(|e| anyhow!("{e}"))?
-            .with_intra_threads(threads.max(1)).map_err(|e| anyhow!("{e}"))?
-            .commit_from_file(onnx).map_err(|e| anyhow!("couldn't read {name}: {e}"))?;
+        let session = crate::onnx::session(onnx, threads)?;
         Ok(Self { session, ids, espeak_voice, sample_rate, speaker })
     }
 

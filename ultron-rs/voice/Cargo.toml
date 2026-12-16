@@ -3,7 +3,7 @@ name = "ultron-voice"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Ultron's deep voice: Piper voices (espeak-ng + ONNX Runtime) and the speakers"
+description = "Ultron's voice and ears: Piper voices (espeak-ng + ONNX Runtime), the speakers, Whisper, the \"Ultron\" keyword spotter and voice ID"
 
 [dependencies]
 anyhow = "1.0.105"
@@ -17,6 +17,8 @@ unicode-normalization = "0.1"
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls"] }
 # the speakers
 cpal = "0.18.2"
+# FFTs for the ears' features
+rustfft = "6"
 
 [build-dependencies]
 # only so its build (which compiles espeak-ng's data) runs before build.rs, which puts that data in the program
