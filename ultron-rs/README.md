@@ -95,8 +95,12 @@ Until R6, keep using the Python version day to day: the Rust one says so politel
   (then `model: base` under `listen:`). The wake word and voice ID models are the ones you already have.
 - **Checked against the Python version**: the sound features match kaldi-native-fbank (what sherpa-onnx uses) and
   Whisper's own; voice ID gives the same voiceprint as sherpa-onnx (similarity 1.0000); the keyword spotter fires on
-  exactly the same sound samples; Whisper writes the same text (on GitHub with "small"); the "Ultron" match, the
+  exactly the same sound samples; Whisper writes the same text as Python's sherpa-onnx (with "small": 8 of 8 clips
+  word for word on my test machine, 7 of 8 on GitHub, the 8th a near-tie on which Python's own answer changes between
+  runs); the "Ultron" match, the
   set-up calibration and the voiceprint file match `app/guard.py`; and the strikes, lock and unlock follow `app/api.py`.
+- **Speed** (GitHub's 4-core Windows machine, Whisper "small"): the three models load in about 3 s; "Ultron, what time
+  is it?" (2.8 s of speech) is written out in 1.0 s; voice ID takes 0.03 s.
 - **Try your microphone**: `ultron.exe --check-ears` loads the three models, times them on a sentence said by Ultron's
   voice, then records you for 5 seconds (say "Ultron, what time is it?") and writes what it understood to
   `data\ears-check.txt` (your recording: `data\ears-mic.wav`). `--check-ears 10` records 10 seconds.
