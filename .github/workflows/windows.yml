@@ -100,6 +100,14 @@ jobs:
         env:
           ULTRON_TEST_VOICES: ${{ github.workspace }}\test-voices
           ULTRON_TEST_EARS: ${{ github.workspace }}\test-ears
+      # the clips and what Python heard in them, to look into any difference
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ultron-ears-clips
+          path: |
+            test-ears/clips
+            test-ears/reference.json
       - name: Build ultron.exe (release)
         timeout-minutes: 40
         run: cargo build --release -p ultron
