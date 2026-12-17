@@ -100,7 +100,7 @@ Until R6, keep using the Python version day to day: the Rust one says so politel
   runs); the "Ultron" match, the
   set-up calibration and the voiceprint file match `app/guard.py`; and the strikes, lock and unlock follow `app/api.py`.
 - **Speed** (GitHub's 4-core Windows machine, Whisper "small"): the three models load in about 3 s; "Ultron, what time
-  is it?" (2.8 s of speech) is written out in 1.0 s; voice ID takes 0.03 s.
+  is it?" (2.8 s of speech) is written out in 1.0 to 1.3 s; voice ID takes 0.03 s.
 - **Try your microphone**: `ultron.exe --check-ears` loads the three models, times them on a sentence said by Ultron's
   voice, then records you for 5 seconds (say "Ultron, what time is it?") and writes what it understood to
   `data\ears-check.txt` (your recording: `data\ears-mic.wav`). `--check-ears 10` records 10 seconds.
