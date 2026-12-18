@@ -4871,6 +4871,7 @@ dependencies = [
  "argon2",
  "chrono",
  "parking_lot 0.13.0",
+ "png",
  "regex",
  "reqwest",
  "rusqlite",
@@ -4880,6 +4881,7 @@ dependencies = [
  "serde_yaml",
  "sysinfo",
  "tempfile",
+ "windows",
  "windows-sys 0.101.0",
  "zip",
 ]

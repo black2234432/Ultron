@@ -3,6 +3,8 @@
 use crate::brain::Brain;
 use crate::guard::{Gatekeeper, Wake};
 use crate::listen::{Listener, SR};
+use crate::pc::Pc;
+use crate::web::{self, Searcher, WebSearch};
 use crate::voice::Voice;
 use crate::briefing;
 use crate::i18n::{detect_lang, t, ts};
@@ -14,7 +16,7 @@ use crate::weather::{City, Weather};
 use crate::autostart;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use chrono::{Duration as Days, Local, NaiveDateTime, TimeZone};
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -73,7 +75,16 @@ pub struct Ultron {
     /// config/apps.yaml: what "open …" and "close …" know
     apps: Vec<(String, serde_yaml::Value)>,
     /// How the app opens a file, folder or web page (set by the desktop app; tests record the calls).
-    pub opener: Box<dyn Fn(&str) + Send + Sync>,
+    opener: RwLock<Box<dyn Fn(&str) + Send + Sync>>,
+    /// itself, for work that carries on in the background (web searches)
+    me: Weak<Ultron>,
+    /// volume, media keys, lock, screenshots, closing apps (step 6)
+    pc: RwLock<Pc>,
+    vol_cache: Mutex<(f64, Value)>,
+    /// hides the window for a screenshot (true) and brings it back (false); set by the desktop app
+    hider: Mutex<Option<Box<dyn Fn(bool) + Send + Sync>>>,
+    /// web search read aloud (step 7)
+    web: RwLock<WebSearch>,
 }
 
 fn arg_str(args: &[Value], i: usize) -> String {
@@ -122,10 +133,13 @@ impl Ultron {
         let gate = Gatekeeper::new(root, &cfg("wake"), &cfg("voice_id"));
         let apps = load_apps(root);
         let live = Live { mode: "bar".into(), locked, lock_reason: locked.then(|| "start".into()), next_timer: 1, ..Default::default() };
-        Ok(Arc::new(Self {
+        let web = WebSearch::new(&cfg("search"), None);
+        Ok(Arc::new_cyclic(|me| Self {
             root: root.to_path_buf(), exe: exe.to_path_buf(), settings, store, prefs, weather,
             live: Mutex::new(live), due: Mutex::new(()), sys: Mutex::new(sysinfo::System::new().ok()),
-            brain, voice, listener, gate, wake_busy: AtomicBool::new(false), notify: Mutex::new(None), apps, opener: Box::new(open_with_os),
+            brain, voice, listener, gate, wake_busy: AtomicBool::new(false), notify: Mutex::new(None), apps, opener: RwLock::new(Box::new(open_with_os)),
+            me: me.clone(), pc: RwLock::new(Pc::system()), vol_cache: Mutex::new((0.0, json!({"level": null, "muted": null}))),
+            hider: Mutex::new(None), web: RwLock::new(web),
         }))
     }
 
@@ -193,6 +207,31 @@ impl Ultron {
         *self.notify.lock() = Some(f);
     }
 
+    /// How a file, folder, link or app is opened (tests record the calls instead).
+    pub fn set_opener(&self, f: Box<dyn Fn(&str) + Send + Sync>) {
+        *self.opener.write() = f;
+    }
+
+    fn open(&self, target: &str) {
+        (self.opener.read())(target);
+    }
+
+    /// Tests (and other systems) put their own PC control here.
+    pub fn set_pc(&self, pc: Pc) {
+        *self.pc.write() = pc;
+        *self.vol_cache.lock() = (0.0, json!({"level": null, "muted": null}));
+    }
+
+    /// Tests put a fake search engine here (no real internet).
+    pub fn set_searcher(&self, s: Box<dyn Searcher>) {
+        self.web.write().set_searcher(s);
+    }
+
+    /// How to hide the window for a screenshot (true) and show it again (false).
+    pub fn set_window_hider(&self, f: Box<dyn Fn(bool) + Send + Sync>) {
+        *self.hider.lock() = Some(f);
+    }
+
     /// One entry point for the whole dashboard: `api.method(args...)` in app.js.
     pub fn call(&self, method: &str, args: &[Value]) -> Result<Value, String> {
         let s = |i| arg_str(args, i);
@@ -216,9 +255,9 @@ impl Ultron {
             // settings (gear button)
             "settings_get" => self.settings_get(),
             "settings_set" => self.settings_set(&s(0), args.get(1).cloned().unwrap_or(Value::Null)),
-            "open_data_folder" => { let d = self.root.join("data"); let _ = std::fs::create_dir_all(&d); (self.opener)(&d.to_string_lossy()); Value::Null }
-            "open_link" => { if let Some(u) = link(&s(0)) { (self.opener)(u); } Value::Null }
-            "open_source" => { let u = s(0); if u.starts_with("https://") || u.starts_with("http://") { (self.opener)(&u); } Value::Null }
+            "open_data_folder" => { let d = self.root.join("data"); let _ = std::fs::create_dir_all(&d); self.open(&d.to_string_lossy()); Value::Null }
+            "open_link" => { if let Some(u) = link(&s(0)) { self.open(u); } Value::Null }
+            "open_source" => { let u = s(0); if u.starts_with("https://") || u.starts_with("http://") { self.open(&u); } Value::Null }
             // window: handled by the desktop app before it reaches here
             "expand" | "collapse" | "quit" => Value::Null,
             // ---- not rebuilt in Rust yet: calm answers so every card and window keeps working
@@ -237,10 +276,17 @@ impl Ultron {
             "voiceid_finish" => self.voiceid_finish(),
             "voiceid_cancel" => { self.gate.enroll_cancel(); Value::Null }
             "voiceid_forget" => self.voiceid_forget(&s(0)),
+            // the music strip and the volume slider
+            "media_button" => {
+                let cmd = s(0);
+                if ["toggle", "next", "prev", "like"].contains(&cmd.as_str()) { self.music(&cmd, None) } else { json!({"ok": false}) }
+            }
+            "volume_set" => self.set_volume(Volume::Level(arg_f64(args, 0) as i64)),
+            "volume_mute" => self.set_volume(Volume::Mute(args.first().is_some_and(truthy))),
             "spotify_cancel" | "phone_cancel"
             | "calendar_cancel" | "open_spotify_dashboard" => Value::Null,
             "spotify_connect"
-            | "phone_connect" | "phone_test" | "calendar_connect" | "media_button" | "volume_set" | "volume_mute" => err(NOT_YET),
+            | "phone_connect" | "phone_test" | "calendar_connect" => err(NOT_YET),
             "spotify_status" => json!({"connected": false, "redirect_uri": self.settings.str("spotify.redirect_uri", "http://127.0.0.1:8765/callback")}),
             "phone_status" | "calendar_status" => json!({"connected": false}),
             "spotify_connect_status" | "phone_pair_status" | "calendar_connect_status" => json!({"stage": "error", "error": NOT_YET}),
@@ -293,7 +339,7 @@ impl Ultron {
             "calendar": {"connected": false, "problem": null, "events": []},
             "phone": {"connected": false, "problem": null},
             "music": {"connected": false},
-            "volume": {"level": null, "muted": null},
+            "volume": self.volume_snapshot(),
             "brain": {"status": self.brain.status(), "model": self.brain.model_name()},
             "voice": self.voice.snapshot(),
             "listen": self.listener.snapshot(),
@@ -302,6 +348,61 @@ impl Ultron {
             "speak": self.prefs.get_bool("speak"),
             "sounds": self.prefs.get_bool("sounds"),
         })
+    }
+
+    /// The speakers' level for the dashboard, read at most every 2 seconds.
+    fn volume_snapshot(&self) -> Value {
+        let mut c = self.vol_cache.lock();
+        if now() - c.0 > 2.0 {
+            *c = (now(), self.pc.read().volume());
+        }
+        c.1.clone()
+    }
+
+    // ------------------------------------------------------------------ web search (step 7)
+    /// Runs on its own thread: search, let the brain read the snippets, then say the answer.
+    fn run_search(&self, sid: i64, query: &str, lang: &str) {
+        let t0 = now();
+        let mut sources: Vec<Value> = Vec::new();
+        let found = self.web.read().search(query, lang);
+        let (status, answer) = match found {
+            Ok(found) => {
+                let results = found["results"].as_array().cloned().unwrap_or_default();
+                sources = results.iter().map(|r| json!({"title": r["title"], "url": r["url"], "source": r["source"], "date": r["date"]})).collect();
+                self.store.update_search(sid, "reading", None, Some(&json!(sources)));
+                let answer = self.brain.summarize(query, &WebSearch::context(&results, 1800), lang);
+                ("done", match answer {
+                    Some(a) => web::tidy_answer(&a),
+                    None => web::fallback_answer(query, &results, lang),
+                })
+            }
+            Err(e) => ("error", match e.code.as_str() {
+                "no_results" => ts(lang, format!("I found nothing about {query}, sir."), format!("Je n'ai rien trouvé sur « {query} », monsieur.")),
+                "missing" => t(lang, "Web search isn't installed yet, sir. Please run setup.bat again.",
+                               "La recherche web n'est pas encore installée, monsieur. Relancez setup.bat.").into(),
+                _ => t(lang, "I can't reach the internet right now, sir.", "Je n'arrive pas à joindre Internet pour le moment, monsieur.").into(),
+            }),
+        };
+        let action = if status == "done" { format!("web · {} sources", sources.len()) } else { "web search".into() };
+        self.store.add_message("ultron", &answer, "system", Some(&action), lang);
+        self.store.log("search", query);
+        self.push_event(json!({"type": "search_done", "text": answer, "lang": lang, "id": sid,
+                               "ok": status == "done", "seconds": ((now() - t0) * 10.0).round() / 10.0}));
+        self.store.update_search(sid, status, Some(&answer), Some(&json!(sources))); // last: marks it finished
+    }
+
+    /// Hide Ultron for a moment so the picture shows what's behind it.
+    fn screenshot(&self) -> Option<PathBuf> {
+        let hider = self.hider.lock();
+        if let Some(h) = hider.as_ref() {
+            h(true);
+            std::thread::sleep(std::time::Duration::from_millis(350));
+        }
+        let out = self.pc.read().screenshot();
+        if let Some(h) = hider.as_ref() {
+            h(false);
+        }
+        out
     }
 
     fn push_event(&self, ev: Value) {
@@ -822,6 +923,27 @@ fn not_yet() -> Value {
     json!({"ok": false, "error": "not_yet"})
 }
 
+/// Python's bool(): what the dashboard sends for "on".
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Null => false,
+        _ => true,
+    }
+}
+
+/// The media keys a music command can fall back to.
+fn media_key(cmd: &str) -> Option<&'static str> {
+    Some(match cmd {
+        "pause" | "resume" | "toggle" => "play_pause",
+        "next" => "next",
+        "prev" => "prev",
+        _ => return None,
+    })
+}
+
 /// What the command router may do (app/api.py's "router context" methods).
 impl Context for Ultron {
     fn now(&self) -> NaiveDateTime {
@@ -842,11 +964,11 @@ impl Context for Ultron {
     fn open_target(&self, name: &str) -> Option<String> {
         let (app, display) = self.find_app(name)?;
         let target = app.get("url").or_else(|| app.get("open")).and_then(|v| v.as_str())?;
-        (self.opener)(target);
+        self.open(target);
         Some(display)
     }
     fn open_url(&self, url: &str) {
-        (self.opener)(url);
+        self.open(url);
     }
     fn lock(&self) {
         Ultron::lock(self);
@@ -860,32 +982,101 @@ impl Context for Ultron {
     /// Spotify itself comes back in stage R5: until then, Spotify's own search (as Python does when not connected).
     fn play_music(&self, query: &str, kind: Option<&str>, by: Option<&str>, _mine: bool) -> Value {
         if kind == Some("liked") {
-            (self.opener)("spotify:collection:tracks");
+            self.open("spotify:collection:tracks");
         } else {
             let q = [Some(query), by].into_iter().flatten().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
-            (self.opener)(&format!("spotify:search:{}", router::quote_plus(&q)));
+            self.open(&format!("spotify:search:{}", router::quote_plus(&q)));
         }
         self.store.log("music", &format!("Spotify search: {query}"));
         json!({"ok": true, "via": "search"})
     }
-    fn music(&self, _cmd: &str, _value: Option<bool>) -> Value {
-        not_yet()
+    /// pause | resume | toggle | next | prev | like | shuffle | now. Spotify first, media keys as backup.
+    fn music(&self, cmd: &str, _value: Option<bool>) -> Value {
+        if let Some(key) = media_key(cmd) {
+            let ok = self.pc.read().key(key, 1);
+            let mut out = json!({"ok": ok, "via": "keys"});
+            if !ok {
+                out["error"] = json!("no_keys");
+            }
+            return out;
+        }
+        err("not_connected")
     }
-    fn set_volume(&self, _v: Volume) -> Value {
-        not_yet()
+    /// Windows master volume.
+    fn set_volume(&self, v: Volume) -> Value {
+        let pc = self.pc.read();
+        let out = match v {
+            Volume::Mute(on) => json!({"ok": pc.mute(on), "level": null}),
+            Volume::Level(level) => {
+                let lv = pc.set_volume(level);
+                json!({"ok": lv.is_some(), "level": lv})
+            }
+            Volume::Delta(delta) => {
+                let before = pc.volume()["level"].clone();
+                let lv = pc.change_volume(delta);
+                json!({"ok": lv.is_some() || before.is_null() && cfg!(windows), "level": lv})
+            }
+        };
+        self.vol_cache.lock().0 = 0.0;
+        out
     }
-    fn pc_command(&self, _cmd: &str, _target: Option<&str>) -> Value {
-        not_yet()
+    fn pc_command(&self, cmd: &str, target: Option<&str>) -> Value {
+        match cmd {
+            "lock" => {
+                let ok = self.pc.read().lock();
+                if ok {
+                    self.store.log("pc", "Locked the PC");
+                }
+                json!({"ok": ok})
+            }
+            "screenshot" => {
+                let path = self.screenshot();
+                if let Some(p) = &path {
+                    self.store.log("pc", &format!("Screenshot · {}", p.file_name().unwrap_or_default().to_string_lossy()));
+                }
+                json!({"ok": path.is_some(), "path": path.map(|p| p.to_string_lossy().into_owned())})
+            }
+            "close" => {
+                let Some((app, display)) = self.find_app(target.unwrap_or("")) else { return err("unknown") };
+                if app.get("protected").and_then(|p| p.as_bool()).unwrap_or(false) {
+                    return json!({"ok": false, "error": "protected", "name": display});
+                }
+                let procs: Vec<String> = match app.get("process") {
+                    Some(serde_yaml::Value::String(p)) => vec![p.clone()],
+                    Some(serde_yaml::Value::Sequence(v)) => v.iter().filter_map(|x| x.as_str().map(str::to_string)).collect(),
+                    _ => vec![],
+                };
+                if procs.is_empty() {
+                    let e = if app.get("url").is_some_and(|u| !u.is_null()) { "website" } else { "unknown" };
+                    return json!({"ok": false, "error": e, "name": display});
+                }
+                if !self.pc.read().close_process(&procs) {
+                    return json!({"ok": false, "error": "not_running", "name": display});
+                }
+                self.store.log("pc", &format!("Closed {display}"));
+                json!({"ok": true, "name": display})
+            }
+            _ => err("unknown"),
+        }
     }
-    /// The read-aloud web answers come back in stage R5: until then the router opens the search in the browser.
-    fn web_search(&self, _query: &str, _lang: &str) -> Value {
-        not_yet()
+    /// Start a search in the background. The answer arrives later as a chat message, read aloud.
+    fn web_search(&self, query: &str, lang: &str) -> Value {
+        if !self.web.read().enabled {
+            return err("disabled");
+        }
+        let Some(me) = self.me.upgrade() else { return err("disabled") };
+        let sid = self.store.add_search(query, lang);
+        let (q, l) = (query.to_string(), lang.to_string());
+        if std::thread::Builder::new().name("web-search".into()).spawn(move || me.run_search(sid, &q, &l)).is_err() {
+            return err("disabled");
+        }
+        json!({"ok": true, "id": sid})
     }
     fn open_last_search(&self) -> Option<String> {
         let rows = self.store.recent_searches(1);
         let q = rows.first()?["query"].as_str()?.to_string();
         let url = format!("https://duckduckgo.com/?q={}", router::quote_plus(&q));
-        (self.opener)(&url);
+        self.open(&url);
         Some(url)
     }
     fn weather(&self, place: Option<&str>, lang: &str) -> Value {

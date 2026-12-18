@@ -190,6 +190,13 @@ fn main() {
                     let _ = w.eval(format!("window.ultron && window.ultron.{name}({payload})"));
                 }
             }));
+            // a screenshot hides Ultron for a moment, so the picture shows what's behind it
+            let handle = app.handle().clone();
+            core.set_window_hider(Box::new(move |hide| {
+                if let Some(w) = window(&handle) {
+                    let _ = if hide { w.hide() } else { w.show() };
+                }
+            }));
             core.start_background();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Ultron")

@@ -6,6 +6,7 @@ pub mod briefing;
 pub mod guard;
 pub mod i18n;
 pub mod listen;
+pub mod pc;
 pub mod prefs;
 pub mod router;
 pub mod settings;
@@ -13,5 +14,6 @@ pub mod storage;
 pub mod ultron;
 pub mod voice;
 pub mod weather;
+pub mod web;
 
 pub use ultron::Ultron;
