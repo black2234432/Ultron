@@ -19,17 +19,19 @@ pub struct Model {
     pub size_gb: f64,
     /// total memory it needs to run comfortably, in GB
     pub min_ram_gb: f64,
+    /// real processor cores it needs to answer at a talking pace
+    pub min_cores: usize,
 }
 
 /// From the lightest to the smartest.
 pub const MODELS: &[Model] = &[
     Model { key: "1.5b", label: "Qwen2.5 1.5B", file: "qwen2.5-1.5b-instruct-q4_k_m.gguf", repo: "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
-            parts: &["qwen2.5-1.5b-instruct-q4_k_m.gguf"], size_gb: 1.1, min_ram_gb: 0.0 },
+            parts: &["qwen2.5-1.5b-instruct-q4_k_m.gguf"], size_gb: 1.1, min_ram_gb: 0.0, min_cores: 0 },
     Model { key: "3b", label: "Qwen2.5 3B", file: "qwen2.5-3b-instruct-q4_k_m.gguf", repo: "Qwen/Qwen2.5-3B-Instruct-GGUF",
-            parts: &["qwen2.5-3b-instruct-q4_k_m.gguf"], size_gb: 2.1, min_ram_gb: 6.0 },
+            parts: &["qwen2.5-3b-instruct-q4_k_m.gguf"], size_gb: 2.1, min_ram_gb: 6.0, min_cores: 2 },
     Model { key: "7b", label: "Qwen2.5 7B", file: "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf", repo: "Qwen/Qwen2.5-7B-Instruct-GGUF",
             parts: &["qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf", "qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf"],
-            size_gb: 4.7, min_ram_gb: 14.0 },
+            size_gb: 4.7, min_ram_gb: 14.0, min_cores: 6 },
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -109,7 +111,7 @@ pub fn recommend(s: &Specs) -> Plan {
     let model = if !s.avx2 {
         &MODELS[0]
     } else {
-        MODELS.iter().rev().find(|m| ram >= m.min_ram_gb).unwrap_or(&MODELS[0])
+        MODELS.iter().rev().find(|m| ram >= m.min_ram_gb && s.physical_cores >= m.min_cores).unwrap_or(&MODELS[0])
     };
     // llama.cpp runs best on the real cores (not the hyper-threads), up to 8
     let threads = s.physical_cores.clamp(2, 8);
@@ -118,7 +120,12 @@ pub fn recommend(s: &Specs) -> Plan {
     let why = if !s.avx2 {
         "no AVX2 on this processor: the lightest brain".to_string()
     } else {
-        format!("{ram:.0} GB of memory and {} cores: {} fits with room for everything else", s.physical_cores, model.label)
+        let bigger = MODELS.iter().find(|m| m.min_ram_gb > model.min_ram_gb);
+        let limit = match bigger {
+            Some(b) if ram >= b.min_ram_gb => format!(" ({} would need {} cores to answer quickly)", b.label, b.min_cores),
+            _ => String::new(),
+        };
+        format!("{ram:.0} GB of memory and {} cores: {} fits with room for everything else{limit}", s.physical_cores, model.label)
     };
     Plan { model, threads, context, whisper, why }
 }
@@ -185,6 +192,11 @@ mod tests {
         assert_eq!(recommend(&pc(16.0, 6, true)).context, 4096);
         assert_eq!(recommend(&pc(32.0, 16, true)).threads, 8);
         assert_eq!(recommend(&pc(32.0, 8, false)).model.key, "1.5b");
+        // lots of memory but only 2 cores (GitHub's machine): the 7B would be too slow
+        let p = recommend(&pc(16.0, 2, true));
+        assert_eq!((p.model.key, p.whisper), ("3b", "base"));
+        assert!(p.why.contains("Qwen2.5 7B would need 6 cores"), "{}", p.why);
+        assert_eq!(recommend(&pc(8.0, 1, true)).model.key, "1.5b");
     }
 
     #[test]

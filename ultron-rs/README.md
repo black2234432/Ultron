@@ -145,7 +145,9 @@ version as your daily one and try the Rust one next to it.
   |---|---|---|
   | under 6 GB, or no AVX2 | Qwen2.5 1.5B (1.1 GB) | 2048 |
   | 6 to 13 GB (your 8 GB laptop) | Qwen2.5 3B (2.1 GB) | 2048 |
-  | 14 GB and more | Qwen2.5 7B (4.7 GB, two files) | 4096 |
+  | 14 GB and more, with 6 cores or more | Qwen2.5 7B (4.7 GB, two files) | 4096 |
+
+  With fewer cores the 7B would answer too slowly, so it stays on the 3B (GitHub's 2-core, 16 GB machine does).
 
   Threads = the real cores (up to 8). If the best one isn't downloaded, it takes the best one you have and says so
   under the brain's status.

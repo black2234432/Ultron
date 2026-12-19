@@ -220,6 +220,8 @@ rx!(HREF, r#"\bhref="([^"]*)""#);
 rx!(TAGS, r"<[^>]+>");
 rx!(VQD, r#"vqd=["']?([0-9-]+)"#);
 
+const WIKI_UA: &str = concat!("Ultron/", env!("CARGO_PKG_VERSION"), " (personal desktop assistant; reqwest)");
+
 /// DuckDuckGo without an API key, plus Wikipedia when DuckDuckGo has nothing or can't be reached.
 pub struct DuckDuckGo;
 
@@ -264,7 +266,10 @@ impl DuckDuckGo {
     fn wikipedia(&self, query: &str, region: &str, max: usize, timeout: u64) -> Result<Vec<Value>, String> {
         let lang = if region.starts_with("fr") { "fr" } else { "en" };
         let n = max.to_string();
-        let body: Value = Self::client(timeout)?.get(format!("https://{lang}.wikipedia.org/w/api.php"))
+        // Wikimedia asks programs to say who they are, and may refuse ones that pose as a browser
+        let client = reqwest::blocking::Client::builder().user_agent(WIKI_UA).timeout(Duration::from_secs(timeout.max(1)))
+            .build().map_err(|e| e.to_string())?;
+        let body: Value = client.get(format!("https://{lang}.wikipedia.org/w/api.php"))
             .query(&[("action", "query"), ("list", "search"), ("srsearch", query), ("srlimit", &n), ("format", "json"), ("utf8", "1")])
             .send().and_then(|r| r.error_for_status()).and_then(|r| r.json()).map_err(|e| e.to_string())?;
         let out = parse_wikipedia(&body, lang);
@@ -283,7 +288,7 @@ impl Searcher for DuckDuckGo {
         }
         match self.text(query, region, max, timeout) {
             Ok(r) => Ok(r),
-            Err(e) => self.wikipedia(query, region, max, timeout).map_err(|_| e),
+            Err(e) => self.wikipedia(query, region, max, timeout).map_err(|w| format!("{e}; Wikipedia: {w}")),
         }
     }
 }
