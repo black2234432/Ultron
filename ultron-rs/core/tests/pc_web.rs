@@ -98,7 +98,8 @@ fn setup_with(search_enabled: bool) -> T {
     }
     if !search_enabled {
         let p = dir.path().join("config/settings.yaml");
-        let s = std::fs::read_to_string(&p).unwrap().replacen("search:\n", "search:\n  enabled: false\n", 1)
+        let s = std::fs::read_to_string(&p).unwrap().replace("\r\n", "\n") // Windows checkouts end lines with \r\n
+            .replacen("search:\n", "search:\n  enabled: false\n", 1)
             .replacen("  enabled: true             # false = open the results", "  # false = open the results", 1);
         std::fs::write(p, s).unwrap();
     }
