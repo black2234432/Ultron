@@ -40,6 +40,9 @@ pub struct Gen {
     pub top_p: f32,
     pub repeat_penalty: f32,
 }
+/// What an engine says when the messages don't fit its memory (the brain then shortens them and tries again).
+pub const TOO_LONG: &str = "too long for my memory";
+
 pub const CHAT: Gen = Gen { max_tokens: 220, temperature: 0.6, top_p: 0.9, repeat_penalty: 1.1 };
 pub const SUMMARY: Gen = Gen { max_tokens: 110, temperature: 0.2, top_p: 0.9, repeat_penalty: 1.1 };
 
@@ -157,10 +160,24 @@ impl Brain {
             }
             _ => {}
         }
-        let messages = Self::messages(user_text, history, memory, &Local::now());
         let mut engine = self.engine.lock();
         let engine = engine.as_mut().ok_or("no engine")?;
-        let text = engine.chat(&messages, &CHAT).map_err(|e| format!("{e:#}"))?;
+        // too long for the model's memory: forget the oldest messages first, then the oldest saved memories
+        let (mut h, mut m) = (history, memory);
+        let text = loop {
+            let messages = Self::messages(user_text, h, m, &Local::now());
+            match engine.chat(&messages, &CHAT) {
+                Ok(text) => break text,
+                Err(e) if format!("{e:#}").contains(TOO_LONG) && (!h.is_empty() || !m.is_empty()) => {
+                    if !h.is_empty() {
+                        h = &h[h.len().min(2)..];
+                    } else {
+                        m = &m[..m.len() / 2]; // newest first: keeps the newer half
+                    }
+                }
+                Err(e) => return Err(format!("{e:#}")),
+            }
+        };
         let text = text.trim();
         Ok(if text.is_empty() { t(lang, "I'm afraid I have nothing to add, sir.", "Je n'ai rien à ajouter, monsieur.").into() } else { text.into() })
     }
@@ -195,6 +212,40 @@ pub fn chatml(messages: &[Msg]) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// An engine with room for only a few messages, as llama.cpp with a small context.
+    struct Small(usize, std::sync::Arc<parking_lot::Mutex<Vec<usize>>>);
+    impl Engine for Small {
+        fn chat(&mut self, m: &[Msg], _: &Gen) -> anyhow::Result<String> {
+            self.1.lock().push(m.len() * 100 + m[0].content.matches("\n- ").count());
+            if m.len() > self.0 || m[0].content.matches("\n- ").count() > 3 {
+                anyhow::bail!("the conversation is {} (3000 tokens)", TOO_LONG);
+            }
+            Ok("fine".into())
+        }
+    }
+
+    #[test]
+    fn too_long_forgets_the_oldest_and_tries_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("model.gguf");
+        std::fs::write(&file, "x").unwrap();
+        let seen = std::sync::Arc::new(parking_lot::Mutex::new(vec![]));
+        let b = Brain::new(file, Some(4), 2048);
+        let s2 = seen.clone();
+        b.load(Box::new(move |_, _, _| Ok(Box::new(Small(4, s2)))));
+        let history: Vec<Value> = (0..6).map(|i| json!({"role": if i % 2 == 0 { "user" } else { "ultron" }, "text": format!("m{i}")})).collect();
+        let memory: Vec<String> = (0..8).map(|i| format!("fact {i}")).collect();
+        assert_eq!(b.reply("hello", "en", &history, &memory).unwrap(), "fine");
+        // 8 messages, then 6, then 4 (+ the question), then the memories halved: 8 -> 4 -> 2
+        let tries = seen.lock().clone();
+        assert_eq!(tries.iter().map(|t| t / 100).collect::<Vec<_>>(), vec![8, 6, 4, 2, 2, 2]);
+        assert_eq!(tries.last().unwrap() % 100, 2);
+        // an error that isn't about length is still reported
+        let b = Brain::new(dir.path().join("model.gguf"), Some(4), 2048);
+        b.load(Box::new(|_, _, _| Ok(Box::new(Small(0, Default::default())))));
+        assert!(b.reply("hello", "en", &[], &[]).unwrap_err().contains(TOO_LONG));
+    }
 
     #[test]
     fn builds_the_same_prompt_as_python() {

@@ -53,6 +53,20 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("main")
 }
 
+/// Bring Ultron in front of the other windows. Windows ignores a plain "show" for a window that is already
+/// open behind others (or minimized): restore it, put it on top for a moment, give it the keyboard, and in
+/// the full dashboard let other windows go on top again afterwards.
+fn bring_to_front(app: &AppHandle, core: &Ultron) {
+    let Some(w) = window(app) else { return };
+    let _ = w.unminimize();
+    let _ = w.show();
+    let _ = w.set_always_on_top(true);
+    let _ = w.set_focus();
+    if core.mode() == "full" {
+        let _ = w.set_always_on_top(false);
+    }
+}
+
 /// Full dashboard (whole screen) or the small bar centred at the top.
 fn set_mode(app: &AppHandle, core: &Ultron, full: bool) {
     let Some(w) = window(app) else { return };
@@ -70,11 +84,14 @@ fn set_mode(app: &AppHandle, core: &Ultron, full: bool) {
         let _ = w.set_always_on_top(true);
     }
     core.set_mode(if full { "full" } else { "bar" });
+    bring_to_front(app, core);
 }
 
 fn run_js(app: &AppHandle, js: &str) {
+    if let Some(state) = app.try_state::<State>() {
+        bring_to_front(app, &state.0);
+    }
     if let Some(w) = window(app) {
-        let _ = w.show();
         let _ = w.eval(js);
     }
 }

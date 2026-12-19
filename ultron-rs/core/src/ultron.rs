@@ -232,6 +232,10 @@ impl Ultron {
     pub fn set_mode(&self, mode: &str) {
         self.live.lock().mode = mode.into();
     }
+    /// "bar" or "full"
+    pub fn mode(&self) -> String {
+        self.live.lock().mode.clone()
+    }
     pub fn weather(&self) -> &Weather {
         &self.weather
     }

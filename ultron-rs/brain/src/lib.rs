@@ -63,7 +63,7 @@ impl Engine for Llama {
         let tokens = vocab.tokenize(prompt.as_bytes(), true, true);
         let room = self.ctx as usize;
         if tokens.is_empty() || tokens.len() + gen.max_tokens as usize > room {
-            bail!("the conversation is too long for my memory ({} tokens)", tokens.len());
+            bail!("the conversation is {} ({} tokens)", ultron_core::brain::TOO_LONG, tokens.len());
         }
         let params = LlamaContextParams::default()
             .with_n_ctx(NonZeroU32::new(self.ctx))
