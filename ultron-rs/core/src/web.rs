@@ -301,7 +301,8 @@ pub fn html_text(s: &str) -> String {
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         rest = &rest[i..];
-        let end = rest[..rest.len().min(12)].find(';');
+        // bytes, not characters: ';' is ASCII, so where it is found is always a character boundary ("&é…" is fine)
+        let end = rest.as_bytes()[..rest.len().min(12)].iter().position(|&b| b == b';');
         let decoded = end.and_then(|e| {
             let ent = &rest[1..e];
             let c = match ent {
@@ -431,6 +432,13 @@ mod tests {
         assert_eq!(r[1]["href"], "https://www.visitrabat.ma/");
         assert_eq!(r[1]["body"], "Things to do.");
         assert_eq!(parse_html_results(page, 1).len(), 1);
+    }
+
+    #[test]
+    fn accents_after_an_ampersand() {
+        assert_eq!(html_text("Météo &amp; climat à Rabat"), "Météo & climat à Rabat");
+        assert_eq!(html_text("R&éé météo; été"), "R&éé météo; été");
+        assert_eq!(html_text("prix &é&#233;t&eacute;"), "prix &éét&eacute;");
     }
 
     #[test]
