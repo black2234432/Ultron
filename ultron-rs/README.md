@@ -14,7 +14,7 @@ It shares everything with the Python version, so you can switch back and forth:
 
 | Folder | What | Python equivalent |
 |---|---|---|
-| `core/` | all the logic, no window: storage, PIN, timers, reminders, objectives, weather, briefing, settings, the command router, the brain's prompts, the deep voice filter and its queue, the ears (when you start and stop talking, the wake word watcher, voice set-up, the voiceprint, the 3 strikes) | `api.py`, `storage.py`, `prefs.py`, `briefing.py`, `weather.py`, `autostart.py`, `router.py`, `brain.py`, `voice.py`, `listen.py`, `guard.py` |
+| `core/` | all the logic, no window: storage, PIN, timers, reminders, objectives, weather, briefing, settings, the command router, the brain's prompts, the deep voice filter and its queue, the ears (when you start and stop talking, the wake word watcher, voice set-up, the voiceprint, the 3 strikes), PC control and volume, web search, Spotify, the phone (Telegram) and Google Calendar | `api.py`, `storage.py`, `prefs.py`, `briefing.py`, `weather.py`, `autostart.py`, `router.py`, `brain.py`, `voice.py`, `listen.py`, `guard.py`, `pc.py`, `websearch.py`, `spotify.py`, `telegram.py`, `gcal.py`, `net.py`, `oauth.py` |
 | `brain/` | runs the model file with llama.cpp (built into `ultron.exe`, no DLL) | `llama-cpp-python` |
 | `voice/` | the Piper voices: espeak-ng (phonemes) and ONNX Runtime (the voice model), both built into `ultron.exe`, and the speakers; the ears' models on the same ONNX Runtime: Whisper, the "Ultron" keyword spotter and voice ID; the microphone | `piper-tts`, `sounddevice`, `faster-whisper`, `sherpa-onnx` |
 | `app/` | the window (Tauri, WebView2 like before), top bar ↔ dashboard, Ctrl+Space, one Ultron at a time | `main.py`, `instance.py` |
@@ -27,10 +27,11 @@ It shares everything with the Python version, so you can switch back and forth:
 | R2 | Every typed command (FR + EN: timers, reminders, objectives, memory, open apps…) and the local brain (llama.cpp from Rust, same `.gguf` file) | ✅ |
 | R3 | Deep voice (same Piper voices, ONNX Runtime) | ✅ |
 | R4 | Ears (Whisper), wake word "Ultron" and voice ID, 3 strikes | ✅ |
-| R5 | Spotify, volume and media keys, PC control, web search, phone (Telegram), Google Calendar | |
+| R5 | Spotify, volume and media keys, PC control, web search, phone (Telegram), Google Calendar | ✅ |
 | R6 | Health check, one-click installer, switch your start-with-Windows to Rust | |
 
-Until R6, keep using the Python version day to day: the Rust one says so politely for the parts above that aren't rebuilt.
+Every feature is now rebuilt. Until R6 (health check, installer, start with Windows switched over), keep the Python
+version as your daily one and try the Rust one next to it.
 
 ### What R2 does
 
@@ -38,12 +39,10 @@ Until R6, keep using the Python version day to day: the Rust one says so politel
   timers ("mets un minuteur de 10 minutes", "a 25 minute timer and remind me to drink water"), reminders ("remind me
   at 18:30 to call mom", "rappelle-moi dans 2 heures…"), objectives, "remember that…", "brief me", lock, show/hide,
   "open Chrome" / "ouvre Spotify et mets ma playlist Focus" (from `config\apps.yaml`), YouTube searches, the weather
-  for any town, "what's on my calendar tomorrow?" (your reminders until Google Calendar returns in R5).
+  for any town, "what's on my calendar tomorrow?".
 - **The brain**: anything else goes to the same model file (`models\qwen2.5-3b-instruct-q4_k_m.gguf`), run by
   llama.cpp inside `ultron.exe`, with the same butler prompt, your memories and the last messages. It loads in the
   background; the footer shows when it is ready.
-- Until R5: music opens Spotify's own search (as the Python version does when Spotify isn't connected), "search …"
-  opens the results in your browser, and volume, PC control and the phone answer that they come back in a later stage.
 - **Checked against the Python version**: `core/tests/golden/router.json` holds what the Python router answers and does
   for 465 phrases; the Rust router must give the same answer, word for word, and make the same calls. A check on
   GitHub keeps that file in step with `app/router.py`.
@@ -107,6 +106,35 @@ Until R6, keep using the Python version day to day: the Rust one says so politel
 - Not the same as Python: faster-whisper's extra noise filter (VAD) and hint words ("Spotify", "Rabat"…) have no
   equivalent in this Whisper; the endpointing already cuts the silence around what you say. Tell me if a word you use
   often comes out wrong.
+
+### What R5 does
+
+- **Spotify Premium**: "play Daft Punk", "mets ma playlist Focus", "next", "pause", "what's playing?", the music card
+  and its buttons. Same sign-in window as before (your Client ID, then Spotify's page opens once). If Spotify isn't
+  connected, isn't reachable or has no device, the media keys take over, as in the Python version.
+- **Volume and media keys**: "volume 40", "turn it up", "mute", the volume slider, play/pause/next/previous. The
+  volume is read and set directly (Windows Core Audio), the keys are real media keys.
+- **PC control**: "lock the PC", "take a screenshot" (Ultron hides itself for a moment, the picture goes to
+  `Pictures\Ultron`), "close Chrome" (process names and the never-close list from `config\apps.yaml`).
+- **Web search**: "search …", "cherche …", news first, then the web, then Wikipedia; the brain reads the snippets and
+  answers in a few sentences with the sources under the message, as before.
+- **Your phone (Telegram)**: the same set-up window (BotFather token, then the 6-digit code, only your chat is ever
+  answered). Write to your bot like you type in the dashboard; "send that to my phone", "find my phone" (three
+  alerts); reminders, calendar alerts and, if you turn it on in ⚙, the morning briefing reach the phone. A timer or a
+  search asked from the phone answers on the phone.
+- **Google Calendar**: the same set-up window (the `client_secret_….json` from your Downloads, then Google's page
+  opens once). "What's on my calendar tomorrow?", "add dentist tomorrow at 15:00 to my calendar" (with a pop-up
+  reminder on your phone), the agenda card, and "Sir, the dentist starts in 10 minutes".
+- **Your sign-ins carry over**: Rust uses the same files in `secrets\` as the Python version (`spotify.json`,
+  `spotify_token.json`, `telegram.json`, `google_client.json`, `google_token.json`), with the same fields.
+- **Checked against the Python version**: `core/tests/pc_web.rs`, `spotify.rs` and `phone_calendar.rs` are the cases
+  of `tests/test_music.py`, `test_search.py` and `test_phone_calendar.py`, with fake Spotify, Telegram, Google and
+  search servers answering like the real ones; song matching uses the same scoring as Python's `difflib` (checked
+  number for number).
+- **Not tried yet on real accounts**: the tests never touch the real Spotify, Telegram or Google, and the real
+  volume, keys and screenshot need your laptop. GitHub tries the real DuckDuckGo and Wikipedia on every push (step
+  *Live web search*; they sometimes refuse cloud machines, so that step never fails the build). Please try each one
+  once and tell me what doesn't work.
 
 ## Try it
 
