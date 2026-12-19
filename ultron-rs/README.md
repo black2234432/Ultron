@@ -200,8 +200,14 @@ it, with the same settings and data.
   - an English question got a French answer: the language to reply in is now said just before each question;
   - every answer re-read the whole system prompt (it held the time, so it changed every minute): the model now
     keeps what it has read between answers and only reads what is new; the time is in the note before the question;
-  - the dashboard took 6 s to appear because the brain, the voice and the ears loaded at the same moment: they now
-    start once the dashboard has loaded (5 s at most).
+  - the brain, the voice and the ears now start once the dashboard has loaded (5 s at most), and the brain reads
+    its instructions right after loading, so the first question only reads its own words.
+
+  On GitHub's machine (2 cores, set up as the laptop), before → after: first answer 8.3 s → 1.9 s, average answer
+  7.8 s → 5.0 s, answers in the right language 2/3 → 3/3. The dashboard is ready in 0.7 s once WebView2 has run
+  once on the PC; the very first start of WebView2 on a new Windows takes about 7.5 s before the page even loads
+  (`--check-window` shows where the time goes). Keeping the model's memory between answers costs about 0.65 GB
+  (Ultron uses 3.2 GB of the laptop's 8).
 - **Animations (24 fps):** a HUD ring around the orb (tick ring, counter-rotating arcs, a radar sweep while
   listening or thinking, bars that follow your voice and Ultron's) that draws itself in when the dashboard opens,
   and panels that slide in one after another. The 3D orb is capped at 24 fps (instead of 60: less work for the
