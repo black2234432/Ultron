@@ -3,7 +3,9 @@
 use crate::brain::Brain;
 use crate::guard::{Gatekeeper, Wake};
 use crate::listen::{Listener, SR};
+use crate::net::{Http, RealHttp};
 use crate::pc::Pc;
+use crate::spotify::Spotify;
 use crate::web::{self, Searcher, WebSearch};
 use crate::voice::Voice;
 use crate::briefing;
@@ -85,6 +87,11 @@ pub struct Ultron {
     hider: Mutex<Option<Box<dyn Fn(bool) + Send + Sync>>>,
     /// web search read aloud (step 7)
     web: RwLock<WebSearch>,
+    /// the internet for Spotify, Telegram and Google Calendar (a fake in tests)
+    http: Arc<dyn Http>,
+    /// Spotify Premium through its Web API (step 6)
+    spotify: Arc<Spotify>,
+    spotify_logged: AtomicBool,
 }
 
 fn arg_str(args: &[Value], i: usize) -> String {
@@ -107,6 +114,11 @@ fn err(e: &str) -> Value {
 
 impl Ultron {
     pub fn new(root: &Path, exe: &Path) -> anyhow::Result<Arc<Self>> {
+        Self::with_http(root, exe, Arc::new(RealHttp))
+    }
+
+    /// Like `new`, with another way to reach Spotify, Telegram and Google (tests: a fake internet).
+    pub fn with_http(root: &Path, exe: &Path, http: Arc<dyn Http>) -> anyhow::Result<Arc<Self>> {
         let settings = Settings::load(root)?;
         let defaults: Map<String, Value> = json!({
             "speak": settings.bool("ui.speak_replies", true), "sounds": true, "briefing": true,
@@ -134,13 +146,19 @@ impl Ultron {
         let apps = load_apps(root);
         let live = Live { mode: "bar".into(), locked, lock_reason: locked.then(|| "start".into()), next_timer: 1, ..Default::default() };
         let web = WebSearch::new(&cfg("search"), None);
-        Ok(Arc::new_cyclic(|me| Self {
+        let spotify = Spotify::new(&root.join("secrets"), &cfg("spotify"), http.clone());
+        Ok(Arc::new_cyclic(|me: &Weak<Ultron>| {
+            let (w1, w2) = (me.clone(), me.clone());
+            spotify.set_hooks(Box::new(move |url| if let Some(u) = w1.upgrade() { u.open(url) }),
+                              Box::new(move || if let Some(u) = w2.upgrade() { u.open("spotify:") }));
+            Self {
             root: root.to_path_buf(), exe: exe.to_path_buf(), settings, store, prefs, weather,
             live: Mutex::new(live), due: Mutex::new(()), sys: Mutex::new(sysinfo::System::new().ok()),
             brain, voice, listener, gate, wake_busy: AtomicBool::new(false), notify: Mutex::new(None), apps, opener: RwLock::new(Box::new(open_with_os)),
             me: me.clone(), pc: RwLock::new(Pc::system()), vol_cache: Mutex::new((0.0, json!({"level": null, "muted": null}))),
             hider: Mutex::new(None), web: RwLock::new(web),
-        }))
+            http, spotify, spotify_logged: AtomicBool::new(false),
+        }}))
     }
 
     /// Weather refresh and the timers / reminders loop (they fire even when the window is hidden).
@@ -216,6 +234,11 @@ impl Ultron {
         (self.opener.read())(target);
     }
 
+    /// Spotify (tests set how long to wait for the app to appear).
+    pub fn spotify(&self) -> &Arc<Spotify> {
+        &self.spotify
+    }
+
     /// Tests (and other systems) put their own PC control here.
     pub fn set_pc(&self, pc: Pc) {
         *self.pc.write() = pc;
@@ -283,14 +306,29 @@ impl Ultron {
             }
             "volume_set" => self.set_volume(Volume::Level(arg_f64(args, 0) as i64)),
             "volume_mute" => self.set_volume(Volume::Mute(args.first().is_some_and(truthy))),
-            "spotify_cancel" | "phone_cancel"
-            | "calendar_cancel" | "open_spotify_dashboard" => Value::Null,
-            "spotify_connect"
-            | "phone_connect" | "phone_test" | "calendar_connect" => err(NOT_YET),
-            "spotify_status" => json!({"connected": false, "redirect_uri": self.settings.str("spotify.redirect_uri", "http://127.0.0.1:8765/callback")}),
+            // Spotify (step 6): the set-up window
+            "spotify_status" => self.spotify.status(),
+            "spotify_connect" => if self.live.lock().locked { err("locked") } else { self.spotify.begin_connect(&s(0)) },
+            "spotify_connect_status" => {
+                let st = self.spotify.connect_status();
+                if st["stage"] == "done" && !self.spotify_logged.swap(true, Ordering::SeqCst) {
+                    self.store.log("music", "Spotify connected");
+                }
+                st
+            }
+            "spotify_cancel" => { self.spotify.cancel_connect(); Value::Null }
+            "spotify_disconnect" => {
+                self.spotify.disconnect();
+                self.spotify_logged.store(false, Ordering::SeqCst);
+                self.store.log("music", "Spotify disconnected");
+                ok()
+            }
+            "open_spotify_dashboard" => { self.open("https://developer.spotify.com/dashboard"); Value::Null }
+            "phone_cancel" | "calendar_cancel" => Value::Null,
+            "phone_connect" | "phone_test" | "calendar_connect" => err(NOT_YET),
             "phone_status" | "calendar_status" => json!({"connected": false}),
-            "spotify_connect_status" | "phone_pair_status" | "calendar_connect_status" => json!({"stage": "error", "error": NOT_YET}),
-            "spotify_disconnect" | "phone_disconnect" | "calendar_disconnect" => ok(),
+            "phone_pair_status" | "calendar_connect_status" => json!({"stage": "error", "error": NOT_YET}),
+            "phone_disconnect" | "calendar_disconnect" => ok(),
             _ => return Err(format!("unknown method: {method}")),
         })
     }
@@ -338,7 +376,11 @@ impl Ultron {
             "activity": self.store.recent_activity(&["app", "system", "phone", "security", "music", "pc", "calendar"], 5),
             "calendar": {"connected": false, "problem": null, "events": []},
             "phone": {"connected": false, "problem": null},
-            "music": {"connected": false},
+            "music": if locked { json!({}) } else {
+                let mut m = self.spotify.cached_now(5.0);
+                m["connected"] = json!(self.spotify.connected());
+                m
+            },
             "volume": self.volume_snapshot(),
             "brain": {"status": self.brain.status(), "model": self.brain.model_name()},
             "voice": self.voice.snapshot(),
@@ -979,8 +1021,21 @@ impl Context for Ultron {
     fn log(&self, kind: &str, text: &str) {
         self.store.log(kind, text);
     }
-    /// Spotify itself comes back in stage R5: until then, Spotify's own search (as Python does when not connected).
-    fn play_music(&self, query: &str, kind: Option<&str>, by: Option<&str>, _mine: bool) -> Value {
+    /// Play on Spotify. Not connected: open Spotify's own search for it instead.
+    fn play_music(&self, query: &str, kind: Option<&str>, by: Option<&str>, mine: bool) -> Value {
+        if self.spotify.connected() {
+            match self.spotify.play(query, kind, by, mine) {
+                Ok(mut res) => {
+                    let name = res["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Spotify").to_string();
+                    let by = res["by"].as_str().filter(|b| !b.is_empty()).map(|b| format!(" · {b}")).unwrap_or_default();
+                    self.store.log("music", &format!("♫ {name}{by}"));
+                    res["via"] = json!("spotify");
+                    return res;
+                }
+                Err(e) if e.code != "not_connected" => return err(&e.code),
+                Err(_) => {}
+            }
+        }
         if kind == Some("liked") {
             self.open("spotify:collection:tracks");
         } else {
@@ -991,7 +1046,26 @@ impl Context for Ultron {
         json!({"ok": true, "via": "search"})
     }
     /// pause | resume | toggle | next | prev | like | shuffle | now. Spotify first, media keys as backup.
-    fn music(&self, cmd: &str, _value: Option<bool>) -> Value {
+    fn music(&self, cmd: &str, value: Option<bool>) -> Value {
+        let mut cmd = cmd;
+        if self.spotify.connected() {
+            if cmd == "toggle" {
+                cmd = if self.spotify.cached_now(60.0)["playing"].as_bool().unwrap_or(false) { "pause" } else { "resume" };
+            }
+            let res = if cmd == "now" { self.spotify.now_playing() } else { self.spotify.control(cmd, value.map(Value::Bool)) };
+            match res {
+                Ok(mut r) => {
+                    r["ok"] = json!(true);
+                    r["via"] = json!("spotify");
+                    return r;
+                }
+                Err(e) if cmd == "pause" && e.code == "refused" => return json!({"ok": true, "via": "spotify"}), // already paused
+                Err(e) if !(media_key(cmd).is_some() && ["offline", "no_device", "not_connected", "auth"].contains(&e.code.as_str())) => {
+                    return err(&e.code);
+                }
+                Err(_) => {}
+            }
+        }
         if let Some(key) = media_key(cmd) {
             let ok = self.pc.read().key(key, 1);
             let mut out = json!({"ok": ok, "via": "keys"});

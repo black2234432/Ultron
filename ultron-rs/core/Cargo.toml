@@ -18,6 +18,11 @@ serde_json = "1.0.157"
 serde_yaml = "0.9.34"
 zip = { version = "9", default-features = false }  # data\voiceprint.npz, as numpy writes it
 sysinfo = "0.40.5"
+# signing in to Spotify and Google (PKCE) on this PC
+base64 = "0.23.1"
+getrandom = "0.4.4"
+sha2 = "0.11.3"
+url = "2.5.9"
 
 [dev-dependencies]
 tempfile = "3.27.0"
