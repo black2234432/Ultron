@@ -196,7 +196,12 @@ it, with the same settings and data.
   - `cargo audit`: no known vulnerabilities in the 575 libraries.
 - **Speed:** `ultron.exe --check-speed` times Ultron set up as your laptop (4 threads, the brain the spec
   detector picks for 8 GB): start, typed commands, and real answers from the brain (data\speed-check.txt). Run it on
-  your PC for your exact numbers; GitHub runs it on every push.
+  your PC for your exact numbers; GitHub runs it on every push. What its first run found, and fixed:
+  - an English question got a French answer: the language to reply in is now said just before each question;
+  - every answer re-read the whole system prompt (it held the time, so it changed every minute): the model now
+    keeps what it has read between answers and only reads what is new; the time is in the note before the question;
+  - the dashboard took 6 s to appear because the brain, the voice and the ears loaded at the same moment: they now
+    start once the dashboard has loaded (5 s at most).
 - **Animations (24 fps):** a HUD ring around the orb (tick ring, counter-rotating arcs, a radar sweep while
   listening or thinking, bars that follow your voice and Ultron's) that draws itself in when the dashboard opens,
   and panels that slide in one after another. The 3D orb is capped at 24 fps (instead of 60: less work for the
