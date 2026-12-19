@@ -477,6 +477,8 @@ mod tests {
         assert!(!p.key("next", 1) && !p.lock() && !p.key("nope", 1));
         assert!(!p.close_process(&["Spotify.exe".into()]));
         assert!(rec.keys.lock().is_empty());
+        // the real system: does nothing off Windows (on Windows it would really lock the PC)
+        #[cfg(not(windows))]
         assert!(!Pc::system().lock());
     }
 
