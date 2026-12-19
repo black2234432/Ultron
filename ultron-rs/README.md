@@ -152,7 +152,7 @@ version as your daily one and try the Rust one next to it.
   Threads = the real cores (up to 8). If the best one isn't downloaded, it takes the best one you have and says so
   under the brain's status.
 - `ultron.exe --check-specs` writes what it found and what it picked to `data\specs-check.txt`.
-  `python scripts\download_models.py --auto` downloads the one that fits (`--7b` for the big one).
+  `python scripts\download_models.py --auto` picks by memory only (`--7b` for the big one): on a PC with few cores, check `--check-specs` first.
 - A model of your own named in `brain.model_file` is always kept. `auto: false` under `brain:` in
   `config\settings.yaml` turns it off (then `model_file`, `threads` and `context` are used exactly as written).
 - The graphics chip isn't used: this build runs the brain on the processor (your UHD 620 wouldn't be faster).
