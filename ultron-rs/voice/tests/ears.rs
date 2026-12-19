@@ -127,7 +127,11 @@ fn whisper_writes_what_python_writes() {
         let want = r["whisper"].as_str().unwrap();
         let same = similarity(&text, want);
         let first = |t: &str| t.split_whitespace().next().unwrap_or("").trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
-        exact += (text == want) as usize;
+        // "identical" = the same words: punctuation and capitals don't change a command
+        // ("Ultron. Open Spotify." / "Ultron Open Spotify")
+        let words = |t: &str| t.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+        exact += (words(&text) == words(want)) as usize;
         assert!(same >= 0.9 || (!first(&text).is_empty() && first(&text) == first(want)),
                 "{name}: {text:?} vs python {want:?} ({same:.2})");
         // left to choose between French and English, it hears the right language in full sentences
@@ -137,7 +141,7 @@ fn whisper_writes_what_python_writes() {
         }
     }
     let clips = refs.keys().filter(|k| !k.starts_with('_')).count();
-    eprintln!("[ears] Whisper: {exact} of {clips} transcripts identical to Python's");
+    eprintln!("[ears] Whisper: {exact} of {clips} transcripts with the same words as Python's");
     assert!(exact + 2 >= clips, "only {exact} of {clips} identical");
 }
 
