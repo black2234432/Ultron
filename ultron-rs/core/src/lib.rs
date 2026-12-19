@@ -3,6 +3,7 @@
 pub mod autostart;
 pub mod brain;
 pub mod briefing;
+pub mod cloud;
 pub mod gcal;
 pub mod guard;
 pub mod i18n;

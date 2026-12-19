@@ -3,6 +3,7 @@
 //!
 //! The model itself is run by an `Engine` (the `ultron-brain` crate wraps llama.cpp). It loads in the
 //! background so the dashboard opens instantly; until then, and when the file is missing, Ultron says so politely.
+use crate::cloud::{Clouds, LOCAL};
 use crate::i18n::t;
 use chrono::{DateTime, Local};
 use parking_lot::Mutex;
@@ -65,7 +66,15 @@ pub struct Brain {
     status: Mutex<(&'static str, Option<String>)>, // not_installed | idle | loading | ready | error, and the error
     loader: Mutex<Option<Loader>>,
     engine: Mutex<Option<Box<dyn Engine>>>, // the lock = one generation at a time on a 4-core laptop
+    /// ChatGPT and Claude, asked in the order of settings.yaml (`ai.order`) around the brain on this PC
+    clouds: Mutex<Option<Arc<Clouds>>>,
+    /// who wrote the last answer: "chatgpt", "claude" or "local" ("" before the first)
+    last: Mutex<String>,
 }
+
+/// The most an internet AI may write for one answer (its thinking included). Replies stay short (the
+/// instructions ask for 1 to 3 sentences); this only stops a runaway answer.
+pub const CLOUD_TOKENS: u32 = 1500;
 
 impl Brain {
     pub fn new(path: PathBuf, threads: Option<usize>, ctx: u32) -> Arc<Self> {
@@ -74,7 +83,27 @@ impl Brain {
         Arc::new(Self {
             path: Mutex::new(path), download: Mutex::new(None), threads: threads.unwrap_or((cpus / 2).max(2)), ctx,
             status: Mutex::new((status, None)), loader: Mutex::new(None), engine: Mutex::new(None),
+            clouds: Mutex::new(None), last: Mutex::new(String::new()),
         })
+    }
+
+    /// ChatGPT and Claude (see cloud.rs). Without them only the brain on this PC answers.
+    pub fn set_clouds(&self, clouds: Arc<Clouds>) {
+        *self.clouds.lock() = Some(clouds);
+    }
+    pub fn clouds(&self) -> Option<Arc<Clouds>> {
+        self.clouds.lock().clone()
+    }
+    /// Who wrote the last answer: "chatgpt", "claude", "local", or "" before the first.
+    pub fn last_source(&self) -> String {
+        self.last.lock().clone()
+    }
+    /// Who answers next if nothing fails: the first AI in the order that can be asked now.
+    pub fn next_source(&self) -> String {
+        let Some(c) = self.clouds() else { return LOCAL.into() };
+        let st = c.status();
+        st.as_array().and_then(|a| a.iter().find(|v| v["id"] == LOCAL || v["state"] == "ready"))
+            .and_then(|v| v["id"].as_str()).unwrap_or(LOCAL).to_string()
     }
 
     /// The desktop app hands over llama.cpp here (tests hand over a fake).
@@ -185,10 +214,43 @@ impl Brain {
         out
     }
 
-    /// A reply from the model, or why there is none. Err = the model failed while answering.
+    /// A reply from the AIs in `ai.order`: ChatGPT, then Claude, then the brain on this PC (the default order).
+    /// An AI that can't answer (no key, no credit left, offline...) hands the question to the next one.
+    /// Err = the brain on this PC failed while answering.
     pub fn reply(&self, user_text: &str, lang: &str, history: &[Value], memory: &[String]) -> Result<String, String> {
+        let clouds = self.clouds();
+        let order: Vec<String> = clouds.as_ref().map(|c| c.order().to_vec()).unwrap_or_else(|| vec![LOCAL.into()]);
+        let mut why_not_local = None;
+        for id in &order {
+            if id == LOCAL {
+                match self.local_unavailable(lang) {
+                    Some(msg) => why_not_local = Some(msg),
+                    None => {
+                        *self.last.lock() = LOCAL.into();
+                        return self.local_reply(user_text, lang, history, memory);
+                    }
+                }
+            } else if let Some(c) = &clouds {
+                // the internet AIs have room for the whole conversation and every memory
+                let messages = Self::messages(user_text, lang, history, memory, &Local::now());
+                if let Ok(text) = c.ask_one(id, &messages, CLOUD_TOKENS) {
+                    *self.last.lock() = id.clone();
+                    return Ok(Self::or_nothing(text.trim(), lang));
+                }
+            }
+        }
+        Ok(why_not_local.unwrap_or_else(|| t(lang, "None of my AIs can answer right now, sir.",
+                                             "Aucune de mes IA ne peut répondre pour l'instant, monsieur.").into()))
+    }
+
+    fn or_nothing(text: &str, lang: &str) -> String {
+        if text.is_empty() { t(lang, "I'm afraid I have nothing to add, sir.", "Je n'ai rien à ajouter, monsieur.").into() } else { text.into() }
+    }
+
+    /// Why the brain on this PC can't answer yet (downloading, waking up, broken), or None if it can.
+    fn local_unavailable(&self, lang: &str) -> Option<String> {
         match self.status() {
-            "not_installed" => return Ok(match *self.download.lock() {
+            "not_installed" => Some(match *self.download.lock() {
                 Some(p) => if lang == "fr" {
                     format!("Je télécharge mon cerveau, monsieur : {p} %. En attendant, je gère déjà les minuteurs, \
                              rappels, objectifs, recherches et l'ouverture d'applications.")
@@ -203,15 +265,19 @@ impl Brain {
                      téléchargerai moi-même. En attendant, je gère déjà les minuteurs, rappels, objectifs, recherches et \
                      l'ouverture d'applications.").into(),
             }),
-            "loading" | "idle" => return Ok(t(lang, "One moment, sir. My brain is still waking up.",
-                                              "Un instant, monsieur. Mon cerveau est encore en train de se réveiller.").into()),
+            "loading" | "idle" => Some(t(lang, "One moment, sir. My brain is still waking up.",
+                                         "Un instant, monsieur. Mon cerveau est encore en train de se réveiller.").into()),
             "error" => {
                 let e = self.error().unwrap_or_default();
-                return Ok(if lang == "fr" { format!("Mon cerveau n'a pas pu démarrer, monsieur : {e}") }
-                          else { format!("My brain failed to start, sir: {e}") });
+                Some(if lang == "fr" { format!("Mon cerveau n'a pas pu démarrer, monsieur : {e}") }
+                     else { format!("My brain failed to start, sir: {e}") })
             }
-            _ => {}
+            _ => None,
         }
+    }
+
+    /// The brain on this PC answers.
+    fn local_reply(&self, user_text: &str, lang: &str, history: &[Value], memory: &[String]) -> Result<String, String> {
         let mut engine = self.engine.lock();
         let engine = engine.as_mut().ok_or("no engine")?;
         // too long for the model's memory: forget the oldest messages first, then the oldest saved memories
@@ -230,20 +296,31 @@ impl Brain {
                 Err(e) => return Err(format!("{e:#}")),
             }
         };
-        let text = text.trim();
-        Ok(if text.is_empty() { t(lang, "I'm afraid I have nothing to add, sir.", "Je n'ai rien à ajouter, monsieur.").into() } else { text.into() })
+        Ok(Self::or_nothing(text.trim(), lang))
     }
 
     /// A short spoken answer from web search snippets. None if the brain isn't ready.
     pub fn summarize(&self, question: &str, context: &str, lang: &str) -> Option<String> {
-        if self.status() != "ready" {
-            return None;
-        }
         let system = SEARCH_PROMPT.replace("{today}", &Local::now().format("%A %d %B %Y").to_string())
             .replace("{language}", if lang == "fr" { "French" } else { "English" })
             .replace("{title}", if lang == "fr" { "monsieur" } else { "sir" });
         let messages = [Msg { role: "system", content: system },
                         Msg { role: "user", content: format!("Question: {question}\n\nSearch results:\n{context}") }];
+        if let Some(c) = self.clouds() {
+            for id in c.order() {
+                if id == LOCAL {
+                    break;
+                }
+                if let Ok(text) = c.ask_one(id, &messages, CLOUD_TOKENS) {
+                    *self.last.lock() = id.clone();
+                    return Some(text.trim().to_string()).filter(|t| !t.is_empty());
+                }
+            }
+        }
+        if self.status() != "ready" {
+            return None;
+        }
+        *self.last.lock() = LOCAL.into();
         let mut engine = self.engine.lock();
         let out = engine.as_mut()?.chat(&messages, &SUMMARY).ok()?;
         let out = out.trim();

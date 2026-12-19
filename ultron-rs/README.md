@@ -214,6 +214,38 @@ it, with the same settings and data.
   UHD 620), and slows to 12 while the brain writes, so the answer gets the processor. Everything stops in the top
   bar, in a hidden window, and with Windows' "reduce animations" setting.
 
+### Who answers: ChatGPT, then Claude, then this PC
+
+Ultron asks the AIs in the order of `ai.order` in settings.yaml (default: ChatGPT, Claude, the brain on this PC).
+Click the **AI** chip at the top of the dashboard to paste the keys (platform.openai.com → API keys,
+console.anthropic.com → API keys). They stay in `secrets\ai.json`; `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` work
+too. An AI without a key is skipped.
+
+When an AI can't answer, the same question goes to the next one at once, and the AI is skipped for a while:
+
+| What happened | Skipped for | Ultron tells you |
+|---|---|---|
+| no credit left (OpenAI `insufficient_quota`, Anthropic "credit balance is too low" or a spend limit) | 1 hour, then tried again (and after a restart too) | "ChatGPT has no credit left, sir. Claude answers from now on." |
+| the key is refused | until you save a new key | "… refused my key, sir. Check it in the AI settings." |
+| the monthly token limit you set (`monthly_tokens`) | until the 1st of next month | "… reached the monthly limit set in my settings, sir." |
+| busy (rate limit, overloaded) | as long as it asks (1 min otherwise) | — |
+| no internet | 30 s | — |
+| it declined this one question | only this question | — |
+
+When neither ChatGPT nor Claude can answer, the brain on this PC does: no internet, no key, no cost. Web search
+summaries follow the same order. The dashboard's AI window shows each AI's state, tokens used this month, a
+**Test** button, and which one answers now (also in the chip and the footer). `ultron.exe --check` lists the order.
+
+- Models: `chat-latest` for ChatGPT (the model ChatGPT itself uses; `gpt-6.3-astra` is OpenAI's model for
+  production apps) and `claude-opus-5-5` for Claude, with little thinking so it answers quickly. Change them in
+  settings.yaml. If Claude declines a question for safety reasons, Anthropic's server asks the fallback model it
+  picks for that kind of question.
+- Privacy: with a key saved, your messages, the conversation so far and your memories go to that company to get
+  the answer (OpenAI is asked not to store it: `store: false`). Remove the keys to keep everything on this PC.
+- Not tested live: the real OpenAI and Anthropic servers (unreachable from where this was built). The requests and
+  every error are tested against copies of their replies (`core/tests/ai_chain.rs`); the first real answer on your
+  PC is the live test (**Test** button).
+
 ## Try it
 
 **Without building anything:** every push builds `ultron.exe` on GitHub's Windows machines. Open the repository's

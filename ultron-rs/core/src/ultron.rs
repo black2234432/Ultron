@@ -1,6 +1,7 @@
 //! The bridge the dashboard talks to: every `api.method(...)` call in app.js lands in `Ultron::call`.
 //! Port of app/api.py. Parts not rebuilt in Rust yet answer "not connected / off" so the dashboard stays calm.
 use crate::brain::Brain;
+use crate::cloud::Clouds;
 use crate::guard::{Gatekeeper, Wake};
 use crate::listen::{Listener, SR};
 use crate::net::{Http, RealHttp};
@@ -208,7 +209,19 @@ impl Ultron {
             _ => vec!["reminders".into(), "calendar".into()],
         };
         let cal = GoogleCalendar::new(&root.join("secrets"), &cfg("calendar"), http.clone());
+        // ChatGPT first, then Claude when ChatGPT's credit is used up, then the brain on this PC (ai: in settings.yaml)
+        let clouds = Clouds::new(root, &cfg("ai"), http.clone());
+        brain.set_clouds(clouds.clone());
         Ok(Arc::new_cyclic(|me: &Weak<Ultron>| {
+            let w0 = me.clone();
+            clouds.on_notice(Box::new(move |_, sentence| if let Some(u) = w0.upgrade() {
+                let next = u.brain.next_source();
+                let who = u.ai_label(&next);
+                let who = who.get(..1).map(|f| f.to_uppercase() + &who[1..]).unwrap_or(who);
+                let then = format!("{sentence} {who} answers from now on.");
+                u.store.add_message("ultron", &then, "system", None, "en");
+                u.store.log("ai", &then);
+            }));
             let (w1, w2) = (me.clone(), me.clone());
             spotify.set_hooks(Box::new(move |url| if let Some(u) = w1.upgrade() { u.open(url) }),
                               Box::new(move || if let Some(u) = w2.upgrade() { u.open("spotify:") }));
@@ -568,6 +581,14 @@ impl Ultron {
                 self.store.log("phone", "Phone disconnected");
                 ok()
             }
+            // ChatGPT, Claude, then the brain on this PC
+            "ai_status" => self.ai_status(),
+            "ai_set_key" => match self.brain.clouds().map(|c| c.set_key(&s(0), &s(1))) {
+                Some(Ok(())) => json!({"ok": true, "ai": self.ai_status()}),
+                Some(Err(e)) => err(&e),
+                None => err("unknown"),
+            },
+            "ai_test" => self.ai_test(&s(0)),
             "phone_test" => json!({"ok": self.phone.send("Ultron here, sir. This is a test. · Ultron, monsieur. Ceci est un test.")}),
             // Google Calendar (step 8): the set-up window
             "calendar_status" => self.cal.status(),
@@ -641,7 +662,8 @@ impl Ultron {
                 m
             },
             "volume": self.volume_snapshot(),
-            "brain": {"status": self.brain.status(), "model": self.brain.model_name(), "note": self.specs["note"]},
+            "brain": {"status": self.brain.status(), "model": self.brain.model_name(), "note": self.specs["note"],
+                      "source": self.brain.last_source(), "next": self.brain.next_source()},
             "setup": self.setup.get(),
             "voice": self.voice.snapshot(),
             "listen": self.listener.snapshot(),
@@ -650,6 +672,34 @@ impl Ultron {
             "speak": self.prefs.get_bool("speak"),
             "sounds": self.prefs.get_bool("sounds"),
         })
+    }
+
+    /// The name said to the owner for an AI: "ChatGPT", "Claude", "the brain on this PC".
+    pub fn ai_label(&self, id: &str) -> String {
+        self.brain.clouds().map(|c| c.label(id)).unwrap_or_else(|| "the brain on this PC".into())
+    }
+
+    /// Each AI in the order they're asked, with what state it is in; and who answered last.
+    pub fn ai_status(&self) -> Value {
+        let mut list = self.brain.clouds().map(|c| c.status()).unwrap_or_else(|| json!([{"id": "local", "label": "This PC"}]));
+        if let Some(a) = list.as_array_mut() {
+            for v in a.iter_mut().filter(|v| v["id"] == "local") {
+                v["state"] = json!(match self.brain.status() { "ready" => "ready", "not_installed" => "not_installed",
+                                                              "error" => "error", _ => "loading" });
+                v["model"] = json!(self.brain.model_name());
+            }
+        }
+        json!({"order": list, "source": self.brain.last_source(), "next": self.brain.next_source()})
+    }
+
+    /// One short question to one AI, now, even if it was skipped for a while: does its key work, is there credit?
+    fn ai_test(&self, id: &str) -> Value {
+        let Some(c) = self.brain.clouds() else { return err("unknown") };
+        let messages = [crate::brain::Msg { role: "user", content: "Reply with the single word: ready".into() }];
+        match c.test(id, &messages) {
+            Ok(text) => json!({"ok": true, "text": text, "ai": self.ai_status()}),
+            Err((why, detail)) => json!({"ok": false, "error": why, "detail": detail, "ai": self.ai_status()}),
+        }
     }
 
     /// The speakers' level for the dashboard, read at most every 2 seconds.
@@ -1256,6 +1306,8 @@ pub fn link(which: &str) -> Option<&'static str> {
         "g_auth" => "https://console.cloud.google.com/auth/overview",
         "g_clients" => "https://console.cloud.google.com/auth/clients",
         "g_calendar" => "https://calendar.google.com",
+        "openai_keys" => "https://platform.openai.com/api-keys",
+        "anthropic_keys" => "https://console.anthropic.com/settings/keys",
         _ => return None,
     })
 }

@@ -290,7 +290,11 @@ function renderFooter() {
   $("#ftSys").textContent = s.cpu != null ? `CPU ${Math.round(s.cpu)}% · RAM ${s.ram_used}/${s.ram_total} GB` : "CPU — · RAM —";
   const b = state.brain || {};
   const label = { ready: b.model, loading: "brain loading…", not_installed: "brain not installed · run setup", error: "brain error", idle: "brain idle" }[b.status] || b.status;
-  $("#ftBrain").innerHTML = `<i class="dot ${b.status === "ready" ? "" : "dim"}"></i>${esc(label)} · ${state.memory_count || 0} memories`;
+  const AI_NAME = { chatgpt: "ChatGPT", claude: "Claude", local: "This PC" };
+  const said = b.source && b.source !== "local" ? ` · last answer ${AI_NAME[b.source] || b.source}` : "";
+  const on = b.status === "ready" || (b.next && b.next !== "local");
+  $("#ftBrain").innerHTML = `<i class="dot ${on ? "" : "dim"}"></i>${esc(label)}${esc(said)} · ${state.memory_count || 0} memories`;
+  renderAiChip();
   const v = state.voice || {};
   const vl = { ready: "Deep voice · FR + EN", loading: "Voice loading…", not_installed: "Deep voice not installed · run setup", error: "Voice error", off: "Voice off", idle: "Voice idle" }[v.status] || "Voice —";
   $("#ftVoice").innerHTML = `<i class="dot ${v.status === "ready" ? "" : "dim"}"></i>${esc(vl)}`;
@@ -872,6 +876,122 @@ function makeSetup(key, o) {
   return { open, close, go, isOpen: () => document.body.classList.contains(`${key}-open`) };
 }
 
+/* ------------------------------------------------------------------ AI: ChatGPT, then Claude, then this PC */
+const AI_LABEL = { chatgpt: "ChatGPT", claude: "Claude", local: "This PC" };
+function renderAiChip() {
+  const b = state.brain || {}, next = b.next || "local";
+  const ok = next !== "local" || b.status === "ready";
+  const html = `<i class="dot ${ok ? "" : "dim"}"></i>AI · ${esc(AI_LABEL[next] || next)}`;
+  const chip = $("#chipAi");
+  if (chip.innerHTML !== html) chip.innerHTML = html;
+  chip.title = next === "local" ? "The brain on this PC answers. Click to add ChatGPT or Claude."
+    : `${AI_LABEL[next]} answers. If it can't, the next AI in the list does.`;
+}
+const AI_STATES = {
+  ready: ["Ready", "ok"], no_key: ["No key", ""], no_credit: ["No credit", "bad"], bad_key: ["Key refused", "bad"],
+  busy: ["Busy", "bad"], offline: ["Offline", "bad"], limit: ["Monthly limit", "bad"], error: ["Error", "bad"],
+  loading: ["Waking up", ""], not_installed: ["Not installed", "bad"],
+};
+const AI_ERRORS = {
+  bad_key: "THAT DOESN'T LOOK LIKE AN API KEY · COPY THE WHOLE KEY", locked: "UNLOCK ULTRON FIRST", no_key: "SAVE A KEY FIRST",
+  no_credit: "NO CREDIT LEFT ON THAT ACCOUNT", offline: "I CAN'T REACH IT · CHECK THE INTERNET", busy: "IT'S BUSY · TRY AGAIN IN A MINUTE",
+  declined: "IT DECLINED TO ANSWER", error: "IT ANSWERED WITH AN ERROR",
+};
+const AI_KEY_HELP = {
+  chatgpt: ["platform.openai.com → API keys (starts with sk-)", "openai_keys"],
+  claude: ["console.anthropic.com → API keys (starts with sk-ant-)", "anthropic_keys"],
+};
+const tokens = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n || 0);
+const wait = (s) => s >= 86400 ? `${Math.round(s / 86400)} d` : s >= 3600 ? `${Math.round(s / 3600)} h` : s >= 60 ? `${Math.round(s / 60)} min` : `${Math.round(s)} s`;
+function renderAi(st) {
+  const list = $("#aiList");
+  const typing = {};
+  list.querySelectorAll(".sp-input").forEach((i) => { typing[i.dataset.id] = i.value; });
+  const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.id : null;
+  list.innerHTML = (st.order || []).map((a, i) => {
+    const [txt, cls] = AI_STATES[a.state] || [a.state || "—", ""];
+    const extra = a.state === "busy" || a.state === "offline" || a.state === "no_credit" || a.state === "limit"
+      ? (a.retry_in > 0 && a.retry_in < 1e8 ? ` · retry in ${wait(a.retry_in)}` : "") : "";
+    if (a.id === "local") {
+      return `<div class="ai-row ${st.next === "local" ? "now" : ""}"><div class="ai-head"><b>${i + 1}</b>
+        <span><strong>This PC</strong><small>${esc(a.model || "local brain")} · no internet needed · free</small></span>
+        <em class="ai-state ${cls}">${esc(txt)}</em></div></div>`;
+    }
+    const [help, link] = AI_KEY_HELP[a.id] || ["", ""];
+    const used = `${tokens(a.tokens_month)} tokens this month${a.monthly_limit ? ` / ${tokens(a.monthly_limit)}` : ""}`;
+    return `<div class="ai-row ${st.next === a.id ? "now" : ""}" data-id="${esc(a.id)}"><div class="ai-head"><b>${i + 1}</b>
+        <span><strong>${esc(a.label)}</strong><small>${esc(a.model)} · ${esc(used)}</small></span>
+        <em class="ai-state ${cls}">${esc(txt + extra)}</em></div>
+      <div class="ai-key">
+        <input class="sp-input" type="password" data-id="${esc(a.id)}" maxlength="300" autocomplete="off" spellcheck="false"
+          placeholder="${a.has_key ? "Key saved · paste to replace" : esc(help)}">
+        <button class="vbtn small" data-act="save" type="button">Save</button>
+        ${a.has_key ? `<button class="vbtn small" data-act="test" type="button">Test</button>
+        <button class="vbtn small" data-act="remove" type="button">Remove</button>`
+          : `<button class="vbtn small" data-link-ai="${esc(link)}" type="button">Get a key</button>`}
+      </div>
+      <div class="ai-detail">${a.state !== "ready" && a.state !== "no_key" ? esc(a.detail || "") : ""}</div></div>`;
+  }).join("");
+  list.querySelectorAll(".sp-input").forEach((i) => {
+    if (typing[i.dataset.id]) i.value = typing[i.dataset.id];
+    if (focused === i.dataset.id) i.focus();
+  });
+}
+let aiTimer = null;
+async function refreshAi() {
+  if (!document.body.classList.contains("aim-open")) return;
+  renderAi(await api.ai_status());
+  aiTimer = setTimeout(refreshAi, 3000);
+}
+function openAi() {
+  if (state.locked) return;
+  if (typeof api.ai_status !== "function") { toast("ChatGPT and Claude come with the Rust version, sir."); return; }
+  $("#aimErr").textContent = "";
+  $("#aiList").innerHTML = "";
+  document.body.classList.add("aim-open");
+  clearTimeout(aiTimer);
+  refreshAi();
+}
+function closeAi() { clearTimeout(aiTimer); document.body.classList.remove("aim-open"); }
+async function aiAction(id, act, btn) {
+  const input = $(`#aiList .sp-input[data-id="${id}"]`);
+  $("#aimErr").textContent = "";
+  if (act === "test") {
+    btn.disabled = true; btn.textContent = "…";
+    const r = await api.ai_test(id);
+    btn.disabled = false; btn.textContent = "Test";
+    if (r.ai) renderAi(r.ai);
+    if (r.ok) toast(`${AI_LABEL[id]} answered: “${String(r.text || "").slice(0, 80)}”`);
+    else $("#aimErr").textContent = `${AI_LABEL[id].toUpperCase()}: ${AI_ERRORS[r.error] || String(r.error || "ERROR").toUpperCase()}`;
+  } else {
+    const key = act === "remove" ? "" : (input ? input.value.trim() : "");
+    if (act === "save" && !key) { if (input) input.focus(); return; }
+    const r = await api.ai_set_key(id, key);
+    if (!r.ok) { $("#aimErr").textContent = AI_ERRORS[r.error] || String(r.error || "ERROR").toUpperCase(); return; }
+    if (input) input.value = "";
+    renderAi(r.ai);
+    toast(act === "remove" ? `${AI_LABEL[id]} key removed, sir.` : `${AI_LABEL[id]} key saved, sir.`);
+  }
+  await tick();
+}
+function bindAi() {
+  $("#chipAi").addEventListener("click", openAi);
+  $("#aimClose").addEventListener("click", closeAi);
+  $("#aim").addEventListener("click", (e) => { if (e.target.id === "aim") closeAi(); });
+  $("#aiList").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.linkAi) return api.open_link(b.dataset.linkAi);
+    const row = b.closest(".ai-row");
+    if (row && b.dataset.act) aiAction(row.dataset.id, b.dataset.act, b);
+  });
+  $("#aiList").addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter" && e.target.classList.contains("sp-input")) { e.preventDefault(); aiAction(e.target.dataset.id, "save"); }
+    if (e.key === "Escape") closeAi();
+  });
+}
+
 /* step 9: settings (gear button) */
 const SET_ERRORS = {
   windows_only: "STARTING WITH WINDOWS ONLY WORKS ON WINDOWS",
@@ -977,6 +1097,7 @@ function bindSetups() {
 function bindUI() {
   bindSetups();
   bindSettings();
+  bindAi();
   $("#bar").addEventListener("click", expand);
   $("#orb").addEventListener("click", () => { if (document.body.classList.contains("speaking")) stopSpeaking(); });
   $("#btnMin").addEventListener("click", collapse);
@@ -1033,6 +1154,7 @@ function bindUI() {
     if (document.body.classList.contains("spm-open")) { if (e.key === "Escape") closeSpotify(); return; }
     for (const m of [phoneSetup, calSetup]) if (m.isOpen()) { if (e.key === "Escape") m.close(); return; }
     if (document.body.classList.contains("setm-open")) { if (e.key === "Escape") closeSettings(); return; }
+    if (document.body.classList.contains("aim-open")) { if (e.key === "Escape") closeAi(); return; }
     if (document.body.classList.contains("locked") && mode === "full") {
       if (e.key === "Enter") { e.preventDefault(); pinKey("ok"); }
       else if (e.key === "Backspace") { e.preventDefault(); pinKey("del"); }
@@ -1093,7 +1215,8 @@ class DemoApi {
       searches: this.searches,
       activity: [{ text: "Opened Spotify", ts: now - 355 }, { text: "From your phone: remind me at 18:00…", ts: now - 2400 }, { text: "Unknown voice → ignored", ts: now - 6000 }, { text: "Started with Windows", ts: now - 9800 }],
       phone: { connected: this.phone, problem: null }, calendar: { connected: this.gcal, problem: null, events: this.gcal ? this.events : [] },
-      brain: { status: "ready", model: "qwen2.5-3b-instruct-q4_k_m" }, memory_count: 12,
+      brain: { status: "ready", model: "qwen2.5-3b-instruct-q4_k_m", source: this.aiKeys.chatgpt ? "chatgpt" : "local",
+        next: this.aiKeys.chatgpt ? "chatgpt" : this.aiKeys.claude ? "claude" : "local" }, memory_count: 12,
       voice: { status: "ready", voices: { en: "en_GB-alan-medium", fr: "fr_FR-tom-medium" } },
       listen: { status: "ready", state: "idle", model: "small" },
       guard: { status: "ready", enrolled: this.enrolled, id_on: this.enrolled, kws: true, enrolling: false },
@@ -1167,6 +1290,20 @@ class DemoApi {
   }
   async open_source() {} async open_link() {}
   async phone_status() { return { connected: this.phone, bot: "UltronHomeBot" }; }
+  get aiKeys() { return this._ai || (this._ai = { chatgpt: false, claude: false }); }
+  async ai_status() {
+    const k = this.aiKeys, next = k.chatgpt ? "chatgpt" : k.claude ? "claude" : "local";
+    const one = (id, label, model, t) => ({ id, label, model, has_key: k[id], state: k[id] ? "ready" : "no_key", detail: "",
+      retry_in: 0, tokens_month: k[id] ? t : 0, monthly_limit: 0 });
+    return { order: [one("chatgpt", "ChatGPT", "chat-latest", 48200), one("claude", "Claude", "claude-opus-5-5", 9100),
+      { id: "local", label: "This PC", state: "ready", model: "qwen2.5-3b-instruct-q4_k_m" }], source: next, next };
+  }
+  async ai_set_key(id, key) {
+    if (key && key.length < 20) return { ok: false, error: "bad_key" };
+    this.aiKeys[id] = !!key;
+    return { ok: true, ai: await this.ai_status() };
+  }
+  async ai_test(id) { return this.aiKeys[id] ? { ok: true, text: "Ready, sir.", ai: await this.ai_status() } : { ok: false, error: "no_key" }; }
   async phone_connect(tok) {
     if (!/^\d{5,12}:[\w-]{30,50}$/.test(tok)) return { ok: false, error: "bad_token" };
     this.phAt = Date.now(); return { ok: true, code: "482913", bot: "UltronHomeBot", link: "https://t.me/UltronHomeBot?start=482913" };

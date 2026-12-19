@@ -8,6 +8,7 @@ use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 const HF: &str = "https://huggingface.co";
@@ -329,6 +330,14 @@ pub fn health(root: &Path, settings: &crate::settings::Settings, s: &Specs, plan
     let (using, note) = specs::pick_model(&root.join("models"), &configured, plan);
     out.push(format!("brain: {} ({})", using, ok(root.join("models").join(&using).is_file())));
     out.push(format!("  best for this PC: {} ({})", plan.model.label, plan.why));
+    // who answers: ChatGPT, then Claude, then this PC (nothing is sent: this only reads the saved keys)
+    let clouds = crate::cloud::Clouds::new(root, &serde_json::to_value(settings.get("ai")).unwrap_or(Value::Null), Arc::new(crate::net::RealHttp));
+    let order: Vec<String> = clouds.status().as_array().map(|a| a.iter().map(|v| {
+        let id = v["id"].as_str().unwrap_or("");
+        if id == crate::cloud::LOCAL { "this PC".to_string() }
+        else { format!("{} ({})", v["label"].as_str().unwrap_or(id), v["state"].as_str().unwrap_or("?").replace('_', " ")) }
+    }).collect()).unwrap_or_default();
+    out.push(format!("AI order: {}", order.join(", then ")));
     if let Some(n) = note {
         out.push(format!("  note: {n}"));
     }

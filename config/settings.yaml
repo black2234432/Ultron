@@ -22,6 +22,19 @@ brain:
   # false = use exactly model_file, threads and context above. The Python version ignores this.
   auto: true
 
+ai:
+  # Rust version: who answers, in this order. ChatGPT first; when its credit runs out (or its key is refused,
+  # or it's busy), Claude; when Claude can't either, the brain on this PC (local), which needs no internet.
+  # Save the keys in the dashboard (AI chip at the top). They stay in secrets\ai.json on this PC.
+  # Without a key an AI is simply skipped. The Python version ignores this section.
+  order: [chatgpt, claude, local]
+  chatgpt:
+    model: "chat-latest"        # the model ChatGPT uses; e.g. "gpt-6.3-astra" for OpenAI's production model
+    monthly_tokens: 0           # 0 = no limit of your own; e.g. 2000000 stops using it after 2M tokens a month
+  claude:
+    model: "claude-opus-5-5"
+    monthly_tokens: 0
+
 voice:
   # Deep voice (step 3). Files live in models/voices/ (setup.bat downloads them).
   enabled: true
