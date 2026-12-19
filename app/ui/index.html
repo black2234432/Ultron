@@ -71,6 +71,7 @@
         <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span><span class="ring r4"></span>
         <span class="glass-sphere"><span class="core"></span><span class="sheen"></span></span>
         <span class="orb-letter">U</span>
+        <canvas id="hudCanvas"></canvas>
         <canvas id="orbCanvas"></canvas>
       </div>
       <div class="orb-state"><div class="wave" id="waveL"></div><span id="orbState">STANDING BY</span><div class="wave" id="waveR"></div></div>
@@ -229,7 +230,7 @@
     <input class="sp-input" id="tgmToken" placeholder="Bot token" maxlength="60" autocomplete="off" spellcheck="false">
     <div class="vid-prompt sp-msg" id="tgmMsg"></div>
     <div class="sp-pair" id="tgmPair">
-      <span>In Telegram, open <em id="tgmBot">your bot</em> and press <em>Start</em>, or send it this code:</span>
+      <span>In Telegram, open <em id="tgmBot">your bot</em>, press <em>Start</em>, then send it this code:</span>
       <code id="tgmCode">------</code>
       <button class="vbtn small" data-link="bot" type="button">Open my bot</button>
     </div>
@@ -302,6 +303,7 @@
 </div>
 
 <script src="crystal.js"></script>
+<script src="hud.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

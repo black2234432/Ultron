@@ -158,7 +158,7 @@ pub fn clean_text(text: &str, lang: &str) -> String {
     let t = EMOJI.replace_all(text, "");
     let t = MARKS.replace_all(&t, " ");
     let t = LINK.replace_all(&t, "");
-    let mut t = t.replace(['«', '»'], "").replace('·', ",").replace('→', ",");
+    let mut t = t.replace(['«', '»'], "").replace(['·', '→'], ",");
     if lang == "fr" {
         t = TIME
             .replace_all(&t, |c: &regex::Captures| {

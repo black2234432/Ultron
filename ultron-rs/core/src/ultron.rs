@@ -31,6 +31,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
+/// What the dashboard may still call while Ultron is locked.
+const LOCKED_OK: &[&str] = &[
+    "get_state", "greeting", "send_message", "lock", "unlock", "set_pin", "has_pin", "expand", "collapse", "quit",
+    "say", "stop_speaking", "voice_level", "start_listening", "stop_listening", "cancel_listening", "listen_status",
+    "media_button", "volume_set", "volume_mute",
+];
+
 pub use crate::router::{is_briefing, strip_wake};
 
 #[derive(Clone)]
@@ -87,6 +94,9 @@ pub struct Ultron {
     /// R6: what ultron.exe is downloading by itself
     setup: Arc<Progress>,
     setup_busy: AtomicBool,
+    /// when Ultron started, and when the dashboard first asked for its state (ms after the start)
+    born: std::time::Instant,
+    ui_ready: std::sync::OnceLock<f64>,
     brain: Arc<Brain>,
     voice: Arc<Voice>,
     /// the ears: speech to text (listen:), the wake word and voice ID (wake:, voice_id:)
@@ -207,6 +217,7 @@ impl Ultron {
             root: root.to_path_buf(), exe: exe.to_path_buf(), settings, store, prefs, weather,
             specs: json!({"pc": specs.to_json(), "best": plan.to_json(), "using": model, "note": note}),
             plan, setup: Arc::new(Progress::default()), setup_busy: AtomicBool::new(false),
+            born: std::time::Instant::now(), ui_ready: std::sync::OnceLock::new(),
             live: Mutex::new(live), due: Mutex::new(()), sys: Mutex::new(sysinfo::System::new().ok()),
             brain, voice, listener, gate, wake_busy: AtomicBool::new(false), notify: Mutex::new(None), apps, opener: RwLock::new(Box::new(open_with_os)),
             me: me.clone(), pc: RwLock::new(Pc::system()), vol_cache: Mutex::new((0.0, json!({"level": null, "muted": null}))),
@@ -323,6 +334,11 @@ impl Ultron {
         }
     }
 
+    /// How long after the start the dashboard was up and talking to Ultron (ms), once it is.
+    pub fn ui_ready_ms(&self) -> Option<f64> {
+        self.ui_ready.get().copied()
+    }
+
     /// The downloads, for the dashboard.
     pub fn setup_progress(&self) -> Value {
         self.setup.get()
@@ -428,8 +444,15 @@ impl Ultron {
     pub fn call(&self, method: &str, args: &[Value]) -> Result<Value, String> {
         let s = |i| arg_str(args, i);
         let id = |i| arg_f64(args, i) as i64;
+        // locked: only what it takes to unlock (PIN, your voice) and harmless controls; the rest waits for the PIN
+        if self.live.lock().locked && !LOCKED_OK.contains(&method) {
+            return Ok(err("locked"));
+        }
         Ok(match method {
-            "get_state" => self.get_state(id(0)),
+            "get_state" => {
+                self.ui_ready.get_or_init(|| self.born.elapsed().as_secs_f64() * 1000.0);
+                self.get_state(id(0))
+            }
             "greeting" => self.greeting(),
             "send_message" => self.send_message(&s(0), args.get(1).and_then(|v| v.as_str()).unwrap_or("typed")),
             // lock and PIN
@@ -461,7 +484,6 @@ impl Ultron {
             "open_source" => { let u = s(0); if u.starts_with("https://") || u.starts_with("http://") { self.open(&u); } Value::Null }
             // window: handled by the desktop app before it reaches here
             "expand" | "collapse" | "quit" => Value::Null,
-            // ---- not rebuilt in Rust yet: calm answers so every card and window keeps working
             // the deep voice: false = not available, the dashboard then uses the browser's voice
             "say" => { let lang = s(1); json!(self.voice.say(&s(0), if lang.is_empty() { "en" } else { &lang })) }
             "stop_speaking" => { self.voice.stop(); Value::Null }
@@ -575,13 +597,14 @@ impl Ultron {
             "has_pin": self.has_pin(),
             "pin_blocked_for": (block - t_now).max(0.0).round(),
             "timers": timers,
-            "objectives": self.store.objectives_today(),
-            "reminders": self.store.upcoming_reminders(8),
+            "objectives": if locked { json!([]) } else { json!(self.store.objectives_today()) },
+            "reminders": if locked { json!([]) } else { json!(self.store.upcoming_reminders(8)) },
             "messages": if locked { json!([]) } else { json!(self.store.messages_after(after, 60)) },
             "events": if locked { json!([]) } else { json!(events) },
             "weather": self.weather.snapshot(),
-            "searches": self.store.recent_searches(4),
-            "activity": self.store.recent_activity(&["app", "system", "phone", "security", "music", "pc", "calendar"], 5),
+            "searches": if locked { json!([]) } else { json!(self.store.recent_searches(4)) },
+            "activity": if locked { json!([]) } else {
+                json!(self.store.recent_activity(&["app", "system", "phone", "security", "music", "pc", "calendar"], 5)) },
             "calendar": {"connected": self.cal.connected(), "problem": self.cal.problem(),
                          "events": if locked { json!([]) } else { json!(self.cal.cached()) }},
             "phone": {"connected": self.phone.connected(), "problem": self.phone.status()["problem"]},

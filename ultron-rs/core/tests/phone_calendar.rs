@@ -704,3 +704,66 @@ fn questions_that_are_not_calendar_or_phone() {
     assert_eq!(t.say("add objective read 30 pages")["action"], "objective added");
     assert_eq!(t.say("remind me at 18:30 on my phone to call mom")["action"], "reminder 18:30");
 }
+
+#[test]
+fn pressing_start_without_the_code_asks_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTelegram::default();
+    let tg = telegram(dir.path(), &fake);
+    let code = tg.begin_pair(TOKEN)["code"].as_str().unwrap().to_string();
+    // the bot found by search in Telegram: Start sends a bare /start
+    fake.push("/start");
+    tg.poll_once(0).unwrap();
+    assert!(!tg.connected());
+    assert!(fake.sent().last().unwrap().starts_with("To connect, send me the 6-digit code"));
+    // typed with a space, as it reads on the screen
+    fake.push(&format!("{} {}", &code[..3], &code[3..]));
+    tg.poll_once(0).unwrap();
+    assert!(tg.connected() && tg.chat_id() == Some(OWNER));
+    assert!(fake.sent().last().unwrap().contains("connected to your phone"));
+}
+
+#[test]
+fn guessing_the_code_stops_after_five_tries() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeTelegram::default();
+    let tg = telegram(dir.path(), &fake);
+    let code = tg.begin_pair(TOKEN)["code"].as_str().unwrap().to_string();
+    let wrong = if code == "123456" { "654321" } else { "123456" };
+    for _ in 0..5 {
+        fake.push_full(wrong, 66, "Guess", "private", 0.0);
+    }
+    tg.poll_once(0).unwrap();
+    assert!(fake.sent().last().unwrap().starts_with("Too many wrong codes"));
+    fake.push_full(&code, 66, "Guess", "private", 0.0); // even the right code: too late for that chat
+    tg.poll_once(0).unwrap();
+    assert!(!tg.connected());
+    fake.push(&code); // the owner's own chat still can
+    tg.poll_once(0).unwrap();
+    assert!(tg.connected() && tg.chat_id() == Some(OWNER));
+}
+
+#[test]
+fn a_webhook_on_the_bot_is_removed() {
+    struct Hooked(FakeTelegram, Mutex<bool>);
+    impl Http for Hooked {
+        fn request(&self, req: &Req) -> Result<(u16, Value), Offline> {
+            if req.url.ends_with("/deleteWebhook") {
+                *self.1.lock().unwrap() = false;
+            } else if req.url.ends_with("/getUpdates") && *self.1.lock().unwrap() {
+                return Ok((409, json!({"ok": false, "description": "Conflict: can't use getUpdates method while webhook is active"})));
+            }
+            self.0.answer(req)
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("telegram.json"), json!({"token": TOKEN, "bot": "b", "chat_id": OWNER}).to_string()).unwrap();
+    let fake = FakeTelegram::default();
+    let http = Arc::new(Hooked(fake.clone(), Mutex::new(true)));
+    let tg = Telegram::new(dir.path(), &json!({}), http.clone());
+    tg.start();
+    fake.push("/start");
+    wait_until(|| fake.sent().iter().any(|t| t.starts_with("At your service")));
+    tg.stop();
+    assert!(!*http.1.lock().unwrap());
+}

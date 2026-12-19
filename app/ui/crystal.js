@@ -627,11 +627,18 @@ void main() {
     }
     document.getElementById("orb").classList.add("crystal");
 
-    let wasHidden = true;
+    let wasHidden = true, lastDraw = 0;
+    // 24 frames a second: smooth to the eye, and less than half the work of 60 for the laptop's graphics chip
+    const FRAME_MS = 1000 / (window.ULTRON_FPS || 24);
     const loop = (now) => {
       const hidden = document.hidden || document.body.classList.contains("mode-bar") || canvas.offsetParent === null;
       if (hidden) { wasHidden = true; ball.last = 0; setTimeout(() => requestAnimationFrame(loop), 250); return; }
       if (wasHidden) { wasHidden = false; ball.resize(); ball.intro(); }
+      // while the brain writes its answer it needs every core: the orb slows to 12 frames a second
+      const thinking = document.body.classList.contains("thinking");
+      if (now - lastDraw < (thinking ? 2 * FRAME_MS : FRAME_MS) - 2) { requestAnimationFrame(loop); return; }
+      lastDraw = now;
+      window.__orbFrames = (window.__orbFrames || 0) + 1;
       const state = bodyState();
       // the voice / microphone loudness comes from app.js
       let lvl = typeof window.ultronLevel === "function" ? window.ultronLevel() : null;

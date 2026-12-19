@@ -247,7 +247,8 @@ pub fn parse_clock(text: &str, now: NaiveDateTime) -> Option<NaiveDateTime> {
     Some(due)
 }
 
-rx!(REM_BODY, r"(?i)\b(?:remind me|rappelle[- ]moi)\b.*?\b(?:to|that|about|de|d'|que|qu'|pour)\s*(.+)$");
+// (the word must end there: not the "to" of "tomorrow" or the "de" of "demain")
+rx!(REM_BODY, r"(?i)\b(?:remind me|rappelle[- ]moi)\b.*?\b(?:(?:to|that|about|de|que|pour)\s+|d'|qu')(.+)$");
 rx!(REM_IN, r"(?i)\b(?:in|dans)\s+\d+\s*\w+");
 rx!(REM_PHONE, r"(?i)\s+(?:on my phone|sur mon (?:téléphone|telephone|portable))\b");
 
@@ -1368,6 +1369,14 @@ fn open(text: &str, _: &str, lang: &'static str, ctx: &dyn Context) -> R {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reminder_text_after_tomorrow() {
+        assert_eq!(super::reminder_text("remind me tomorrow at 9 to call mom"), "call mom");
+        assert_eq!(super::reminder_text("remind me tomorrow to buy bread"), "buy bread");
+        assert_eq!(super::reminder_text("rappelle-moi demain à 9h d'appeler maman"), "appeler maman");
+        assert_eq!(super::reminder_text("rappelle-moi demain de sortir le chien"), "sortir le chien");
+    }
+
     use super::*;
     #[test]
     fn helpers() {

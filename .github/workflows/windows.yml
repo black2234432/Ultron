@@ -194,6 +194,17 @@ jobs:
           Get-Content $fresh\data\brain-check.txt
           if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 7 minutes: stopped"; exit 1 }
           if (-not (Select-String -Quiet -Path $fresh\data\brain-check.txt -Pattern '^reply:')) { exit 1 }
+      # how fast Ultron is, set up as the owner's laptop (4 cores, 8 GB: the brain, threads and context picked for it)
+      - name: Speed check, as the laptop (release)
+        timeout-minutes: 10
+        working-directory: ${{ github.workspace }}
+        run: |
+          $fresh = Join-Path $env:RUNNER_TEMP 'fresh-ultron'
+          $p = Start-Process -PassThru -NoNewWindow -FilePath (Join-Path $fresh 'ultron.exe') -ArgumentList '--check-speed'
+          $done = $p.WaitForExit(540000)
+          Get-Content $fresh\data\speed-check.txt
+          if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 9 minutes: stopped"; exit 1 }
+          if (-not (Select-String -Quiet -Path $fresh\data\speed-check.txt -Pattern '^average answer: ')) { exit 1 }
       # closing the dashboard shrinks it to the small bar at the top (red circle, voice wave); closing the bar quits.
       # Screenshots of both are uploaded as "ultron-window"
       - name: The window (release)
@@ -219,6 +230,7 @@ jobs:
           $log = Get-Content -Raw $fresh\data\window-check.txt
           if ($log -notmatch 'after closing the dashboard: mode bar, .*visible true, minimized false') { exit 1 }
           if ($log -match 'still running') { exit 1 }
+          if ($log -notmatch 'dashboard loaded and talking to Ultron') { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -56,6 +56,17 @@ struct State {
     pair: Value,
     pair_expires: f64,
     strangers: HashSet<i64>,
+    /// wrong pairing codes per chat (after MAX_TRIES that chat can't pair until the next Connect)
+    tries: std::collections::HashMap<i64, u32>,
+}
+
+/// wrong codes a chat may send while pairing
+const MAX_TRIES: u32 = 5;
+
+/// "/start 123456", "123 456", "123-456" -> "123456"
+fn code_in(text: &str) -> String {
+    let t = text.strip_prefix("/start").unwrap_or(text);
+    t.chars().filter(|c| !c.is_whitespace() && *c != '-').collect()
 }
 
 type OnMessage = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -182,6 +193,7 @@ impl Telegram {
             if token != st.token {
                 (st.chat_id, st.owner, st.offset) = (None, String::new(), 0);
             }
+            st.tries.clear();
             (st.token, st.bot) = (token, bot.clone());
             self.save(&st);
             st.pair = json!({"stage": "waiting", "code": code, "bot": bot, "link": format!("https://t.me/{bot}?start={code}")});
@@ -257,6 +269,13 @@ impl Telegram {
         let _ = std::thread::Builder::new().name("telegram-send".into()).spawn(move || { me.send(&text); });
     }
 
+    /// A message to a chat that isn't paired yet (only while pairing).
+    fn send_to(&self, chat: i64, text: &str) {
+        if let Err(e) = self.call("sendMessage", 10.0, json!({"chat_id": chat, "text": text})) {
+            eprintln!("[telegram] send failed: {} {}", e.code, e.detail);
+        }
+    }
+
     fn typing(&self) {
         let _ = self.call("sendChatAction", 10.0, json!({"chat_id": self.chat_id(), "action": "typing"}));
     }
@@ -301,6 +320,11 @@ impl Telegram {
                     wait = 5.0;
                 }
                 Err(e) => {
+                    // a webhook set on the bot (by another tool) blocks getUpdates: remove it and go on
+                    if e.code == "conflict" && e.detail.to_lowercase().contains("webhook")
+                        && self.call("deleteWebhook", 10.0, json!({"drop_pending_updates": false})).is_ok() {
+                        continue;
+                    }
                     let bad = e.code == "bad_token";
                     self.st.lock().problem = Some(e.code);
                     self.sleep(if bad { 60.0 } else { wait });
@@ -341,8 +365,8 @@ impl Telegram {
             let mut st = self.st.lock();
             if st.pair["stage"] == "waiting" && now() < st.pair_expires {
                 let code = st.pair["code"].as_str().unwrap_or("").to_string();
-                let re = Regex::new(&format!(r"^(?:/start\s+)?{code}$")).unwrap();
-                if re.is_match(text) {
+                let tries = chat_id.map(|c| *st.tries.get(&c).unwrap_or(&0)).unwrap_or(MAX_TRIES);
+                if tries < MAX_TRIES && code_in(text) == code {
                     (st.chat_id, st.owner) = (chat_id, sender.clone());
                     self.save(&st);
                     st.pair = json!({"stage": "done", "owner": sender});
@@ -350,6 +374,32 @@ impl Telegram {
                     self.send(&format!("Hello, {sender}. I'm connected to your phone, sir. Write to me here anytime.\n\
                         Bonjour. Je suis connecté à votre téléphone, monsieur. Écrivez-moi ici quand vous voulez."));
                     return true;
+                }
+                // pressing Start in the bot (found by search, not through the link) sends no code: ask for it
+                if st.chat_id.is_none() && tries < MAX_TRIES {
+                    let c = chat_id.unwrap_or(0);
+                    let wrong = text != "/start";
+                    if wrong {
+                        *st.tries.entry(c).or_insert(0) += 1;
+                    }
+                    let left = MAX_TRIES - st.tries.get(&c).copied().unwrap_or(0);
+                    let first = wrong && st.strangers.insert(c);
+                    drop(st);
+                    if first {
+                        (self.on_stranger.read())(&sender); // a wrong code: in the activity log, once
+                    }
+                    let ask = if !wrong {
+                        "To connect, send me the 6-digit code shown on Ultron's screen (Settings > Phone).\n\
+                         Pour me connecter, envoyez-moi le code à 6 chiffres affiché sur l'écran d'Ultron.".to_string()
+                    } else if left > 0 {
+                        format!("That isn't the code on Ultron's screen ({left} tries left).\n\
+                                 Ce n'est pas le code affiché sur l'écran d'Ultron ({left} essais restants).")
+                    } else {
+                        "Too many wrong codes. Click Connect again on the laptop.\n\
+                         Trop de codes faux. Cliquez à nouveau sur Connecter sur l'ordinateur.".to_string()
+                    };
+                    self.send_to(c, &ask);
+                    return false;
                 }
             }
             if st.chat_id.is_none() || chat_id != st.chat_id {

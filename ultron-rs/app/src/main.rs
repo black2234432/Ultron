@@ -124,6 +124,10 @@ fn check_window(app: AppHandle, core: Arc<Ultron>, file: PathBuf) {
     };
     let wait = |s: u64| std::thread::sleep(std::time::Duration::from_secs(s));
     wait(8);
+    match core.ui_ready_ms() {
+        Some(ms) => say(format!("dashboard loaded and talking to Ultron {ms:.0} ms after the start")),
+        None => say("the dashboard never talked to Ultron (blocked?)".into()),
+    }
     say(format!("dashboard: {}", describe(&app, &core)));
     if let Some(w) = window(&app) {
         let _ = w.close();
@@ -138,6 +142,69 @@ fn check_window(app: AppHandle, core: Arc<Ultron>, file: PathBuf) {
     wait(10);
     say("still running 10 s after closing the bar".into());
     std::process::exit(2);
+}
+
+/// The laptop Ultron is made for: Intel Core i5 (8th gen), 4 cores / 8 threads, 8 GB, AVX2.
+fn laptop() -> ultron_core::specs::Specs {
+    ultron_core::specs::Specs { cpu: "Intel Core i5, 8th gen (the owner's laptop)".into(), physical_cores: 4, logical_cores: 8,
+                                avx2: true, ram_gb: 7.9, free_ram_gb: 4.0, os: "Windows 10".into() }
+}
+
+fn speed_check(root: &Path, core: &Ultron, started: std::time::Instant, say: &mut dyn FnMut(&str)) {
+    use ultron_core::specs;
+    let here = specs::Specs::detect();
+    say("Ultron speed check");
+    say(&format!("this machine: {} ({} cores, {} threads), {:.1} GB", here.cpu, here.physical_cores, here.logical_cores, here.ram_gb));
+    let plan = specs::recommend(&laptop());
+    // the laptop's settings, never more than this machine has
+    let threads = plan.threads.min(here.physical_cores.max(1));
+    say(&format!("set up as the laptop: {} with {threads} threads (the laptop: {}), context {}",
+                 plan.model.label, plan.threads, plan.context));
+    say(&format!("start (settings, data, voice and ears set up): {:.2} s", started.elapsed().as_secs_f64()));
+    // typed commands don't need the brain
+    for cmd in ["set a timer for 5 minutes", "add objective drink water", "remind me tomorrow at 9 to call mom"] {
+        let t = std::time::Instant::now();
+        let r = core.call("send_message", &[serde_json::json!(cmd)]).unwrap_or_default();
+        say(&format!("command {cmd:?}: {:.0} ms -> {}", t.elapsed().as_secs_f64() * 1000.0,
+                     r["reply"].as_str().unwrap_or("").chars().take(60).collect::<String>()));
+    }
+    let path = root.join("models").join(plan.model.parts[0]);
+    if !path.is_file() {
+        say(&format!("brain: {} isn't downloaded (ultron.exe --setup)", path.display()));
+        return;
+    }
+    let mut sys = sysinfo::System::new().ok();
+    let pid = sysinfo::get_current_pid().ok();
+    let mut mem = || {
+        let (Some(pid), Some(sys)) = (pid, sys.as_mut()) else { return 0.0 };
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+        sys.process(pid).map(|p| p.memory() as f64 / 1024f64.powi(3)).unwrap_or(0.0)
+    };
+    let before = mem();
+    let brain = ultron_core::brain::Brain::new(path, Some(threads), plan.context);
+    let t = std::time::Instant::now();
+    brain.load(Box::new(ultron_brain::load));
+    if brain.status() != "ready" {
+        say(&format!("brain: didn't load: {}", brain.error().unwrap_or_default()));
+        return;
+    }
+    say(&format!("brain loaded in {:.1} s, memory used {:.2} GB (Ultron in all: {:.2} GB of the laptop's 8)",
+                 t.elapsed().as_secs_f64(), mem() - before, mem()));
+    let memories = core.store().memories(30);
+    let mut total = 0.0;
+    let questions = [("en", "Hello Ultron, how are you today?"),
+                     ("fr", "Bonjour Ultron, peux-tu me donner une astuce pour mieux dormir ?"),
+                     ("en", "Explain in a few sentences why the sky is blue.")];
+    for (lang, q) in questions {
+        let t = std::time::Instant::now();
+        let reply = brain.reply(q, lang, &[], &memories).unwrap_or_else(|e| format!("(error: {e})"));
+        let secs = t.elapsed().as_secs_f64();
+        total += secs;
+        let words = reply.split_whitespace().count();
+        say(&format!("answer ({lang}) in {secs:.1} s, {words} words ({:.1} words/s): {}", words as f64 / secs.max(0.01),
+                     reply.chars().take(90).collect::<String>().replace('\n', " ")));
+    }
+    say(&format!("average answer: {:.1} s", total / questions.len() as f64));
 }
 
 fn run_js(app: &AppHandle, js: &str) {
@@ -193,6 +260,7 @@ fn main() {
         return;
     }
     let exe = std::env::current_exe().unwrap_or_default();
+    let started = std::time::Instant::now();
     let core = match Ultron::new(&root, &exe) {
         Ok(c) => c,
         Err(e) => panic!("Ultron could not start from {}: {e}", root.display()),
@@ -228,6 +296,20 @@ fn main() {
         println!("{text}");
         let _ = std::fs::create_dir_all(root.join("data"));
         let _ = std::fs::write(root.join("data").join("specs-check.txt"), text + "\n");
+        return;
+    }
+    // `Ultron.exe --check-speed`: how fast Ultron is, set up as on the owner's laptop (4 cores, 8 GB: the brain, threads
+    // and context the spec detector picks for it) -> data\speed-check.txt
+    if args.iter().any(|a| a == "--check-speed") {
+        let file = root.join("data").join("speed-check.txt");
+        let _ = std::fs::write(&file, "");
+        let mut say = |line: &str| {
+            println!("{line}");
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&file) {
+                let _ = writeln!(f, "{line}");
+            }
+        };
+        speed_check(&root, &core, started, &mut say);
         return;
     }
     // `Ultron.exe --check-voice`: say a sentence in each voice, time it, save data\voice-en.wav and voice-fr.wav

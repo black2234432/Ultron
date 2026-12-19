@@ -158,10 +158,12 @@ pub fn fetch(part: &Part, tick: &mut dyn FnMut(u64, u64)) -> Result<(), String> 
     };
     let total = if status == 416 { done } else { done + resp.content_length().unwrap_or(0) };
     let mut buf = vec![0u8; 1 << 20];
-    while status != 416 {
+    let mut more = status != 416; // 416: already complete, nothing to read
+    while more {
         let n = resp.read(&mut buf).map_err(|e| format!("download cut off: {e}"))?;
         if n == 0 {
-            break;
+            more = false;
+            continue;
         }
         file.write_all(&buf[..n]).map_err(|e| format!("couldn't save (disk full?): {e}"))?;
         done += n as u64;
@@ -352,9 +354,14 @@ pub fn health(root: &Path, settings: &crate::settings::Settings, s: &Specs, plan
         (_, true, false) => "Client ID saved, but not approved yet: press Connect in Settings > Spotify (redirect URI http://127.0.0.1:8765/callback)",
         _ => "connected (Premium needed to control playback)",
     }));
-    for (what, file) in [("phone (Telegram)", "telegram.json"), ("Google Calendar", "google_token.json")] {
-        out.push(format!("{what}: {}", if secrets.join(file).is_file() { "connected" } else { "not connected" }));
-    }
+    let tg: Value = std::fs::read_to_string(secrets.join("telegram.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    out.push(format!("phone (Telegram): {}", match (tg["token"].as_str().is_some_and(|t| !t.is_empty()), tg["chat_id"].as_i64().is_some()) {
+        (false, _) => "not connected: no bot token yet (Settings > Phone, from @BotFather)".to_string(),
+        (true, false) => format!("bot @{} saved, but your chat isn't paired: Connect, press Start in the bot, then send it the 6-digit code",
+                                 tg["bot"].as_str().unwrap_or("?")),
+        _ => format!("connected to {} through @{}", tg["owner"].as_str().filter(|o| !o.is_empty()).unwrap_or("your chat"), tg["bot"].as_str().unwrap_or("?")),
+    }));
+    out.push(format!("Google Calendar: {}", if secrets.join("google_token.json").is_file() { "connected" } else { "not connected" }));
     let log = data.join("ultron.log");
     if let Ok(text) = std::fs::read_to_string(&log) {
         let crashes = text.matches("[crash]").count();

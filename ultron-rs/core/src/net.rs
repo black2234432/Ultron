@@ -87,9 +87,9 @@ impl Http for RealHttp {
         } else if req.method != "GET" {
             b = b.header("Content-Length", "0");
         }
-        let r = b.send().map_err(|e| Offline(e.to_string()))?;
+        let r = b.send().map_err(|e| Offline(e.without_url().to_string()))?; // (the URL can hold the Telegram token)
         let status = r.status().as_u16();
-        let raw = r.bytes().map_err(|e| Offline(e.to_string()))?;
+        let raw = r.bytes().map_err(|e| Offline(e.without_url().to_string()))?;
         Ok((status, parse(&raw)))
     }
 }

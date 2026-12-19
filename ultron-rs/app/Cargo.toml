@@ -12,6 +12,7 @@ tauri-plugin-single-instance = "2"
 ultron-brain = { version = "0.1.0", path = "../brain" }
 ultron-voice = { version = "0.1.0", path = "../voice" }
 ultron-core = { version = "0.1.0", path = "../core" }
+sysinfo = "0.40.5"
 
 [build-dependencies]
 tauri-build = "2"

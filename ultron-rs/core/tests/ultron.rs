@@ -292,3 +292,23 @@ fn the_dashboard_makes_ultron_speak() {
     assert_eq!(call(&u, "voice_level", json!([]))["level"], 0.25);
     assert_eq!(call(&u, "stop_speaking", json!([])), Value::Null);
 }
+
+#[test]
+fn locked_means_locked() {
+    let (_d, u) = setup();
+    u.store().add_objective("secret plan");
+    assert_eq!(call(&u, "set_pin", json!(["9753"]))["ok"], true);
+    call(&u, "lock", json!([]));
+    // nothing private is sent, and nothing can be changed, until the PIN
+    let st = call(&u, "get_state", json!([0]));
+    for k in ["objectives", "reminders", "searches", "activity", "messages"] {
+        assert_eq!(st[k], json!([]), "{k} while locked");
+    }
+    for m in ["add_objective", "delete_objective", "settings_set", "voiceid_begin", "voiceid_forget", "phone_test",
+              "open_data_folder", "spotify_disconnect", "phone_disconnect", "calendar_disconnect", "quick_timer"] {
+        assert_eq!(call(&u, m, json!(["x"]))["error"], "locked", "{m}");
+    }
+    assert!(call(&u, "voice_level", json!([])).get("level").is_some()); // the orb still moves
+    assert_eq!(call(&u, "unlock", json!(["9753"]))["ok"], true);
+    assert_eq!(call(&u, "get_state", json!([0]))["objectives"][0]["text"], "secret plan");
+}

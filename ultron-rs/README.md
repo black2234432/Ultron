@@ -179,6 +179,30 @@ it, with the same settings and data.
 - Also fixed after your first tries: the window comes back on top of other windows when you open it again (Ctrl+Space,
   the tray, or a message), and a long conversation no longer stops the brain (it forgets the oldest messages first).
 
+### Checks and fixes after the first tries on the laptop
+
+- **Telegram:** pressing *Start* in the bot (found by search) sent no code, so your chat was never saved and Ultron
+  had nobody to write to. Now the bot answers "send me the 6-digit code shown on Ultron's screen", accepts it typed
+  with a space ("123 456"), stops a chat after 5 wrong codes, and removes a webhook that would block it.
+  `ultron.exe --check` says which step is missing (no token / not paired / connected to …).
+- **Reminders:** "remind me tomorrow at 9 to call mom" saved "morrow to call mom" (the "to" of "tomorrow"; in
+  French the "de" of "demain"). Fixed.
+- **Security:**
+  - while locked, the dashboard can only unlock (PIN or your voice), see the orb, and use media and volume. Nothing
+    can be changed (recording a new voice ID included), and objectives, reminders, searches and activity aren't
+    sent;
+  - the dashboard has a strict Content Security Policy (injected scripts are refused);
+  - network errors no longer carry the Telegram token into logs;
+  - `cargo audit`: no known vulnerabilities in the 575 libraries.
+- **Speed:** `ultron.exe --check-speed` times Ultron set up as your laptop (4 threads, the brain the spec
+  detector picks for 8 GB): start, typed commands, and real answers from the brain (data\speed-check.txt). Run it on
+  your PC for your exact numbers; GitHub runs it on every push.
+- **Animations (24 fps):** a HUD ring around the orb (tick ring, counter-rotating arcs, a radar sweep while
+  listening or thinking, bars that follow your voice and Ultron's) that draws itself in when the dashboard opens,
+  and panels that slide in one after another. The 3D orb is capped at 24 fps (instead of 60: less work for the
+  UHD 620), and slows to 12 while the brain writes, so the answer gets the processor. Everything stops in the top
+  bar, in a hidden window, and with Windows' "reduce animations" setting.
+
 ## Try it
 
 **Without building anything:** every push builds `ultron.exe` on GitHub's Windows machines. Open the repository's
