@@ -18,7 +18,7 @@ Your replies are read aloud: keep them short (1 to 3 sentences unless asked for 
 You cannot browse the web during a normal reply. For live information (news, prices, scores) tell the owner to say "search" followed by the question, and you will look it up.
 Facts you remember about the owner:
 {memory}
-Current date and time: {now}."#;
+Today is {today}."#;
 
 pub const SEARCH_PROMPT: &str = r#"You are ULTRON, a calm butler-like assistant. Today is {today}.
 Answer the owner's question using ONLY the web search results below. Reply in {language}, in 1 or 2 short sentences
@@ -148,19 +148,27 @@ impl Brain {
     }
 
     /// The messages sent to the model for a chat reply. `history` is recent_dialogue(): [{"role", "text"}].
-    pub fn messages(user_text: &str, history: &[Value], memory: &[String], now: &DateTime<Local>) -> Vec<Msg> {
+    /// The first message only changes once a day (or when a memory is added), so the model keeps it read
+    /// between answers; the time and the language to answer in go in a short note just before the question.
+    pub fn messages(user_text: &str, lang: &str, history: &[Value], memory: &[String], now: &DateTime<Local>) -> Vec<Msg> {
         let mem = if memory.is_empty() { "- (nothing yet)".to_string() } else {
             memory.iter().map(|m| format!("- {m}")).collect::<Vec<_>>().join("\n")
         };
-        let system = SYSTEM_PROMPT.replace("{memory}", &mem).replace("{now}", &now.format("%A %d %B %Y, %H:%M").to_string());
+        let system = SYSTEM_PROMPT.replace("{memory}", &mem).replace("{today}", &now.format("%A %d %B %Y").to_string());
         let mut out = vec![Msg { role: "system", content: system }];
         for h in history {
             let role = if h["role"] == "ultron" { "assistant" } else { "user" };
             out.push(Msg { role, content: h["text"].as_str().unwrap_or("").to_string() });
         }
-        if history.last().and_then(|h| h["text"].as_str()) != Some(user_text) {
-            out.push(Msg { role: "user", content: user_text.to_string() });
-        }
+        let asked = history.last().and_then(|h| h["text"].as_str()) == Some(user_text);
+        let question = if asked { out.pop() } else { Some(Msg { role: "user", content: user_text.to_string() }) };
+        let note = if lang == "fr" {
+            format!("Il est {}. Réponds en français et appelle le propriétaire « monsieur ».", now.format("%H:%M"))
+        } else {
+            format!("It is {}. Reply in English and call the owner \"sir\".", now.format("%H:%M"))
+        };
+        out.push(Msg { role: "system", content: note });
+        out.extend(question);
         out
     }
 
@@ -196,7 +204,7 @@ impl Brain {
         // too long for the model's memory: forget the oldest messages first, then the oldest saved memories
         let (mut h, mut m) = (history, memory);
         let text = loop {
-            let messages = Self::messages(user_text, h, m, &Local::now());
+            let messages = Self::messages(user_text, lang, h, m, &Local::now());
             match engine.chat(&messages, &CHAT) {
                 Ok(text) => break text,
                 Err(e) if format!("{e:#}").contains(TOO_LONG) && (!h.is_empty() || !m.is_empty()) => {
@@ -268,9 +276,9 @@ mod tests {
         let history: Vec<Value> = (0..6).map(|i| json!({"role": if i % 2 == 0 { "user" } else { "ultron" }, "text": format!("m{i}")})).collect();
         let memory: Vec<String> = (0..8).map(|i| format!("fact {i}")).collect();
         assert_eq!(b.reply("hello", "en", &history, &memory).unwrap(), "fine");
-        // 8 messages, then 6, then 4 (+ the question), then the memories halved: 8 -> 4 -> 2
+        // 9 messages (system, 6 history, the note, the question), then 7, then 5, then 3 with the memories halved: 8 -> 4 -> 2
         let tries = seen.lock().clone();
-        assert_eq!(tries.iter().map(|t| t / 100).collect::<Vec<_>>(), vec![8, 6, 4, 2, 2, 2]);
+        assert_eq!(tries.iter().map(|t| t / 100).collect::<Vec<_>>(), vec![9, 7, 5, 3, 3, 3]);
         assert_eq!(tries.last().unwrap() % 100, 2);
         // an error that isn't about length is still reported
         let b = Brain::new(dir.path().join("model.gguf"), Some(4), 2048);
@@ -283,12 +291,16 @@ mod tests {
         let now = Local::now();
         let h = vec![json!({"role": "user", "text": "hello"}), json!({"role": "ultron", "text": "Hello, sir."}),
                      json!({"role": "user", "text": "Ultron, who are you?"})];
-        let m = Brain::messages("who are you?", &h, &["likes coffee".into()], &now);
-        assert_eq!(m.len(), 5); // system + 3 history + the question without "Ultron,"
-        assert!(m[0].content.contains("- likes coffee") && m[0].content.contains("Current date and time:"));
-        assert_eq!((m[2].role, m[4].role, m[4].content.as_str()), ("assistant", "user", "who are you?"));
-        let m = Brain::messages("hello", &h[..1], &[], &now);
-        assert_eq!(m.len(), 2);
+        let m = Brain::messages("who are you?", "en", &h, &["likes coffee".into()], &now);
+        assert_eq!(m.len(), 6); // system + 3 history + the note + the question without "Ultron,"
+        assert!(m[0].content.contains("- likes coffee") && m[0].content.contains("Today is "));
+        assert!(!m[0].content.contains(&now.format("%H:%M").to_string()), "the time stays out of the part kept read");
+        assert_eq!((m[2].role, m[4].role, m[5].role, m[5].content.as_str()), ("assistant", "system", "user", "who are you?"));
+        assert!(m[4].content.contains("Reply in English"));
+        let m = Brain::messages("bonjour", "fr", &h[..1], &[], &now);
+        assert!(m[2].content.contains("Réponds en français"));
+        let m = Brain::messages("hello", "en", &h[..1], &[], &now);
+        assert_eq!(m.len(), 3);
         assert!(m[0].content.contains("- (nothing yet)"));
         assert!(chatml(&m).ends_with("<|im_start|>user\nhello<|im_end|>\n<|im_start|>assistant\n"));
     }

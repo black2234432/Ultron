@@ -18,7 +18,7 @@ fn a_real_model_answers() {
     let t0 = Instant::now();
     let mut engine = ultron_brain::load(&path, 4, 2048).expect("model loads");
     println!("[model] loaded in {:.1}s", t0.elapsed().as_secs_f32());
-    let messages = Brain::messages("Hello, who are you?", &[], &["likes coffee".into()], &chrono::Local::now());
+    let messages = Brain::messages("Hello, who are you?", "en", &[], &["likes coffee".into()], &chrono::Local::now());
 
     // one token: mostly the time to read the prompt (system prompt + question)
     let one = Gen { max_tokens: 1, ..CHAT };
@@ -27,17 +27,28 @@ fn a_real_model_answers() {
     let read = t.elapsed().as_secs_f32();
     println!("[model] prompt read in {read:.1}s");
 
-    // a short answer: the rest is the speed of writing
+    // a short answer: the prompt is kept from the first call, so this is the speed of writing
     let short = Gen { max_tokens: 33, ..CHAT };
     let t = Instant::now();
     let reply = engine.chat(&messages, &short).expect("model answers");
     let total = t.elapsed().as_secs_f32();
-    println!("[model] {:.1} tokens/s, reply: {reply:?}", 32.0 / (total - read).max(0.01));
+    println!("[model] {:.1} tokens/s, reply: {reply:?}", 33.0 / total.max(0.01));
     assert!(!reply.is_empty());
 
-    // a second question on the same engine (a fresh context each time)
+    // a follow-up: only the new part is read, so it starts much sooner than the first question
+    let mut follow = messages.clone();
+    follow.push(Msg { role: "assistant", content: reply.clone() });
+    follow.push(Msg { role: "user", content: "And what can you do?".into() });
+    let t = Instant::now();
+    engine.chat(&follow, &one).expect("follow-up read");
+    let read_again = t.elapsed().as_secs_f32();
+    println!("[model] follow-up read in {read_again:.2}s (first question: {read:.2}s)");
+    assert!(read_again < read, "the system prompt was read again");
+
+    // a different conversation on the same engine still works (nothing shared but the start)
     let again = engine.chat(&[Msg { role: "user", content: "Say hi.".into() }], &short).expect("second answer");
     println!("[model] second: {again:?}");
+    assert!(!again.is_empty());
 
     // through Brain, as the app does
     let brain = Brain::new(path, Some(4), 2048);

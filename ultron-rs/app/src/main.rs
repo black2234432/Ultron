@@ -192,19 +192,39 @@ fn speed_check(root: &Path, core: &Ultron, started: std::time::Instant, say: &mu
                  t.elapsed().as_secs_f64(), mem() - before, mem()));
     let memories = core.store().memories(30);
     let mut total = 0.0;
+    let mut wrong = 0;
     let questions = [("en", "Hello Ultron, how are you today?"),
                      ("fr", "Bonjour Ultron, peux-tu me donner une astuce pour mieux dormir ?"),
                      ("en", "Explain in a few sentences why the sky is blue.")];
+    let mut history: Vec<Value> = Vec::new();
     for (lang, q) in questions {
         let t = std::time::Instant::now();
-        let reply = brain.reply(q, lang, &[], &memories).unwrap_or_else(|e| format!("(error: {e})"));
+        let reply = brain.reply(q, lang, &history, &memories).unwrap_or_else(|e| format!("(error: {e})"));
         let secs = t.elapsed().as_secs_f64();
         total += secs;
         let words = reply.split_whitespace().count();
-        say(&format!("answer ({lang}) in {secs:.1} s, {words} words ({:.1} words/s): {}", words as f64 / secs.max(0.01),
+        let got = language_of(&reply);
+        let verdict = if got == lang { "right language" } else { wrong += 1; "WRONG LANGUAGE" };
+        say(&format!("answer ({lang}) in {secs:.1} s, {words} words ({:.1} words/s), {verdict}: {}", words as f64 / secs.max(0.01),
                      reply.chars().take(90).collect::<String>().replace('\n', " ")));
+        // asked one after the other, as in a real conversation: what was already read is kept
+        history.push(serde_json::json!({"role": "user", "text": q}));
+        history.push(serde_json::json!({"role": "ultron", "text": reply}));
     }
-    say(&format!("average answer: {:.1} s", total / questions.len() as f64));
+    say(&format!("average answer: {:.1} s, {} of {} in the right language", total / questions.len() as f64,
+                 questions.len() - wrong, questions.len()));
+}
+
+/// "fr" or "en" for a whole answer: whichever language's small words it uses more.
+fn language_of(text: &str) -> &'static str {
+    const FR: &[&str] = &["le", "la", "les", "un", "une", "des", "du", "de", "et", "est", "je", "vous", "pour", "que",
+                          "qui", "dans", "pas", "bien", "monsieur", "très", "votre", "avec", "sur", "il", "ce"];
+    const EN: &[&str] = &["the", "a", "an", "and", "is", "are", "i", "you", "for", "that", "which", "in", "not", "well",
+                          "sir", "very", "your", "with", "on", "it", "this", "of", "to"];
+    let words: Vec<String> = text.split(|c: char| !c.is_alphanumeric() && c != '\'').map(|w| w.to_lowercase()).collect();
+    let fr = words.iter().filter(|w| FR.contains(&w.as_str())).count();
+    let en = words.iter().filter(|w| EN.contains(&w.as_str())).count();
+    if fr > en { "fr" } else { "en" }
 }
 
 fn run_js(app: &AppHandle, js: &str) {

@@ -205,6 +205,7 @@ jobs:
           Get-Content $fresh\data\speed-check.txt
           if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 9 minutes: stopped"; exit 1 }
           if (-not (Select-String -Quiet -Path $fresh\data\speed-check.txt -Pattern '^average answer: ')) { exit 1 }
+          if (Select-String -Quiet -Path $fresh\data\speed-check.txt -Pattern 'WRONG LANGUAGE') { Write-Output "::warning::an answer came in the wrong language" }
       # closing the dashboard shrinks it to the small bar at the top (red circle, voice wave); closing the bar quits.
       # Screenshots of both are uploaded as "ultron-window"
       - name: The window (release)

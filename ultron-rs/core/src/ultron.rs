@@ -230,9 +230,18 @@ impl Ultron {
 
     /// Weather refresh and the timers / reminders loop (they fire even when the window is hidden).
     pub fn start_background(self: &Arc<Self>) {
-        self.brain.load_async();
-        self.voice.start();
-        self.start_ears();
+        // the brain, the voice and the ears take the CPU and the disk for seconds: on a 4-core laptop that
+        // made the dashboard wait, so they start once it has loaded (or after 5 s, whatever happens first)
+        let me = self.clone();
+        std::thread::Builder::new().name("wake".into()).spawn(move || {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while me.ui_ready.get().is_none() && std::time::Instant::now() < until {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            me.brain.load_async();
+            me.voice.start();
+            me.start_ears();
+        }).ok();
         self.weather.start();
         self.phone.start();
         let me = self.clone();

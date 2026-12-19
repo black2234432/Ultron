@@ -237,8 +237,8 @@ fn the_brain_answers_the_rest() {
     u.brain().load(Box::new(|_, _, _| Ok(Box::new(Fake))));
     assert_eq!(call(&u, "get_state", json!([0]))["brain"]["status"], "ready");
     let r = call(&u, "send_message", json!(["Ultron, what's the capital of Japan?"]));
-    // system prompt + the earlier exchange + this question (stored with "Ultron," and asked without it)
-    assert_eq!(r["reply"], "Tokyo, sir. (5 messages, memory: true)");
+    // system prompt + the earlier exchange + the time and language note + this question (stored with "Ultron,", asked without)
+    assert_eq!(r["reply"], "Tokyo, sir. (6 messages, memory: true)");
 }
 
 #[test]
