@@ -6,6 +6,10 @@ use crate::listen::{Listener, SR};
 use crate::net::{Http, RealHttp};
 use crate::pc::Pc;
 use crate::spotify::Spotify;
+use crate::gcal::GoogleCalendar;
+use crate::telegram::Telegram;
+use std::cell::Cell;
+use std::collections::HashSet;
 use crate::web::{self, Searcher, WebSearch};
 use crate::voice::Voice;
 use crate::briefing;
@@ -27,14 +31,23 @@ use std::sync::{Arc, Weak};
 
 pub use crate::router::{is_briefing, strip_wake};
 
-pub const NOT_YET: &str = "not in the Rust version yet";
-
 #[derive(Clone)]
 struct Timer {
     label: String,
     total: f64,
     end: f64,
     lang: String,
+    /// set from the phone: its end is sent to the phone too
+    phone: bool,
+}
+
+thread_local! {
+    /// true while a message from your phone is handled (Python: self._tl.origin == "phone")
+    static FROM_PHONE: Cell<bool> = const { Cell::new(false) };
+}
+
+fn from_phone_now() -> bool {
+    FROM_PHONE.with(Cell::get)
 }
 
 #[derive(Default)]
@@ -88,10 +101,18 @@ pub struct Ultron {
     /// web search read aloud (step 7)
     web: RwLock<WebSearch>,
     /// the internet for Spotify, Telegram and Google Calendar (a fake in tests)
-    http: Arc<dyn Http>,
     /// Spotify Premium through its Web API (step 6)
     spotify: Arc<Spotify>,
     spotify_logged: AtomicBool,
+    /// your phone through your own Telegram bot (step 8)
+    phone: Arc<Telegram>,
+    phone_logged: AtomicBool,
+    /// what also goes to the phone: reminders, calendar, timers (settings telegram.notify)
+    notify_phone: Vec<String>,
+    /// Google Calendar (step 8)
+    cal: Arc<GoogleCalendar>,
+    cal_logged: AtomicBool,
+    alerted: Mutex<HashSet<String>>,
 }
 
 fn arg_str(args: &[Value], i: usize) -> String {
@@ -147,17 +168,31 @@ impl Ultron {
         let live = Live { mode: "bar".into(), locked, lock_reason: locked.then(|| "start".into()), next_timer: 1, ..Default::default() };
         let web = WebSearch::new(&cfg("search"), None);
         let spotify = Spotify::new(&root.join("secrets"), &cfg("spotify"), http.clone());
+        let tg = cfg("telegram");
+        let phone = Telegram::new(&root.join("secrets"), &tg, http.clone());
+        let notify_phone: Vec<String> = match tg.get("notify") {
+            Some(Value::Array(a)) => a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+            Some(Value::Null) => vec![],
+            _ => vec!["reminders".into(), "calendar".into()],
+        };
+        let cal = GoogleCalendar::new(&root.join("secrets"), &cfg("calendar"), http.clone());
         Ok(Arc::new_cyclic(|me: &Weak<Ultron>| {
             let (w1, w2) = (me.clone(), me.clone());
             spotify.set_hooks(Box::new(move |url| if let Some(u) = w1.upgrade() { u.open(url) }),
                               Box::new(move || if let Some(u) = w2.upgrade() { u.open("spotify:") }));
+            let (w3, w4, w5) = (me.clone(), me.clone(), me.clone());
+            phone.set_handlers(Box::new(move |text| w3.upgrade().and_then(|u| u.from_phone(text))),
+                               Box::new(move |name| if let Some(u) = w4.upgrade() { u.store.log("security", &format!("Telegram: {name} ignored (not you)")) }));
+            cal.set_open_url(Box::new(move |url| if let Some(u) = w5.upgrade() { u.open(url) }));
             Self {
             root: root.to_path_buf(), exe: exe.to_path_buf(), settings, store, prefs, weather,
             live: Mutex::new(live), due: Mutex::new(()), sys: Mutex::new(sysinfo::System::new().ok()),
             brain, voice, listener, gate, wake_busy: AtomicBool::new(false), notify: Mutex::new(None), apps, opener: RwLock::new(Box::new(open_with_os)),
             me: me.clone(), pc: RwLock::new(Pc::system()), vol_cache: Mutex::new((0.0, json!({"level": null, "muted": null}))),
             hider: Mutex::new(None), web: RwLock::new(web),
-            http, spotify, spotify_logged: AtomicBool::new(false),
+            spotify, spotify_logged: AtomicBool::new(false),
+            phone, phone_logged: AtomicBool::new(false), notify_phone,
+            cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
         }}))
     }
 
@@ -167,6 +202,7 @@ impl Ultron {
         self.voice.start();
         self.start_ears();
         self.weather.start();
+        self.phone.start();
         let me = self.clone();
         std::thread::Builder::new().name("due".into()).spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(2));
@@ -239,6 +275,16 @@ impl Ultron {
         &self.spotify
     }
 
+    /// Your phone (Telegram).
+    pub fn phone(&self) -> &Arc<Telegram> {
+        &self.phone
+    }
+
+    /// Google Calendar.
+    pub fn calendar(&self) -> &Arc<GoogleCalendar> {
+        &self.cal
+    }
+
     /// Tests (and other systems) put their own PC control here.
     pub fn set_pc(&self, pc: Pc) {
         *self.pc.write() = pc;
@@ -279,7 +325,16 @@ impl Ultron {
             "settings_get" => self.settings_get(),
             "settings_set" => self.settings_set(&s(0), args.get(1).cloned().unwrap_or(Value::Null)),
             "open_data_folder" => { let d = self.root.join("data"); let _ = std::fs::create_dir_all(&d); self.open(&d.to_string_lossy()); Value::Null }
-            "open_link" => { if let Some(u) = link(&s(0)) { self.open(u); } Value::Null }
+            "open_link" => {
+                let u = if s(0) == "bot" {
+                    let pair = self.phone.status()["pair"]["link"].as_str().unwrap_or("").to_string();
+                    if !pair.is_empty() { pair } else if !self.phone.bot().is_empty() { format!("https://t.me/{}", self.phone.bot()) } else { String::new() }
+                } else {
+                    link(&s(0)).unwrap_or("").to_string()
+                };
+                if !u.is_empty() { self.open(&u); }
+                Value::Null
+            }
             "open_source" => { let u = s(0); if u.starts_with("https://") || u.starts_with("http://") { self.open(&u); } Value::Null }
             // window: handled by the desktop app before it reaches here
             "expand" | "collapse" | "quit" => Value::Null,
@@ -324,11 +379,41 @@ impl Ultron {
                 ok()
             }
             "open_spotify_dashboard" => { self.open("https://developer.spotify.com/dashboard"); Value::Null }
-            "phone_cancel" | "calendar_cancel" => Value::Null,
-            "phone_connect" | "phone_test" | "calendar_connect" => err(NOT_YET),
-            "phone_status" | "calendar_status" => json!({"connected": false}),
-            "phone_pair_status" | "calendar_connect_status" => json!({"stage": "error", "error": NOT_YET}),
-            "phone_disconnect" | "calendar_disconnect" => ok(),
+            // your phone (step 8): the set-up window
+            "phone_status" => self.phone.status(),
+            "phone_connect" => if self.live.lock().locked { err("locked") } else { self.phone.begin_pair(&s(0)) },
+            "phone_pair_status" => {
+                let st = self.phone.pair_status();
+                if st["stage"] == "done" && !self.phone_logged.swap(true, Ordering::SeqCst) {
+                    self.store.log("phone", "Phone connected (Telegram)");
+                }
+                st
+            }
+            "phone_cancel" => { self.phone.cancel_pair(); Value::Null }
+            "phone_disconnect" => {
+                self.phone.disconnect();
+                self.phone_logged.store(false, Ordering::SeqCst);
+                self.store.log("phone", "Phone disconnected");
+                ok()
+            }
+            "phone_test" => json!({"ok": self.phone.send("Ultron here, sir. This is a test. · Ultron, monsieur. Ceci est un test.")}),
+            // Google Calendar (step 8): the set-up window
+            "calendar_status" => self.cal.status(),
+            "calendar_connect" => if self.live.lock().locked { err("locked") } else { self.cal.begin_connect(&s(0), &s(1)) },
+            "calendar_connect_status" => {
+                let st = self.cal.connect_status();
+                if st["stage"] == "done" && !self.cal_logged.swap(true, Ordering::SeqCst) {
+                    self.store.log("calendar", "Google Calendar connected");
+                }
+                st
+            }
+            "calendar_cancel" => { self.cal.cancel_connect(); Value::Null }
+            "calendar_disconnect" => {
+                self.cal.disconnect();
+                self.cal_logged.store(false, Ordering::SeqCst);
+                self.store.log("calendar", "Google Calendar disconnected");
+                ok()
+            }
             _ => return Err(format!("unknown method: {method}")),
         })
     }
@@ -374,8 +459,9 @@ impl Ultron {
             "weather": self.weather.snapshot(),
             "searches": self.store.recent_searches(4),
             "activity": self.store.recent_activity(&["app", "system", "phone", "security", "music", "pc", "calendar"], 5),
-            "calendar": {"connected": false, "problem": null, "events": []},
-            "phone": {"connected": false, "problem": null},
+            "calendar": {"connected": self.cal.connected(), "problem": self.cal.problem(),
+                         "events": if locked { json!([]) } else { json!(self.cal.cached()) }},
+            "phone": {"connected": self.phone.connected(), "problem": self.phone.status()["problem"]},
             "music": if locked { json!({}) } else {
                 let mut m = self.spotify.cached_now(5.0);
                 m["connected"] = json!(self.spotify.connected());
@@ -403,7 +489,7 @@ impl Ultron {
 
     // ------------------------------------------------------------------ web search (step 7)
     /// Runs on its own thread: search, let the brain read the snippets, then say the answer.
-    fn run_search(&self, sid: i64, query: &str, lang: &str) {
+    fn run_search(&self, sid: i64, query: &str, lang: &str, phone: bool) {
         let t0 = now();
         let mut sources: Vec<Value> = Vec::new();
         let found = self.web.read().search(query, lang);
@@ -428,8 +514,13 @@ impl Ultron {
         let action = if status == "done" { format!("web · {} sources", sources.len()) } else { "web search".into() };
         self.store.add_message("ultron", &answer, "system", Some(&action), lang);
         self.store.log("search", query);
-        self.push_event(json!({"type": "search_done", "text": answer, "lang": lang, "id": sid,
-                               "ok": status == "done", "seconds": ((now() - t0) * 10.0).round() / 10.0}));
+        if phone {
+            // asked from the phone: the answer goes back there, the laptop stays quiet
+            self.phone.notify(&answer);
+        } else {
+            self.push_event(json!({"type": "search_done", "text": answer, "lang": lang, "id": sid,
+                                   "ok": status == "done", "seconds": ((now() - t0) * 10.0).round() / 10.0}));
+        }
         self.store.update_search(sid, status, Some(&answer), Some(&json!(sources))); // last: marks it finished
     }
 
@@ -455,7 +546,7 @@ impl Ultron {
         let mut l = self.live.lock();
         let id = l.next_timer;
         l.next_timer += 1;
-        l.timers.insert(id, Timer { label: label.into(), total: seconds, end: now() + seconds, lang: lang.into() });
+        l.timers.insert(id, Timer { label: label.into(), total: seconds, end: now() + seconds, lang: lang.into(), phone: from_phone_now() });
         id
     }
 
@@ -472,6 +563,9 @@ impl Ultron {
             let msg = ts(&tm.lang, format!("Sir, your {label} is done."), format!("Monsieur, votre {label} est terminé."));
             self.store.add_message("ultron", &msg, "system", Some("timer finished"), &tm.lang);
             self.push_event(json!({"type": "timer_done", "text": msg, "lang": tm.lang}));
+            if tm.phone || self.notifies("timers") {
+                self.phone.notify(&format!("⏱ {msg}"));
+            }
         }
         for r in self.store.pop_due_reminders() {
             let lang = r["lang"].as_str().unwrap_or("en").to_string();
@@ -479,7 +573,82 @@ impl Ultron {
             let msg = ts(&lang, format!("Reminder, sir: {text}."), format!("Rappel, monsieur : {text}."));
             self.store.add_message("ultron", &msg, "system", Some("reminder"), &lang);
             self.push_event(json!({"type": "reminder", "text": msg, "lang": lang}));
+            if self.notifies("reminders") {
+                self.phone.notify(&format!("⏰ {msg}"));
+            }
         }
+        self.calendar_alerts(t_now);
+        self.phone_briefing(Local::now());
+    }
+
+    fn notifies(&self, what: &str) -> bool {
+        self.notify_phone.iter().any(|n| n == what)
+    }
+
+    /// "Sir, the dentist starts in 10 minutes."
+    fn calendar_alerts(&self, t_now: f64) {
+        let lead = (self.cal.alert_minutes * 60) as f64;
+        for e in self.cal.cached() {
+            let start = e["start"].as_f64().unwrap_or(0.0);
+            let key = format!("{}@{}", e["id"].as_str().unwrap_or(""), start);
+            if e["all_day"].as_bool().unwrap_or(false) || !(t_now <= start && start <= t_now + lead) || !self.alerted.lock().insert(key) {
+                continue;
+            }
+            let mins = (((start - t_now) / 60.0).round() as i64).max(1);
+            let plural = if mins > 1 { "s" } else { "" };
+            let at = Local.timestamp_opt(start as i64, 0).single().map(|d| d.format("%H:%M").to_string()).unwrap_or_default();
+            let title = e["title"].as_str().unwrap_or("");
+            let lang = self.last_lang();
+            let msg = ts(lang, format!("Sir, {title} starts in {mins} minute{plural}, at {at}."),
+                         format!("Monsieur, {title} commence dans {mins} minute{plural}, à {at}."));
+            self.store.add_message("ultron", &msg, "system", Some("calendar"), lang);
+            self.push_event(json!({"type": "calendar", "text": msg, "lang": lang}));
+            if self.notifies("calendar") {
+                self.phone.notify(&format!("📅 {msg}"));
+            }
+        }
+    }
+
+    /// The morning briefing on your phone, once a day at brief_time (up to 3 hours late if the PC was off).
+    fn phone_briefing(&self, at_now: chrono::DateTime<Local>) {
+        if !self.prefs.get_bool("phone_briefing") || !self.phone.connected() {
+            return;
+        }
+        let today = at_now.format("%Y-%m-%d").to_string();
+        if self.prefs.get_str("last_phone_brief").as_deref() == Some(&today) {
+            return;
+        }
+        let Some(at) = self.brief_at(at_now) else { return };
+        if !(at <= at_now && at_now <= at + chrono::Duration::hours(3)) {
+            return;
+        }
+        self.prefs.mark("last_phone_brief", json!(today));
+        let lang = self.last_lang();
+        self.phone.notify(&format!("☀️ {}", self.briefing(lang, Some(at_now))));
+    }
+
+    /// Today's brief_time ("07:30") on the given day.
+    fn brief_at(&self, day: chrono::DateTime<Local>) -> Option<chrono::DateTime<Local>> {
+        let bt = self.prefs.get_str("brief_time").unwrap_or_else(|| "07:30".into());
+        let (h, m) = bt.split_once(':')?;
+        let naive = day.date_naive().and_hms_opt(h.trim().parse().ok()?, m.trim().parse().ok()?, 0)?;
+        Local.from_local_datetime(&naive).earliest()
+    }
+
+    /// A message you wrote to your Telegram bot: handled like a typed command, answered in the chat.
+    fn from_phone(&self, text: &str) -> Option<String> {
+        let bare = strip_wake(text);
+        let lang = detect_lang(if bare.is_empty() { text } else { &bare });
+        if self.live.lock().locked {
+            return Some(t(lang, "Ultron is locked, sir. Unlock it on the laptop with your PIN.",
+                          "Ultron est verrouillé, monsieur. Déverrouillez-le sur l'ordinateur avec votre code PIN.").into());
+        }
+        FROM_PHONE.with(|f| f.set(true));
+        let res = self.send_message(text, "phone");
+        FROM_PHONE.with(|f| f.set(false));
+        let short: String = text.chars().take(48).collect();
+        self.store.log("phone", &format!("From your phone: {short}"));
+        if res["ok"] == true { res["reply"].as_str().map(str::to_string) } else { None }
     }
 
     // ------------------------------------------------------------------ chat: the command router, then the brain
@@ -563,10 +732,8 @@ impl Ultron {
         let now_dt = at.unwrap_or_else(Local::now);
         let midnight = Local.from_local_datetime(&(now_dt.date_naive() + Days::days(1)).and_hms_opt(0, 0, 0).unwrap()).single();
         let end = midnight.map(|m| m.timestamp() as f64).unwrap_or(now_dt.timestamp() as f64 + 86400.0);
-        // Google Calendar arrives with the phone in stage R5: until then, Ultron's own reminders
-        let events: Vec<Value> = self.store.reminders_between(now_dt.timestamp() as f64, end).into_iter()
-            .map(|r| json!({"title": r["text"], "start": r["due"], "end": r["due"], "all_day": false})).collect();
-        let cal = json!({"ok": true, "source": "local", "events": events});
+        let end_dt = Local.timestamp_opt(end as i64, 0).single().map(|d| d.naive_local()).unwrap_or(now_dt.naive_local());
+        let cal = Context::calendar_events(self, now_dt.naive_local(), end_dt);
         let cities = self.weather.snapshot()["cities"].clone();
         let have = cities.as_array().is_some_and(|c| !c.is_empty());
         let weather = json!({"ok": have, "cities": cities});
@@ -579,7 +746,7 @@ impl Ultron {
         m.insert("autostart".into(), json!(autostart::is_on()));
         m.insert("autostart_available".into(), json!(autostart::available()));
         m.insert("has_pin".into(), json!(self.has_pin()));
-        m.insert("phone".into(), json!(false));
+        m.insert("phone".into(), json!(self.phone.connected()));
         m.insert("data_dir".into(), json!(self.root.join("data").to_string_lossy()));
         Value::Object(m)
     }
@@ -603,11 +770,18 @@ impl Ultron {
         if key == "lock_on_start" && value == json!(true) && !self.has_pin() {
             return with(err("no_pin"));
         }
-        if key == "phone_briefing" && value == json!(true) {
-            return with(err("no_phone"));   // the phone returns in stage R5
+        if key == "phone_briefing" && value == json!(true) && !self.phone.connected() {
+            return with(err("no_phone"));
         }
         if !self.prefs.set(key, value) {
             return with(err("bad_value"));
+        }
+        if (key == "phone_briefing" || key == "brief_time") && self.prefs.get_bool("phone_briefing") {
+            // set up after today's time: start tomorrow rather than right now
+            let n = Local::now();
+            if self.brief_at(n).is_some_and(|at| n >= at) {
+                self.prefs.mark("last_phone_brief", json!(n.format("%Y-%m-%d").to_string()));
+            }
         }
         with(ok())
     }
@@ -961,9 +1135,6 @@ fn epoch(d: NaiveDateTime) -> f64 {
     Local.from_local_datetime(&d).earliest().map(|d| d.timestamp_millis() as f64 / 1000.0).unwrap_or_else(now)
 }
 
-fn not_yet() -> Value {
-    json!({"ok": false, "error": "not_yet"})
-}
 
 /// Python's bool(): what the dashboard sends for "on".
 fn truthy(v: &Value) -> bool {
@@ -1140,8 +1311,8 @@ impl Context for Ultron {
         }
         let Some(me) = self.me.upgrade() else { return err("disabled") };
         let sid = self.store.add_search(query, lang);
-        let (q, l) = (query.to_string(), lang.to_string());
-        if std::thread::Builder::new().name("web-search".into()).spawn(move || me.run_search(sid, &q, &l)).is_err() {
+        let (q, l, phone) = (query.to_string(), lang.to_string(), from_phone_now());
+        if std::thread::Builder::new().name("web-search".into()).spawn(move || me.run_search(sid, &q, &l, phone)).is_err() {
             return err("disabled");
         }
         json!({"ok": true, "id": sid})
@@ -1165,22 +1336,61 @@ impl Context for Ultron {
             Err(_) => json!({"ok": false, "error": "offline"}),
         }
     }
-    fn phone_send(&self, _text: &str) -> Value {
-        not_yet()
+    fn phone_send(&self, text: &str) -> Value {
+        if !self.phone.connected() {
+            return err("not_connected");
+        }
+        if text.trim().is_empty() {
+            return err("empty");
+        }
+        if !self.phone.send(text) {
+            return err("offline");
+        }
+        self.store.log("phone", "Sent to your phone");
+        ok()
     }
     fn phone_ring(&self) -> Value {
-        not_yet()
+        if !self.phone.connected() {
+            return err("not_connected");
+        }
+        if !self.phone.send("🔔 Sir, you asked me to find your phone. · Monsieur, vous cherchez votre téléphone.") {
+            return err("offline");
+        }
+        let phone = self.phone.clone();
+        let _ = std::thread::Builder::new().name("phone-ring".into()).spawn(move || {
+            for _ in 0..2 {
+                std::thread::sleep(std::time::Duration::from_millis(2500));
+                phone.send("🔔");
+            }
+        });
+        self.store.log("phone", "Phone alert");
+        ok()
     }
     fn last_reply(&self) -> Option<String> {
         self.store.last_reply()
     }
-    /// Google Calendar comes back in stage R5: until then, Ultron's own reminders (as Python when not connected).
+    /// Google Calendar when connected, else Ultron's own reminders.
     fn calendar_events(&self, start: NaiveDateTime, end: NaiveDateTime) -> Value {
+        if self.cal.connected() {
+            return match self.cal.between(start, end) {
+                Ok(ev) => json!({"ok": true, "source": "google", "events": ev}),
+                Err(e) => err(&e.code),
+            };
+        }
         let events: Vec<Value> = self.store.reminders_between(epoch(start), epoch(end)).into_iter()
             .map(|r| json!({"title": r["text"], "start": r["due"], "end": r["due"], "all_day": false})).collect();
         json!({"ok": true, "source": "local", "events": events})
     }
-    fn calendar_add(&self, title: &str, start: NaiveDateTime, _end: Option<NaiveDateTime>, all_day: bool, lang: &str) -> Value {
+    fn calendar_add(&self, title: &str, start: NaiveDateTime, end: Option<NaiveDateTime>, all_day: bool, lang: &str) -> Value {
+        if self.cal.connected() {
+            return match self.cal.add_event(title, start, end, all_day) {
+                Ok(ev) => {
+                    self.store.log("calendar", &format!("Added: {title}"));
+                    json!({"ok": true, "event": ev})
+                }
+                Err(e) => err(&e.code),
+            };
+        }
         let due = if all_day { start.date().and_hms_opt(9, 0, 0).unwrap_or(start) } else { start };
         if epoch(due) > now() {
             self.store.add_reminder(title, epoch(due), lang);

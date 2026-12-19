@@ -3,6 +3,7 @@
 pub mod autostart;
 pub mod brain;
 pub mod briefing;
+pub mod gcal;
 pub mod guard;
 pub mod i18n;
 pub mod listen;
@@ -14,6 +15,7 @@ pub mod router;
 pub mod settings;
 pub mod spotify;
 pub mod storage;
+pub mod telegram;
 pub mod ultron;
 pub mod voice;
 pub mod weather;

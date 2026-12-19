@@ -158,7 +158,7 @@ fn links_are_a_fixed_list() {
 }
 
 #[test]
-fn parts_not_rebuilt_yet_answer_calmly() {
+fn set_up_windows_answer_calmly() {
     let (_d, u) = setup();
     assert_eq!(call(&u, "spotify_status", json!([]))["connected"], false);
     assert_eq!(call(&u, "phone_connect", json!(["x"]))["ok"], false);
@@ -205,8 +205,8 @@ fn typed_commands_work_end_to_end() {
     let r = say("add dentist tomorrow at 10:00 to my calendar");
     assert!(r["reply"].as_str().unwrap().starts_with("Google Calendar isn't connected yet, sir, so I've kept it as a reminder: Dentist, tomorrow at 10:00."));
     assert!(say("what do i have tomorrow")["reply"].as_str().unwrap().contains("Dentist at 10:00"));
-    // parts that come back in later stages say so
-    assert!(say("send it to my phone")["reply"].as_str().unwrap().contains("isn't rebuilt in Rust yet"));
+    // no phone linked yet: says how to link it
+    assert!(say("send it to my phone")["reply"].as_str().unwrap().starts_with("Your phone isn't connected yet, sir."));
     // lock: only with a PIN
     call(&u, "set_pin", json!(["2468"]));
     assert_eq!(say("lock")["action"], "locked");
