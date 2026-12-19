@@ -18,6 +18,9 @@ brain:
   # Lighter fallback if answers feel slow: "qwen2.5-1.5b-instruct-q4_k_m.gguf"
   threads: 4          # your i5 has 4 physical cores
   context: 2048
+  # Rust version: pick the brain, threads and context that fit this PC (ultron.exe --check-specs shows the choice).
+  # false = use exactly model_file, threads and context above. The Python version ignores this.
+  auto: true
 
 voice:
   # Deep voice (step 3). Files live in models/voices/ (setup.bat downloads them).

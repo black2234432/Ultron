@@ -6,6 +6,7 @@ use crate::listen::{Listener, SR};
 use crate::net::{Http, RealHttp};
 use crate::pc::Pc;
 use crate::spotify::Spotify;
+use crate::specs::{self, Specs};
 use crate::gcal::GoogleCalendar;
 use crate::telegram::Telegram;
 use std::cell::Cell;
@@ -79,6 +80,8 @@ pub struct Ultron {
     live: Mutex<Live>,
     due: Mutex<()>,
     sys: Mutex<Option<sysinfo::System>>,
+    /// what the spec detector found and picked (see specs.rs)
+    specs: Value,
     brain: Arc<Brain>,
     voice: Arc<Voice>,
     /// the ears: speech to text (listen:), the wake word and voice ID (wake:, voice_id:)
@@ -155,9 +158,20 @@ impl Ultron {
         let weather = Weather::new(cities, settings.i64("weather.refresh_minutes", 15) as u64);
         let has_pin = store.get_setting("pin_hash").is_some();
         let locked = prefs.get_bool("lock_on_start") && has_pin;
-        let model = settings.str("brain.model_file", "qwen2.5-3b-instruct-q4_k_m.gguf");
-        let threads = settings.get("brain.threads").as_u64().map(|n| n as usize);
-        let brain = Brain::new(root.join("models").join(model), threads, settings.i64("brain.context", 2048) as u32);
+        let configured = settings.str("brain.model_file", "qwen2.5-3b-instruct-q4_k_m.gguf");
+        let mut threads = settings.get("brain.threads").as_u64().map(|n| n as usize);
+        let mut context = settings.i64("brain.context", 2048) as u32;
+        // brain.auto (default on): the spec detector picks the brain and its settings for this PC
+        let specs = Specs::detect();
+        let plan = specs::recommend(&specs);
+        let mut model = configured.clone();
+        let mut note = None;
+        if settings.bool("brain.auto", true) {
+            (model, note) = specs::pick_model(&root.join("models"), &configured, &plan);
+            threads = Some(plan.threads);
+            context = plan.context;
+        }
+        let brain = Brain::new(root.join("models").join(&model), threads, context);
         // the deep voice: models\voices\*.onnx, settings under voice: in settings.yaml
         let voice_cfg = serde_json::to_value(settings.get("voice")).unwrap_or(Value::Null);
         let voice = Voice::new(&root.join("models").join("voices"), &voice_cfg);
@@ -186,6 +200,7 @@ impl Ultron {
             cal.set_open_url(Box::new(move |url| if let Some(u) = w5.upgrade() { u.open(url) }));
             Self {
             root: root.to_path_buf(), exe: exe.to_path_buf(), settings, store, prefs, weather,
+            specs: json!({"pc": specs.to_json(), "best": plan.to_json(), "using": model, "note": note}),
             live: Mutex::new(live), due: Mutex::new(()), sys: Mutex::new(sysinfo::System::new().ok()),
             brain, voice, listener, gate, wake_busy: AtomicBool::new(false), notify: Mutex::new(None), apps, opener: RwLock::new(Box::new(open_with_os)),
             me: me.clone(), pc: RwLock::new(Pc::system()), vol_cache: Mutex::new((0.0, json!({"level": null, "muted": null}))),
@@ -227,6 +242,11 @@ impl Ultron {
         &self.prefs
     }
     /// The desktop app hands llama.cpp to the brain through this.
+    /// This PC and the brain picked for it.
+    pub fn specs(&self) -> &Value {
+        &self.specs
+    }
+
     pub fn brain(&self) -> &Arc<Brain> {
         &self.brain
     }
@@ -468,7 +488,7 @@ impl Ultron {
                 m
             },
             "volume": self.volume_snapshot(),
-            "brain": {"status": self.brain.status(), "model": self.brain.model_name()},
+            "brain": {"status": self.brain.status(), "model": self.brain.model_name(), "note": self.specs["note"]},
             "voice": self.voice.snapshot(),
             "listen": self.listener.snapshot(),
             "memory_count": self.store.memory_count(),
@@ -747,6 +767,7 @@ impl Ultron {
         m.insert("autostart_available".into(), json!(autostart::available()));
         m.insert("has_pin".into(), json!(self.has_pin()));
         m.insert("phone".into(), json!(self.phone.connected()));
+        m.insert("specs".into(), self.specs.clone());
         m.insert("data_dir".into(), json!(self.root.join("data").to_string_lossy()));
         Value::Object(m)
     }

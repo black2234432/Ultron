@@ -136,6 +136,25 @@ version as your daily one and try the Rust one next to it.
   *Live web search*; they sometimes refuse cloud machines, so that step never fails the build). Please try each one
   once and tell me what doesn't work.
 
+### The spec detector (picks the best brain for your PC)
+
+- At start, Ultron reads this PC's memory, processor cores and AVX2, then loads the smartest brain that runs
+  comfortably with everything else open:
+
+  | Memory | Brain | Context |
+  |---|---|---|
+  | under 6 GB, or no AVX2 | Qwen2.5 1.5B (1.1 GB) | 2048 |
+  | 6 to 13 GB (your 8 GB laptop) | Qwen2.5 3B (2.1 GB) | 2048 |
+  | 14 GB and more | Qwen2.5 7B (4.7 GB, two files) | 4096 |
+
+  Threads = the real cores (up to 8). If the best one isn't downloaded, it takes the best one you have and says so
+  under the brain's status.
+- `ultron.exe --check-specs` writes what it found and what it picked to `data\specs-check.txt`.
+  `python scripts\download_models.py --auto` downloads the one that fits (`--7b` for the big one).
+- A model of your own named in `brain.model_file` is always kept. `auto: false` under `brain:` in
+  `config\settings.yaml` turns it off (then `model_file`, `threads` and `context` are used exactly as written).
+- The graphics chip isn't used: this build runs the brain on the processor (your UHD 620 wouldn't be faster).
+
 ## Try it
 
 **Without building anything:** every push builds `ultron.exe` on GitHub's Windows machines. Open the repository's

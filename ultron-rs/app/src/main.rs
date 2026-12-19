@@ -119,6 +119,21 @@ fn main() {
         }
         return;
     }
+    // `Ultron.exe --check-specs`: what this PC has, the brain that fits it best, and the one in use (data\specs-check.txt)
+    if args.iter().any(|a| a == "--check-specs") {
+        let s = ultron_core::specs::Specs::detect();
+        let plan = ultron_core::specs::recommend(&s);
+        let mut lines = ultron_core::specs::report(&s, &plan, &root.join("models"));
+        lines.push(format!("in use: {}", core.specs()["using"].as_str().unwrap_or("")));
+        if let Some(n) = core.specs()["note"].as_str() {
+            lines.push(format!("note: {n}"));
+        }
+        let text = lines.join("\n");
+        println!("{text}");
+        let _ = std::fs::create_dir_all(root.join("data"));
+        let _ = std::fs::write(root.join("data").join("specs-check.txt"), text + "\n");
+        return;
+    }
     // `Ultron.exe --check-voice`: say a sentence in each voice, time it, save data\voice-en.wav and voice-fr.wav
     if args.iter().any(|a| a == "--check-voice") {
         let file = root.join("data").join("voice-check.txt");
