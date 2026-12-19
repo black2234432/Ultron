@@ -194,6 +194,36 @@ jobs:
           Get-Content $fresh\data\brain-check.txt
           if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 7 minutes: stopped"; exit 1 }
           if (-not (Select-String -Quiet -Path $fresh\data\brain-check.txt -Pattern '^reply:')) { exit 1 }
+      # closing the dashboard shrinks it to the small bar at the top (red circle, voice wave); closing the bar quits.
+      # Screenshots of both are uploaded as "ultron-window"
+      - name: The window (release)
+        timeout-minutes: 3
+        working-directory: ${{ github.workspace }}
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($img)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            New-Item -ItemType Directory -Force window-shots | Out-Null
+            $img.Save("window-shots\$name.png")
+          }
+          $fresh = Join-Path $env:RUNNER_TEMP 'fresh-ultron'
+          $p = Start-Process -PassThru -NoNewWindow -FilePath (Join-Path $fresh 'ultron.exe') -ArgumentList '--check-window'
+          Start-Sleep 7; Shot 'dashboard'
+          Start-Sleep 7; Shot 'bar'
+          $done = $p.WaitForExit(60000)
+          Get-Content $fresh\data\window-check.txt
+          if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "Ultron didn't quit when the bar was closed"; exit 1 }
+          $log = Get-Content -Raw $fresh\data\window-check.txt
+          if ($log -notmatch 'after closing the dashboard: mode bar, .*visible true, minimized false') { exit 1 }
+          if ($log -match 'still running') { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ultron-window
+          path: window-shots
       - uses: actions/upload-artifact@v4
         with:
           name: ultron-voice-samples

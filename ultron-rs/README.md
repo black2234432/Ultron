@@ -211,3 +211,6 @@ before `cargo test --workspace --release -- --nocapture`.
 
 - **Ctrl+Space is now reserved by Ultron** while it runs (Windows gives the shortcut to one program). The Python version let other apps see it too. If an app of yours needs Ctrl+Space, tell me and I'll make the shortcut configurable.
 - Crashes are written to `data\ultron.log`.
+- **Closing the window** (Alt+F4, or "Close window" on the taskbar) shrinks the dashboard to the small bar at the
+  top of the screen, like the − button and Esc; Ultron keeps listening. Closing the bar quits Ultron.
+  `ultron.exe --check-window` tries both and writes what happened to `data\window-check.txt`.

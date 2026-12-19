@@ -87,6 +87,59 @@ fn set_mode(app: &AppHandle, core: &Ultron, full: bool) {
     bring_to_front(app, core);
 }
 
+/// Closing the window (Alt+F4, the taskbar's "Close window"): the full dashboard shrinks to the small bar at the
+/// top of the screen (Ultron keeps listening); closing the bar quits Ultron.
+fn on_close(app: &AppHandle, api: &tauri::CloseRequestApi) {
+    let Some(state) = app.try_state::<State>() else { return };
+    let core = state.0.clone();
+    if core.mode() != "full" {
+        return; // the bar: let it close, Ultron quits
+    }
+    api.prevent_close();
+    set_mode(app, &core, false);
+    if let Some(w) = window(app) {
+        let _ = w.eval("typeof setMode === 'function' && setMode('bar')");
+    }
+}
+
+/// Where the window is and how it looks, for `--check-window`.
+fn describe(app: &AppHandle, core: &Ultron) -> String {
+    let Some(w) = window(app) else { return "no window".into() };
+    let pos = w.outer_position().map(|p| format!("{},{}", p.x, p.y)).unwrap_or_else(|e| e.to_string());
+    let size = w.outer_size().map(|s| format!("{}x{}", s.width, s.height)).unwrap_or_else(|e| e.to_string());
+    let screen = w.current_monitor().ok().flatten()
+        .map(|m| format!("{}x{} at {:.2}x", m.size().width, m.size().height, m.scale_factor())).unwrap_or_default();
+    format!("mode {}, at {pos}, size {size}, visible {}, minimized {}, on top {}, screen {screen}",
+            core.mode(), w.is_visible().unwrap_or(false), w.is_minimized().unwrap_or(false), w.is_always_on_top().unwrap_or(false))
+}
+
+/// `Ultron.exe --check-window`: opens the dashboard, closes it (it should shrink to the bar), then closes the bar
+/// (Ultron should quit). What happened at each step goes to data\window-check.txt.
+fn check_window(app: AppHandle, core: Arc<Ultron>, file: PathBuf) {
+    let say = |line: String| {
+        println!("{line}");
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
+            let _ = writeln!(f, "{line}");
+        }
+    };
+    let wait = |s: u64| std::thread::sleep(std::time::Duration::from_secs(s));
+    wait(8);
+    say(format!("dashboard: {}", describe(&app, &core)));
+    if let Some(w) = window(&app) {
+        let _ = w.close();
+    }
+    wait(6);
+    say(format!("after closing the dashboard: {}", describe(&app, &core)));
+    wait(6);
+    say("closing the bar (Ultron should quit)".into());
+    if let Some(w) = window(&app) {
+        let _ = w.close();
+    }
+    wait(10);
+    say("still running 10 s after closing the bar".into());
+    std::process::exit(2);
+}
+
 fn run_js(app: &AppHandle, js: &str) {
     if let Some(state) = app.try_state::<State>() {
         bring_to_front(app, &state.0);
@@ -240,6 +293,9 @@ fn main() {
         }).build())
         .manage(State(core.clone()))
         .invoke_handler(tauri::generate_handler![call])
+        .on_window_event(|w, ev| if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
+            on_close(w.app_handle(), api);
+        })
         .setup(move |app| {
             // "Ultron" heard, or an unknown voice: tell the dashboard right away (window.ultron.wake / .intruder)
             let handle = app.handle().clone();
@@ -267,10 +323,17 @@ fn main() {
                 .visible(false)
                 .initialization_script(BRIDGE)
                 .build()?;
-            let full = std::env::args().any(|a| a == "--full");
+            let checking = std::env::args().any(|a| a == "--check-window");
+            let full = checking || std::env::args().any(|a| a == "--full");
             set_mode(app.handle(), &core, full);
             if let Some(w) = window(app.handle()) {
                 w.show()?;
+            }
+            if checking {
+                let file = root.join("data").join("window-check.txt");
+                let _ = std::fs::write(&file, "");
+                let (handle, core) = (app.handle().clone(), core.clone());
+                std::thread::spawn(move || check_window(handle, core, file));
             }
             for sc in [open, talk] {
                 if let Err(e) = app.global_shortcut().register(sc) {
