@@ -274,9 +274,9 @@ Everything stays on your laptop:
 
 Only the weather (Open-Meteo), Spotify, the searches you ask for, your Telegram bot and Google Calendar use the internet. Telegram carries the messages between Ultron and your phone; Google keeps your calendar, as it already does.
 
-## Ultron in Rust (in progress)
+## Ultron in Rust
 
-Ultron is being rebuilt in Rust as a single `ultron.exe` (no Python needed), in stages, in the `ultron-rs` folder. It uses the same dashboard, settings, data and AI model, so your chat, objectives and PIN carry over. Done so far: the window and dashboard, PIN, timers, reminders, objectives, weather, briefing and settings (R1), every typed command and the local brain (R2), the deep voice (R3), the ears, wake word "Ultron", voice ID and 3 strikes (R4), Spotify, volume, PC control, web search, your phone (Telegram) and Google Calendar (R5). Every feature is rebuilt; until the installer stage (R6), keep using the Python version day to day. Details, stages and how to try it: [ultron-rs/README.md](ultron-rs/README.md).
+Ultron is being rebuilt in Rust as a single `ultron.exe` (no Python needed), in stages, in the `ultron-rs` folder. It uses the same dashboard, settings, data and AI model, so your chat, objectives and PIN carry over. Done so far: the window and dashboard, PIN, timers, reminders, objectives, weather, briefing and settings (R1), every typed command and the local brain (R2), the deep voice (R3), the ears, wake word "Ultron", voice ID and 3 strikes (R4), Spotify, volume, PC control, web search, your phone (Telegram) and Google Calendar (R5). and the one-click install, health check (`ultron.exe --check`) and start with Windows (R6). `ultron.exe` alone now sets itself up: put it in a folder and double-click it. Details, stages and how to try it: [ultron-rs/README.md](ultron-rs/README.md).
 
 ## Build progress
 

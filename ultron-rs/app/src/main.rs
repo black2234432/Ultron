@@ -112,16 +112,42 @@ async fn call(app: AppHandle, state: tauri::State<'_, State>, method: String, ar
 fn main() {
     let root = find_root();
     log_panics(&root);
+    let args: Vec<String> = std::env::args().collect();
+    // `Ultron.exe --check`: the health check (this PC, what is installed and missing, what to do) -> data\check.txt
+    if args.iter().any(|a| a == "--check") {
+        let text = ultron_core::setup::check(&root);
+        println!("{text}");
+        let _ = std::fs::create_dir_all(root.join("data"));
+        let _ = std::fs::write(root.join("data").join("check.txt"), text + "\n");
+        return;
+    }
+    // `Ultron.exe --setup`: download everything missing now, without opening the window -> data\setup.txt
+    // (a normal start downloads it too, in the background)
+    if args.iter().any(|a| a == "--setup") {
+        let file = root.join("data").join("setup.txt");
+        let _ = std::fs::create_dir_all(root.join("data"));
+        let _ = std::fs::write(&file, "");
+        let mut say = |line: &str| {
+            println!("{line}");
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&file) {
+                let _ = writeln!(f, "{line}");
+            }
+        };
+        if let Err(e) = ultron_core::setup::download_now(&root, &mut say) {
+            say(&format!("The download stopped: {e}. Run it again to pick up where it stopped."));
+            std::process::exit(1);
+        }
+        return;
+    }
     let exe = std::env::current_exe().unwrap_or_default();
     let core = match Ultron::new(&root, &exe) {
         Ok(c) => c,
         Err(e) => panic!("Ultron could not start from {}: {e}", root.display()),
     };
     // `Ultron.exe --check-brain [file.gguf] [threads]`: time the local model and write the result to data\brain-check.txt
-    let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--check-brain") {
         let brain = core.brain();
-        let path = args.get(i + 1).map(PathBuf::from).unwrap_or_else(|| brain.path().to_path_buf());
+        let path = args.get(i + 1).map(PathBuf::from).unwrap_or_else(|| brain.path());
         let threads = args.get(i + 2).and_then(|n| n.parse().ok()).unwrap_or(brain.threads());
         let file = root.join("data").join("brain-check.txt");
         let _ = std::fs::write(&file, "");

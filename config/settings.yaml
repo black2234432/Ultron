@@ -100,3 +100,9 @@ ui:
   bar_width: 360
   bar_height: 56
   speak_replies: true      # read answers aloud (deep voice; Windows voice only if the deep voice is missing)
+
+# Rust version (ultron.exe): download what is missing by itself when it starts (the brain that fits this PC,
+# the voices, Whisper, the wake word, voice ID); `ultron.exe --setup` does it right away, `--check` reports.
+# false = never download. The Python version ignores this.
+setup:
+  auto: true

@@ -55,7 +55,9 @@ pub trait Engine: Send {
 pub type Loader = Box<dyn FnOnce(&Path, usize, u32) -> anyhow::Result<Box<dyn Engine>> + Send>;
 
 pub struct Brain {
-    path: PathBuf,
+    path: Mutex<PathBuf>,
+    /// while ultron.exe downloads the brain: how far it is (percent)
+    download: Mutex<Option<u64>>,
     threads: usize,
     ctx: u32,
     status: Mutex<(&'static str, Option<String>)>, // not_installed | idle | loading | ready | error, and the error
@@ -68,7 +70,7 @@ impl Brain {
         let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
         let status = if path.exists() { "idle" } else { "not_installed" };
         Arc::new(Self {
-            path, threads: threads.unwrap_or((cpus / 2).max(2)), ctx,
+            path: Mutex::new(path), download: Mutex::new(None), threads: threads.unwrap_or((cpus / 2).max(2)), ctx,
             status: Mutex::new((status, None)), loader: Mutex::new(None), engine: Mutex::new(None),
         })
     }
@@ -84,8 +86,25 @@ impl Brain {
     pub fn error(&self) -> Option<String> {
         self.status.lock().1.clone()
     }
-    pub fn path(&self) -> &Path {
-        &self.path
+    pub fn path(&self) -> PathBuf {
+        self.path.lock().clone()
+    }
+    /// The brain is being downloaded (Some(percent)), or not (None).
+    pub fn set_download(&self, percent: Option<u64>) {
+        *self.download.lock() = percent;
+    }
+    /// A brain was just downloaded: use it, and wake it up if the loader is still waiting.
+    pub fn installed(self: &Arc<Self>, path: PathBuf) {
+        *self.download.lock() = None;
+        {
+            let mut st = self.status.lock();
+            if st.0 != "not_installed" || !path.is_file() {
+                return;
+            }
+            *self.path.lock() = path;
+            *st = ("idle", None);
+        }
+        self.load_async();
     }
     pub fn threads(&self) -> usize {
         self.threads
@@ -94,18 +113,19 @@ impl Brain {
         self.ctx
     }
     pub fn model_name(&self) -> String {
-        self.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+        self.path.lock().file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
     }
 
     pub fn load_async(self: &Arc<Self>) {
-        let Some(loader) = self.loader.lock().take() else { return };
-        {
+        let loader = {
             let mut st = self.status.lock();
             if st.0 != "idle" {
-                return;
+                return; // (not installed yet: the loader waits for `installed`)
             }
+            let Some(loader) = self.loader.lock().take() else { return };
             *st = ("loading", None);
-        }
+            loader
+        };
         let me = self.clone();
         std::thread::Builder::new().name("brain-load".into()).spawn(move || me.load(loader)).ok();
     }
@@ -113,7 +133,8 @@ impl Brain {
     /// Loads now, on this thread (load_async runs it in the background).
     pub fn load(&self, loader: Loader) {
         let t0 = std::time::Instant::now();
-        match loader(&self.path, self.threads, self.ctx) {
+        let path = self.path();
+        match loader(&path, self.threads, self.ctx) {
             Ok(engine) => {
                 *self.engine.lock() = Some(engine);
                 *self.status.lock() = ("ready", None);
@@ -146,11 +167,21 @@ impl Brain {
     /// A reply from the model, or why there is none. Err = the model failed while answering.
     pub fn reply(&self, user_text: &str, lang: &str, history: &[Value], memory: &[String]) -> Result<String, String> {
         match self.status() {
-            "not_installed" => return Ok(t(lang,
-                "My brain isn't installed yet, sir. Run setup.bat to download it. \
-                 Meanwhile I can still handle timers, reminders, objectives, searches and opening apps.",
-                "Mon cerveau n'est pas encore installé, monsieur. Lancez setup.bat pour le télécharger. \
-                 En attendant, je gère déjà les minuteurs, rappels, objectifs, recherches et l'ouverture d'applications.").into()),
+            "not_installed" => return Ok(match *self.download.lock() {
+                Some(p) => if lang == "fr" {
+                    format!("Je télécharge mon cerveau, monsieur : {p} %. En attendant, je gère déjà les minuteurs, \
+                             rappels, objectifs, recherches et l'ouverture d'applications.")
+                } else {
+                    format!("I'm downloading my brain, sir: {p}% done. Meanwhile I can still handle timers, reminders, \
+                             objectives, searches and opening apps.")
+                },
+                None => t(lang,
+                    "My brain isn't installed yet, sir. Connect me to the internet and restart me: I'll download it myself. \
+                     Meanwhile I can still handle timers, reminders, objectives, searches and opening apps.",
+                    "Mon cerveau n'est pas encore installé, monsieur. Connectez-moi à internet et redémarrez-moi : je le \
+                     téléchargerai moi-même. En attendant, je gère déjà les minuteurs, rappels, objectifs, recherches et \
+                     l'ouverture d'applications.").into(),
+            }),
             "loading" | "idle" => return Ok(t(lang, "One moment, sir. My brain is still waking up.",
                                               "Un instant, monsieur. Mon cerveau est encore en train de se réveiller.").into()),
             "error" => {

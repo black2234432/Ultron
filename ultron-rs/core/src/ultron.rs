@@ -6,7 +6,8 @@ use crate::listen::{Listener, SR};
 use crate::net::{Http, RealHttp};
 use crate::pc::Pc;
 use crate::spotify::Spotify;
-use crate::specs::{self, Specs};
+use crate::specs::{self, Plan, Specs};
+use crate::setup::{self, Progress};
 use crate::gcal::GoogleCalendar;
 use crate::telegram::Telegram;
 use std::cell::Cell;
@@ -82,6 +83,10 @@ pub struct Ultron {
     sys: Mutex<Option<sysinfo::System>>,
     /// what the spec detector found and picked (see specs.rs)
     specs: Value,
+    plan: Plan,
+    /// R6: what ultron.exe is downloading by itself
+    setup: Arc<Progress>,
+    setup_busy: AtomicBool,
     brain: Arc<Brain>,
     voice: Arc<Voice>,
     /// the ears: speech to text (listen:), the wake word and voice ID (wake:, voice_id:)
@@ -201,6 +206,7 @@ impl Ultron {
             Self {
             root: root.to_path_buf(), exe: exe.to_path_buf(), settings, store, prefs, weather,
             specs: json!({"pc": specs.to_json(), "best": plan.to_json(), "using": model, "note": note}),
+            plan, setup: Arc::new(Progress::default()), setup_busy: AtomicBool::new(false),
             live: Mutex::new(live), due: Mutex::new(()), sys: Mutex::new(sysinfo::System::new().ok()),
             brain, voice, listener, gate, wake_busy: AtomicBool::new(false), notify: Mutex::new(None), apps, opener: RwLock::new(Box::new(open_with_os)),
             me: me.clone(), pc: RwLock::new(Pc::system()), vol_cache: Mutex::new((0.0, json!({"level": null, "muted": null}))),
@@ -227,6 +233,99 @@ impl Ultron {
             let hello = briefing::salute("en", &Local::now()).trim_end_matches('.').to_string();
             self.store.add_message("ultron", &format!("{hello}. Ultron is online. Type below or press Ctrl+Space."), "system", None, "en");
         }
+        self.switch_autostart();
+        self.start_setup();
+    }
+
+    // ------------------------------------------------------------------ R6: ultron.exe sets itself up
+
+    /// Downloads what is missing (the brain that fits this PC, the voices, the ears) on its own thread,
+    /// then uses it. Off with `setup: {auto: false}` in settings.yaml. Returns false if there is nothing to do.
+    pub fn start_setup(self: &Arc<Self>) -> bool {
+        if !self.settings.bool("setup.auto", true) {
+            return false;
+        }
+        let todo = setup::missing(&self.root, &self.settings, &self.plan);
+        if todo.is_empty() || self.setup_busy.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        let me = self.clone();
+        self.setup_started(&todo);
+        std::thread::Builder::new().name("setup".into()).spawn(move || {
+            let result = setup::run(&todo, &me.setup);
+            me.setup_finished(&todo, result);
+            me.setup_busy.store(false, Ordering::SeqCst);
+        }).ok();
+        true
+    }
+
+    /// Before the downloads start: say what is coming, and let the brain tell how far its own download is.
+    fn setup_started(&self, todo: &[setup::Part]) {
+        let mb: u64 = todo.iter().map(|p| p.mb).sum();
+        let mut labels: Vec<&str> = vec![];
+        for p in todo {
+            if !labels.contains(&p.label.as_str()) {
+                labels.push(&p.label);
+            }
+        }
+        self.store.add_message("ultron", &format!(
+            "I'm downloading what I'm still missing, sir (about {mb} MB): {}. I'll tell you when it's done.", labels.join(", ")),
+            "system", Some("setup"), "en");
+        if todo.iter().any(|p| p.group == "brain") {
+            self.brain.set_download(Some(0));
+            let brain = Arc::downgrade(&self.brain);
+            self.setup.on_change(Box::new(move |v| if let Some(b) = brain.upgrade() {
+                if v["group"] == "brain" && v["stage"] == "downloading" {
+                    b.set_download(v["group_percent"].as_u64());
+                }
+            }));
+        }
+    }
+
+    /// After the downloads: wake the new brain, and say what happened.
+    pub fn setup_finished(&self, todo: &[setup::Part], result: Result<Vec<&'static str>, String>) {
+        match result {
+            Ok(groups) => {
+                if groups.contains(&"brain") {
+                    let configured = self.settings.str("brain.model_file", "qwen2.5-3b-instruct-q4_k_m.gguf");
+                    let (model, _) = specs::pick_model(&self.root.join("models"), &configured, &self.plan);
+                    self.brain.installed(self.root.join("models").join(model));
+                }
+                let ears = groups.iter().any(|g| *g != "brain");
+                let msg = match (groups.contains(&"brain"), ears) {
+                    (true, true) => "Everything is downloaded, sir. My brain is waking up; restart me once to use my voice and ears.",
+                    (true, false) => "My brain is downloaded, sir. It's waking up now.",
+                    _ => "Everything is downloaded, sir. Restart me once to use my voice and ears.",
+                };
+                self.store.add_message("ultron", msg, "system", Some("setup"), "en");
+            }
+            Err(e) => {
+                self.brain.set_download(None);
+                let what = self.setup.get()["label"].as_str().map(str::to_string)
+                    .unwrap_or_else(|| todo.first().map(|p| p.label.clone()).unwrap_or_default());
+                self.store.log("setup", &format!("download failed: {what}: {e}"));
+                self.store.add_message("ultron", &format!(
+                    "I couldn't download {what}, sir: {e}. I'll pick up where I stopped next time I start."),
+                    "system", Some("setup"), "en");
+            }
+        }
+    }
+
+    /// The Python version's "start with Windows" launcher is switched to ultron.exe (never two Ultrons).
+    fn switch_autostart(&self) {
+        if !cfg!(windows) || !setup::autostart_is_python() {
+            return;
+        }
+        if autostart::enable(&self.exe, &self.root) {
+            self.store.log("settings", "start with Windows: switched from the Python version to ultron.exe");
+            self.store.add_message("ultron", "Start with Windows now opens this version of me (ultron.exe), sir, not the Python one.",
+                                   "system", Some("autostart"), "en");
+        }
+    }
+
+    /// The downloads, for the dashboard.
+    pub fn setup_progress(&self) -> Value {
+        self.setup.get()
     }
 
     pub fn set_mode(&self, mode: &str) {
@@ -493,6 +592,7 @@ impl Ultron {
             },
             "volume": self.volume_snapshot(),
             "brain": {"status": self.brain.status(), "model": self.brain.model_name(), "note": self.specs["note"]},
+            "setup": self.setup.get(),
             "voice": self.voice.snapshot(),
             "listen": self.listener.snapshot(),
             "memory_count": self.store.memory_count(),

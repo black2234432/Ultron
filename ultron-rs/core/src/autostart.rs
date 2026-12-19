@@ -14,6 +14,16 @@ pub fn available() -> bool {
 pub fn is_on() -> bool {
     startup_dir().is_some_and(|d| d.join(NAME).exists())
 }
+/// What the Startup launcher runs (to tell the Python version's from ultron.exe's).
+pub fn launcher() -> Option<String> {
+    let bytes = std::fs::read(startup_dir()?.join(NAME)).ok()?;
+    // written as UTF-16 by ultron.exe, as plain text by the Python version
+    if bytes.starts_with(&[0xFF, 0xFE]) {
+        let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        return Some(String::from_utf16_lossy(&units));
+    }
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
 
 /// Runs Ultron.exe hidden, from Ultron's folder.
 pub fn script(exe: &Path, root: &Path) -> String {

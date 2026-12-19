@@ -13,6 +13,7 @@ pub mod pc;
 pub mod prefs;
 pub mod router;
 pub mod settings;
+pub mod setup;
 pub mod specs;
 pub mod spotify;
 pub mod storage;

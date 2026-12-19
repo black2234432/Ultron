@@ -162,6 +162,38 @@ jobs:
           Get-Content data\ears-check.txt
           if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 4 minutes: stopped"; exit 1 }
           if (-not (Select-String -Quiet -Path data\ears-check.txt -Pattern "^Ultron's voice: .* -> ")) { exit 1 }
+      # R6, the one-click install: ultron.exe alone in an empty folder downloads everything it needs by itself
+      # (the brain that fits this machine, both voices, Whisper, the wake word, voice ID), then the health check
+      - name: One-click install (release)
+        timeout-minutes: 30
+        working-directory: ${{ github.workspace }}
+        run: |
+          $fresh = Join-Path $env:RUNNER_TEMP 'fresh-ultron'
+          New-Item -ItemType Directory -Force $fresh | Out-Null
+          Copy-Item ultron-rs\target\release\ultron.exe $fresh\
+          $exe = Join-Path $fresh 'ultron.exe'
+          $p = Start-Process -PassThru -NoNewWindow -FilePath $exe -ArgumentList '--setup'
+          $done = $p.WaitForExit(1500000)
+          Get-Content $fresh\data\setup.txt | Select-String -NotMatch '%' | Out-String | Write-Output
+          if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still downloading after 25 minutes: stopped"; exit 1 }
+          if ($p.ExitCode -ne 0) { exit 1 }
+          $p = Start-Process -PassThru -NoNewWindow -FilePath $exe -ArgumentList '--check'
+          $done = $p.WaitForExit(60000)
+          Get-Content $fresh\data\check.txt
+          if (-not $done) { Stop-Process -Id $p.Id -Force; exit 1 }
+          if (-not (Select-String -Quiet -Path $fresh\data\check.txt -Pattern '^downloads: everything is there')) { exit 1 }
+          Get-ChildItem -Recurse $fresh\models | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 200 | Write-Output
+      # the brain it downloaded, in the real .exe
+      - name: The downloaded brain (release)
+        timeout-minutes: 8
+        working-directory: ${{ github.workspace }}
+        run: |
+          $fresh = Join-Path $env:RUNNER_TEMP 'fresh-ultron'
+          $p = Start-Process -PassThru -NoNewWindow -FilePath (Join-Path $fresh 'ultron.exe') -ArgumentList '--check-brain'
+          $done = $p.WaitForExit(420000)
+          Get-Content $fresh\data\brain-check.txt
+          if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 7 minutes: stopped"; exit 1 }
+          if (-not (Select-String -Quiet -Path $fresh\data\brain-check.txt -Pattern '^reply:')) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: ultron-voice-samples

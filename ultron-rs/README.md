@@ -28,10 +28,10 @@ It shares everything with the Python version, so you can switch back and forth:
 | R3 | Deep voice (same Piper voices, ONNX Runtime) | ✅ |
 | R4 | Ears (Whisper), wake word "Ultron" and voice ID, 3 strikes | ✅ |
 | R5 | Spotify, volume and media keys, PC control, web search, phone (Telegram), Google Calendar | ✅ |
-| R6 | Health check, one-click installer, switch your start-with-Windows to Rust | |
+| R6 | Health check, one-click install (ultron.exe downloads what it needs), start with Windows switched to Rust | ✅ |
 
-Every feature is now rebuilt. Until R6 (health check, installer, start with Windows switched over), keep the Python
-version as your daily one and try the Rust one next to it.
+Every stage is done: `ultron.exe` alone is enough (no Python, no setup.bat). The Python version still works next to
+it, with the same settings and data.
 
 ### What R2 does
 
@@ -157,11 +157,35 @@ version as your daily one and try the Rust one next to it.
   `config\settings.yaml` turns it off (then `model_file`, `threads` and `context` are used exactly as written).
 - The graphics chip isn't used: this build runs the brain on the processor (your UHD 620 wouldn't be faster).
 
+### What R6 does (ultron.exe sets itself up)
+
+- **One-click install:** put `ultron.exe` in an empty folder (for example `C:\Ultron`) and double-click it. It
+  writes `config\settings.yaml` and `config\apps.yaml`, opens, and downloads what is missing by itself in the
+  background: the brain that fits this PC (the spec detector), both voices, Whisper, the wake word and voice ID
+  (about 3 GB with the 3B brain). It says in the chat what it downloads and when it's done; ask it anything
+  meanwhile and it tells you how far the brain is ("I'm downloading my brain, sir: 42% done."). Once the brain
+  is there it wakes up without a restart; the voice and ears need one restart.
+- Same sources as the Python scripts: Hugging Face (Qwen2.5, the Piper voices) and sherpa-onnx's GitHub releases
+  (Whisper, wake word, voice ID). A cut-off download picks up where it stopped (next start, or `--setup`).
+- `ultron.exe --setup` downloads everything now, without opening the window (progress in `data\setup.txt`).
+  `setup: auto: false` in `config\settings.yaml` stops the automatic downloads.
+- **Health check:** `ultron.exe --check` (replaces check.bat) writes `data\check.txt`: this PC and AVX2, settings,
+  the data folder, the brain in use and the best one for this PC, each voice and ear file, what is still missing,
+  start with Windows, Spotify (no Client ID / not approved yet / connected), phone, Google Calendar, and how many
+  crashes `data\ultron.log` holds.
+- **Start with Windows switched over:** if Windows still starts the Python version at log-in, ultron.exe switches
+  that launcher to itself the first time it runs and says so (never two Ultrons at log-in). ⚙ settings turns it
+  off and on as before.
+- Also fixed after your first tries: the window comes back on top of other windows when you open it again (Ctrl+Space,
+  the tray, or a message), and a long conversation no longer stops the brain (it forgets the oldest messages first).
+
 ## Try it
 
 **Without building anything:** every push builds `ultron.exe` on GitHub's Windows machines. Open the repository's
 **Actions** tab → *Windows build and tests* → the latest run → download **ultron-windows**. Put `ultron.exe` in
-your Ultron folder (next to `config\`) and double-click it.
+your Ultron folder (next to `config\`, to keep your chat, PIN and models) or in an empty folder (a fresh install),
+and double-click it. GitHub also tries the fresh install on every push: `ultron.exe --setup` in an empty folder,
+then `--check`, then the brain it downloaded.
 
 **Build it yourself:** install Rust from <https://rustup.rs> (it also offers the Visual Studio Build Tools it needs), then:
 

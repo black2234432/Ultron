@@ -1,0 +1,452 @@
+//! R6: everything Ultron needs, downloaded by ultron.exe itself (no Python): the brain that fits this PC,
+//! the two voices, Whisper, the wake word and voice ID. Plus the health check (`ultron.exe --check`).
+//!
+//! The same sources as the Python scripts: Hugging Face (Qwen2.5, Piper voices) and sherpa-onnx's GitHub
+//! releases (Whisper, wake word, voice ID). Downloads resume where they stopped (`.part` files).
+use crate::specs::{self, Plan, Specs};
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const HF: &str = "https://huggingface.co";
+const SHERPA: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download";
+pub const KWS_NAME: &str = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01";
+pub const SPK_NAME: &str = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx";
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    /// saved as `dest`
+    File,
+    /// a .tar.bz2 unpacked into `dest` (a folder), flat, keeping only the names that end with one of these
+    TarBz2(Vec<String>),
+}
+
+/// One thing to download.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    /// brain, voice, whisper, wake, voiceid
+    pub group: &'static str,
+    pub label: String,
+    pub url: String,
+    pub dest: PathBuf,
+    pub mb: u64,
+    pub kind: Kind,
+    /// files that are there once it is done
+    pub done_when: Vec<PathBuf>,
+}
+
+impl Part {
+    pub fn done(&self) -> bool {
+        self.done_when.iter().all(|f| f.is_file())
+    }
+}
+
+/// models/voices path of a Piper voice in rhasspy/piper-voices ("en_GB-alan-medium" -> en/en_GB/alan/medium/...).
+fn piper_path(name: &str) -> Option<String> {
+    let (lang_region, rest) = name.split_once('-')?;
+    let (voice, quality) = rest.split_once('-')?;
+    let fam = lang_region.split('_').next()?;
+    Some(format!("{fam}/{lang_region}/{voice}/{quality}/{name}"))
+}
+
+/// Everything Ultron can use, for this PC and these settings (done or not).
+pub fn parts(root: &Path, settings: &crate::settings::Settings, plan: &Plan) -> Vec<Part> {
+    let models = root.join("models");
+    let mut out = vec![];
+    // the brain: the one that fits this PC (a model of your own named in settings is never replaced)
+    let m = plan.model;
+    let per = ((m.size_gb * 1024.0) as u64 / m.parts.len() as u64).max(1);
+    for p in m.parts {
+        let dest = models.join(p);
+        out.push(Part { group: "brain", label: format!("my brain ({})", m.label), url: format!("{HF}/{}/resolve/main/{p}", m.repo),
+                        dest: dest.clone(), mb: per, kind: Kind::File, done_when: vec![dest] });
+    }
+    // the voices
+    for (lang, default) in [("en", "en_GB-alan-medium.onnx"), ("fr", "fr_FR-tom-medium.onnx")] {
+        let file = settings.str(&format!("voice.{lang}"), default);
+        let name = file.trim_end_matches(".onnx");
+        let Some(path) = piper_path(name) else { continue };
+        let dir = models.join("voices");
+        for ext in [".onnx", ".onnx.json"] {
+            let dest = dir.join(format!("{name}{ext}"));
+            out.push(Part { group: "voice", label: format!("my {} voice", if lang == "en" { "English" } else { "French" }),
+                            url: format!("{HF}/rhasspy/piper-voices/resolve/main/{path}{ext}"), dest: dest.clone(),
+                            mb: if ext == ".onnx" { 63 } else { 1 }, kind: Kind::File, done_when: vec![dest] });
+        }
+    }
+    // the ears: Whisper (the size in settings), the wake word, voice ID
+    let size = settings.str("listen.model", plan.whisper);
+    let dir = models.join("whisper");
+    let keep: Vec<String> = ["encoder.int8.onnx", "decoder.int8.onnx", "tokens.txt"].iter().map(|k| format!("{size}-{k}")).collect();
+    out.push(Part { group: "whisper", label: format!("my ears (Whisper {size})"),
+                    url: format!("{SHERPA}/asr-models/sherpa-onnx-whisper-{size}.tar.bz2"), dest: dir.clone(),
+                    mb: match size.as_str() { "tiny" => 116, "base" => 208, "small" => 640, _ => 1900 },
+                    done_when: keep.iter().map(|k| dir.join(k)).collect(), kind: Kind::TarBz2(keep) });
+    let wake = models.join("wake").join(KWS_NAME);
+    out.push(Part { group: "wake", label: "the wake word \"Ultron\"".into(), url: format!("{SHERPA}/kws-models/{KWS_NAME}.tar.bz2"),
+                    dest: wake.clone(), mb: 18, done_when: vec![wake.join("tokens.txt")],
+                    kind: Kind::TarBz2(["tokens.txt", "bpe.model", ".int8.onnx", "README.md"].map(String::from).to_vec()) });
+    let spk = models.join("voiceid").join(SPK_NAME);
+    // (sic: sherpa-onnx's release tag is spelled "recongition")
+    out.push(Part { group: "voiceid", label: "voice ID".into(), url: format!("{SHERPA}/speaker-recongition-models/{SPK_NAME}"),
+                    dest: spk.clone(), mb: 28, kind: Kind::File, done_when: vec![spk] });
+    out
+}
+
+/// What is still missing. The brain counts as there if any brain that fits is downloaded (or your own model).
+pub fn missing(root: &Path, settings: &crate::settings::Settings, plan: &Plan) -> Vec<Part> {
+    let configured = settings.str("brain.model_file", "qwen2.5-3b-instruct-q4_k_m.gguf");
+    let (picked, _) = specs::pick_model(&root.join("models"), &configured, plan);
+    let have_brain = root.join("models").join(&picked).is_file();
+    parts(root, settings, plan).into_iter().filter(|p| !p.done() && !(p.group == "brain" && have_brain)).collect()
+}
+
+type Hook = Box<dyn Fn(&Value) + Send + Sync>;
+
+/// Progress, for the dashboard and the chat.
+#[derive(Default)]
+pub struct Progress(Mutex<Value>, Mutex<Option<Hook>>);
+
+impl Progress {
+    pub fn get(&self) -> Value {
+        let v = self.0.lock().clone();
+        if v.is_null() { json!({"stage": "idle"}) } else { v }
+    }
+    pub fn set(&self, v: Value) {
+        if let Some(hook) = self.1.lock().as_ref() {
+            hook(&v);
+        }
+        *self.0.lock() = v;
+    }
+    /// Called on every change (the brain shows how far its own download is).
+    pub fn on_change(&self, hook: Hook) {
+        *self.1.lock() = Some(hook);
+    }
+}
+
+fn client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .user_agent(concat!("Ultron/", env!("CARGO_PKG_VERSION"), " (personal desktop assistant; setup)"))
+        .connect_timeout(Duration::from_secs(30)).timeout(None::<Duration>)
+        .build().map_err(|e| e.to_string())
+}
+
+/// Download one part, resuming a `.part` file if there is one. `tick(bytes so far, total bytes)`.
+pub fn fetch(part: &Part, tick: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
+    let name = part.dest.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let tmp = match part.kind {
+        Kind::File => part.dest.with_file_name(format!("{name}.part")),
+        Kind::TarBz2(_) => part.dest.with_file_name(format!("{name}.tar.bz2.part")),
+    };
+    if let Some(d) = tmp.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    let have = std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
+    let mut req = client()?.get(&part.url);
+    if have > 0 {
+        req = req.header("Range", format!("bytes={have}-"));
+    }
+    let mut resp = req.send().map_err(|e| format!("couldn't reach {}: {e}", host(&part.url)))?;
+    let status = resp.status().as_u16();
+    let (mut done, mut file) = match status {
+        206 => (have, std::fs::OpenOptions::new().append(true).open(&tmp).map_err(|e| e.to_string())?),
+        200 => (0, std::fs::File::create(&tmp).map_err(|e| e.to_string())?),
+        416 => (have, std::fs::OpenOptions::new().append(true).open(&tmp).map_err(|e| e.to_string())?), // already complete
+        _ => return Err(format!("{} answered {status}", host(&part.url))),
+    };
+    let total = if status == 416 { done } else { done + resp.content_length().unwrap_or(0) };
+    let mut buf = vec![0u8; 1 << 20];
+    while status != 416 {
+        let n = resp.read(&mut buf).map_err(|e| format!("download cut off: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buf[..n]).map_err(|e| format!("couldn't save (disk full?): {e}"))?;
+        done += n as u64;
+        tick(done, total.max(done));
+    }
+    drop(file);
+    if total > done {
+        return Err("download cut off".into());
+    }
+    match &part.kind {
+        Kind::File => std::fs::rename(&tmp, &part.dest).map_err(|e| e.to_string())?,
+        Kind::TarBz2(keep) => {
+            unpack(&tmp, &part.dest, keep)?;
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+    if !part.done() {
+        return Err(format!("{} didn't contain what I need", part.url.rsplit('/').next().unwrap_or("")));
+    }
+    Ok(())
+}
+
+/// Unpack only the wanted files of a .tar.bz2, flat into `dir` (never a path from the archive).
+pub fn unpack(archive: &Path, dir: &Path, keep: &[String]) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let f = std::fs::File::open(archive).map_err(|e| e.to_string())?;
+    let mut tar = tar::Archive::new(bzip2::read::BzDecoder::new(std::io::BufReader::new(f)));
+    for entry in tar.entries().map_err(|e| e.to_string())? {
+        let mut entry = entry.map_err(|e| e.to_string())?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+        let name = entry.path().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+        if name.is_empty() || !keep.iter().any(|k| name.ends_with(k.as_str())) {
+            continue;
+        }
+        let mut out = std::fs::File::create(dir.join(&name)).map_err(|e| e.to_string())?;
+        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn host(url: &str) -> String {
+    url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default()
+}
+
+/// Download everything missing, one after the other. Returns the groups that were downloaded, or the first error.
+pub fn run(todo: &[Part], progress: &Progress) -> Result<Vec<&'static str>, String> {
+    let total_mb: u64 = todo.iter().map(|p| p.mb).sum::<u64>().max(1);
+    let group_mb = |g: &str| todo.iter().filter(|p| p.group == g).map(|p| p.mb).sum::<u64>().max(1);
+    let mut before = 0u64;
+    let mut group_before = 0u64;
+    let mut got = vec![];
+    for (i, part) in todo.iter().enumerate() {
+        if i > 0 && todo[i - 1].group != part.group {
+            group_before = 0;
+        }
+        let gmb = group_mb(part.group);
+        let mut last = 0u64;
+        let res = fetch(part, &mut |done, _total| {
+            let mb = done / (1 << 20);
+            if mb != last {
+                last = mb;
+                let pct = ((before + mb) * 100 / total_mb).min(99);
+                let group = ((group_before + mb) * 100 / gmb).min(99);
+                progress.set(json!({"stage": "downloading", "label": part.label, "group": part.group, "step": i + 1,
+                                    "steps": todo.len(), "percent": pct, "group_percent": group, "total_mb": total_mb}));
+            }
+        });
+        if let Err(e) = res {
+            progress.set(json!({"stage": "error", "label": part.label, "group": part.group, "error": e}));
+            return Err(e);
+        }
+        before += part.mb;
+        group_before += part.mb;
+        if !got.contains(&part.group) {
+            got.push(part.group);
+        }
+    }
+    progress.set(json!({"stage": "done", "percent": 100}));
+    Ok(got)
+}
+
+// --- start with Windows ----------------------------------------------------------------------
+
+/// The Startup launcher still starts the Python version (Ultron.vbs runs pythonw.exe).
+pub fn autostart_is_python() -> bool {
+    crate::autostart::launcher().is_some_and(|text| text.to_lowercase().contains("pythonw"))
+}
+
+// --- the health check ------------------------------------------------------------------------
+
+/// `ultron.exe --check`, the whole report (also when settings.yaml can't be read).
+pub fn check(root: &Path) -> String {
+    let s = Specs::detect();
+    let plan = specs::recommend(&s);
+    let (settings, err) = match crate::settings::Settings::load(root) {
+        Ok(v) => (v, None),
+        Err(e) => (Default::default(), Some(format!("  -> config\\settings.yaml can't be read: {e}"))),
+    };
+    let mut lines = health(root, &settings, &s, &plan);
+    if let Some(e) = err {
+        lines.insert(3, e);
+    }
+    lines.join("\n")
+}
+
+/// `ultron.exe --setup`: download everything missing now, telling `say` how it goes.
+pub fn download_now(root: &Path, say: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let s = Specs::detect();
+    let plan = specs::recommend(&s);
+    let settings = crate::settings::Settings::load(root).map_err(|e| format!("config\\settings.yaml: {e}"))?;
+    let todo = missing(root, &settings, &plan);
+    if todo.is_empty() {
+        say("Everything is already downloaded.");
+        return Ok(());
+    }
+    for p in &todo {
+        say(&format!("to download: {} (about {} MB) from {}", p.label, p.mb, host(&p.url)));
+    }
+    let progress = Progress::default();
+    let last = Mutex::new(String::new());
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    progress.on_change(Box::new(move |v| {
+        if v["stage"] == "downloading" {
+            let line = format!("{}: {}% (all: {}%)", v["label"].as_str().unwrap_or(""), v["group_percent"], v["percent"]);
+            let mut l = last.lock();
+            if *l != line {
+                *l = line.clone();
+                let _ = tx.send(line);
+            }
+        }
+    }));
+    let res = std::thread::scope(|sc| {
+        let h = sc.spawn(|| run(&todo, &progress));
+        while !h.is_finished() {
+            while let Ok(line) = rx.try_recv() {
+                say(&line);
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        h.join().unwrap_or_else(|_| Err("the download crashed".into()))
+    });
+    let groups = res?;
+    say(&format!("Done: {} downloaded.", groups.join(", ")));
+    Ok(())
+}
+
+/// `ultron.exe --check`: what this PC has, what is installed, what is missing and what to do.
+pub fn health(root: &Path, settings: &crate::settings::Settings, s: &Specs, plan: &Plan) -> Vec<String> {
+    let mut out = vec![format!("Ultron health check, {}", chrono::Local::now().format("%Y-%m-%d %H:%M"))];
+    let ok = |b: bool| if b { "ok" } else { "MISSING" };
+    out.push(format!("PC: {} ({} cores, AVX2 {}), {:.1} GB memory", s.cpu, s.physical_cores, if s.avx2 { "yes" } else { "NO" }, s.ram_gb));
+    if !s.avx2 {
+        out.push("  -> this processor lacks AVX2: ultron.exe needs it (Intel from 2013, AMD from 2015)".into());
+    }
+    out.push(format!("settings: {}", ok(root.join("config").join("settings.yaml").is_file())));
+    let data = root.join("data");
+    let writable = std::fs::create_dir_all(&data).is_ok() && std::fs::write(data.join(".write-test"), b"x").is_ok();
+    let _ = std::fs::remove_file(data.join(".write-test"));
+    out.push(format!("data folder: {}", if writable { "ok" } else { "CAN'T WRITE (move Ultron out of Program Files?)" }));
+    let configured = settings.str("brain.model_file", "qwen2.5-3b-instruct-q4_k_m.gguf");
+    let (using, note) = specs::pick_model(&root.join("models"), &configured, plan);
+    out.push(format!("brain: {} ({})", using, ok(root.join("models").join(&using).is_file())));
+    out.push(format!("  best for this PC: {} ({})", plan.model.label, plan.why));
+    if let Some(n) = note {
+        out.push(format!("  note: {n}"));
+    }
+    for p in parts(root, settings, plan).iter().filter(|p| p.group != "brain") {
+        let name = p.done_when.first().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        out.push(format!("{}: {name} ({})", p.label, ok(p.done())));
+    }
+    let todo = missing(root, settings, plan);
+    if todo.is_empty() {
+        out.push("downloads: everything is there".into());
+    } else {
+        let mb: u64 = todo.iter().map(|p| p.mb).sum();
+        out.push(format!("downloads: {} missing (about {mb} MB): Ultron downloads them by itself when it starts", todo.len()));
+    }
+    out.push(format!("start with Windows: {}", if !crate::autostart::is_on() { "off" } else if autostart_is_python() { "on, but it starts the PYTHON version" } else { "on (ultron.exe)" }));
+    let secrets = root.join("secrets");
+    let client_id = !settings.str("spotify.client_id", "").trim().is_empty()
+        || std::fs::read_to_string(secrets.join("spotify.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .is_some_and(|v| v["client_id"].as_str().is_some_and(|c| !c.trim().is_empty()));
+    out.push(format!("Spotify: {}", match (settings.bool("spotify.enabled", true), client_id, secrets.join("spotify_token.json").is_file()) {
+        (false, ..) => "turned off in settings.yaml (spotify: enabled: false)",
+        (_, false, _) => "not connected: no Client ID yet (Settings > Spotify, from developer.spotify.com)",
+        (_, true, false) => "Client ID saved, but not approved yet: press Connect in Settings > Spotify (redirect URI http://127.0.0.1:8765/callback)",
+        _ => "connected (Premium needed to control playback)",
+    }));
+    for (what, file) in [("phone (Telegram)", "telegram.json"), ("Google Calendar", "google_token.json")] {
+        out.push(format!("{what}: {}", if secrets.join(file).is_file() { "connected" } else { "not connected" }));
+    }
+    let log = data.join("ultron.log");
+    if let Ok(text) = std::fs::read_to_string(&log) {
+        let crashes = text.matches("[crash]").count();
+        if crashes > 0 {
+            out.push(format!("crashes recorded: {crashes} (details in data\\ultron.log)"));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings(dir: &Path, extra: &str) -> crate::settings::Settings {
+        let cfg = dir.join("config");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(cfg.join("settings.yaml"), format!("brain:\n  model_file: \"qwen2.5-3b-instruct-q4_k_m.gguf\"\n{extra}")).unwrap();
+        crate::settings::Settings::load(dir).unwrap()
+    }
+
+    fn laptop() -> Plan {
+        specs::recommend(&Specs { cpu: "i5".into(), physical_cores: 4, logical_cores: 8, avx2: true, ram_gb: 7.9, free_ram_gb: 4.0, os: String::new() })
+    }
+
+    #[test]
+    fn what_to_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = settings(dir.path(), "");
+        let todo = missing(dir.path(), &s, &laptop());
+        let urls: Vec<&str> = todo.iter().map(|p| p.url.as_str()).collect();
+        assert_eq!(urls, vec![
+            "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx",
+            "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx.json",
+            "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/tom/medium/fr_FR-tom-medium.onnx",
+            "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/tom/medium/fr_FR-tom-medium.onnx.json",
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-small.tar.bz2",
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+        ]);
+        // with the 1.5B already there (lighter than the best one): the brain counts as there
+        std::fs::create_dir_all(dir.path().join("models")).unwrap();
+        std::fs::write(dir.path().join("models/qwen2.5-1.5b-instruct-q4_k_m.gguf"), "x").unwrap();
+        assert!(missing(dir.path(), &s, &laptop()).iter().all(|p| p.group != "brain"));
+        // Whisper base when settings say so
+        let s = settings(dir.path(), "listen:\n  model: \"base\"\n");
+        assert!(missing(dir.path(), &s, &laptop()).iter().any(|p| p.url.ends_with("whisper-base.tar.bz2")));
+    }
+
+    #[test]
+    fn unpacks_only_what_is_needed_flat() {
+        let dir = tempfile::tempdir().unwrap();
+        let arc = dir.path().join("a.tar.bz2");
+        {
+            let f = std::fs::File::create(&arc).unwrap();
+            let bz = bzip2::write::BzEncoder::new(f, bzip2::Compression::fast());
+            let mut t = tar::Builder::new(bz);
+            for (name, body) in [("pack/small-encoder.int8.onnx", "enc"), ("pack/small-encoder.onnx", "big"),
+                                 ("pack/test_wavs/0.wav", "w"), ("pack/small-tokens.txt", "tok")] {
+                let mut h = tar::Header::new_gnu();
+                h.set_size(body.len() as u64);
+                h.set_mode(0o644);
+                h.set_cksum();
+                t.append_data(&mut h, name, body.as_bytes()).unwrap();
+            }
+            t.into_inner().unwrap().finish().unwrap();
+        }
+        let out = dir.path().join("out");
+        unpack(&arc, &out, &["small-encoder.int8.onnx".into(), "small-tokens.txt".into()]).unwrap();
+        let mut names: Vec<String> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into()).collect();
+        names.sort();
+        assert_eq!(names, vec!["small-encoder.int8.onnx", "small-tokens.txt"]);
+        assert_eq!(std::fs::read_to_string(out.join("small-tokens.txt")).unwrap(), "tok");
+    }
+
+    #[test]
+    fn health_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = settings(dir.path(), "");
+        let plan = laptop();
+        let sp = Specs::detect();
+        let lines = health(dir.path(), &s, &sp, &plan);
+        assert!(lines.iter().any(|l| l.starts_with("brain: qwen2.5-3b-instruct-q4_k_m.gguf (MISSING)")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("downloads: 8 missing")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("Spotify: not connected: no Client ID yet")));
+        std::fs::create_dir_all(dir.path().join("secrets")).unwrap();
+        std::fs::write(dir.path().join("secrets/spotify.json"), r#"{"client_id": "abc"}"#).unwrap();
+        let lines = health(dir.path(), &s, &sp, &plan);
+        assert!(lines.iter().any(|l| l.starts_with("Spotify: Client ID saved, but not approved yet")), "{lines:?}");
+        std::fs::create_dir_all(dir.path().join("data")).unwrap();
+        std::fs::write(dir.path().join("data/ultron.log"), "[crash] x\n[crash] y\n").unwrap();
+        assert!(health(dir.path(), &s, &sp, &plan).iter().any(|l| l.starts_with("crashes recorded: 2")));
+    }
+}
