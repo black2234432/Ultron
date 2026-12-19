@@ -232,6 +232,12 @@ jobs:
           if ($log -notmatch 'after closing the dashboard: mode bar, .*visible true, minimized false') { exit 1 }
           if ($log -match 'still running') { exit 1 }
           if ($log -notmatch 'dashboard loaded and talking to Ultron') { exit 1 }
+          # once more: the second start is what a PC that already ran WebView2 (Edge, Teams, Ultron) sees
+          $p = Start-Process -PassThru -NoNewWindow -FilePath (Join-Path $fresh 'ultron.exe') -ArgumentList '--check-window'
+          $done = $p.WaitForExit(60000)
+          Write-Output "second start:"
+          Get-Content $fresh\data\window-check.txt | Select-Object -First 2
+          if (-not $done) { Stop-Process -Id $p.Id -Force }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

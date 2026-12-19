@@ -27,6 +27,11 @@ function boot(realApi, demo = false) {
   buildWaves();
   buildKeypad();
   bindUI();
+  // the Rust app logs where the start time goes (window, page, first call): ultron.exe --check-window
+  if (window.__TAURI_INTERNALS__) {
+    const nav = performance.getEntriesByType("navigation")[0];
+    api.ui_timing(performance.timeOrigin, nav ? nav.domContentLoadedEventEnd : 0, performance.now()).catch(() => {});
+  }
   tick();
   setInterval(tick, 1000);
   setInterval(animateWaves, 120);

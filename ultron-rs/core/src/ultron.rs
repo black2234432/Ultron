@@ -33,7 +33,7 @@ use std::sync::{Arc, Weak};
 
 /// What the dashboard may still call while Ultron is locked.
 const LOCKED_OK: &[&str] = &[
-    "get_state", "greeting", "send_message", "lock", "unlock", "set_pin", "has_pin", "expand", "collapse", "quit",
+    "get_state", "ui_timing", "greeting", "send_message", "lock", "unlock", "set_pin", "has_pin", "expand", "collapse", "quit",
     "say", "stop_speaking", "voice_level", "start_listening", "stop_listening", "cancel_listening", "listen_status",
     "media_button", "volume_set", "volume_mute",
 ];
@@ -97,6 +97,9 @@ pub struct Ultron {
     /// when Ultron started, and when the dashboard first asked for its state (ms after the start)
     born: std::time::Instant,
     ui_ready: std::sync::OnceLock<f64>,
+    /// When Ultron started (ms since 1970), and what the dashboard said about its own start: see `ui_timing`.
+    born_epoch: f64,
+    ui_timing: std::sync::OnceLock<(f64, f64, f64)>,
     brain: Arc<Brain>,
     voice: Arc<Voice>,
     /// the ears: speech to text (listen:), the wake word and voice ID (wake:, voice_id:)
@@ -218,6 +221,8 @@ impl Ultron {
             specs: json!({"pc": specs.to_json(), "best": plan.to_json(), "using": model, "note": note}),
             plan, setup: Arc::new(Progress::default()), setup_busy: AtomicBool::new(false),
             born: std::time::Instant::now(), ui_ready: std::sync::OnceLock::new(),
+            born_epoch: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0),
+            ui_timing: std::sync::OnceLock::new(),
             live: Mutex::new(live), due: Mutex::new(()), sys: Mutex::new(sysinfo::System::new().ok()),
             brain, voice, listener, gate, wake_busy: AtomicBool::new(false), notify: Mutex::new(None), apps, opener: RwLock::new(Box::new(open_with_os)),
             me: me.clone(), pc: RwLock::new(Pc::system()), vol_cache: Mutex::new((0.0, json!({"level": null, "muted": null}))),
@@ -348,6 +353,15 @@ impl Ultron {
         self.ui_ready.get().copied()
     }
 
+    /// Where the dashboard's start went, in ms after Ultron started: (the page began loading, the page was read,
+    /// the dashboard ran). Before the first: WebView2 starting; then the HTML, CSS and scripts.
+    pub fn ui_timing_ms(&self) -> Option<(f64, f64, f64)> {
+        self.ui_timing.get().map(|&(origin, dom, boot)| {
+            let at = origin - self.born_epoch;
+            (at, at + dom, at + boot)
+        })
+    }
+
     /// The downloads, for the dashboard.
     pub fn setup_progress(&self) -> Value {
         self.setup.get()
@@ -461,6 +475,10 @@ impl Ultron {
             "get_state" => {
                 self.ui_ready.get_or_init(|| self.born.elapsed().as_secs_f64() * 1000.0);
                 self.get_state(id(0))
+            }
+            "ui_timing" => {
+                self.ui_timing.get_or_init(|| (arg_f64(args, 0), arg_f64(args, 1), arg_f64(args, 2)));
+                Value::Null
             }
             "greeting" => self.greeting(),
             "send_message" => self.send_message(&s(0), args.get(1).and_then(|v| v.as_str()).unwrap_or("typed")),

@@ -152,6 +152,10 @@ impl Engine for Llama {
         }
         answer
     }
+
+    fn warm(&mut self, messages: &[Msg]) {
+        let _ = self.chat(messages, &Gen { max_tokens: 0, ..CHAT });
+    }
 }
 
 /// What llama.cpp was built with for this CPU (AVX2, FMA, ...).

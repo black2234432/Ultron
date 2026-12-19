@@ -128,6 +128,9 @@ fn check_window(app: AppHandle, core: Arc<Ultron>, file: PathBuf) {
         Some(ms) => say(format!("dashboard loaded and talking to Ultron {ms:.0} ms after the start")),
         None => say("the dashboard never talked to Ultron (blocked?)".into()),
     }
+    if let Some((page, read, ran)) = core.ui_timing_ms() {
+        say(format!("  WebView2 started and began loading the page at {page:.0} ms, page read at {read:.0} ms, dashboard running at {ran:.0} ms"));
+    }
     say(format!("dashboard: {}", describe(&app, &core)));
     if let Some(w) = window(&app) {
         let _ = w.close();

@@ -576,6 +576,7 @@ fn search_from_the_phone_answers_on_the_phone() {
     t.u.brain().load(Box::new(|_, _, _| Ok(Box::new(FixedBrain))));
     wait_until(|| t.u.brain().status() == "ready");
     t.from_phone("cherche la pharmacie de garde à Rabat");
+    wait_until(|| !t.tg.sent().is_empty());
     assert_eq!(t.tg.sent()[0], "Un instant, monsieur, je me renseigne.");
     wait_until(|| t.tg.sent().len() >= 2);
     assert!(t.tg.sent()[1].contains("Pharmacie Agdal is open tonight"), "{:?}", t.tg.sent());

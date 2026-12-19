@@ -49,6 +49,8 @@ pub const SUMMARY: Gen = Gen { max_tokens: 110, temperature: 0.2, top_p: 0.9, re
 /// Runs the model: messages in, the assistant's reply out.
 pub trait Engine: Send {
     fn chat(&mut self, messages: &[Msg], gen: &Gen) -> anyhow::Result<String>;
+    /// Reads these messages ahead of time, writing nothing, so the first real question starts sooner.
+    fn warm(&mut self, _messages: &[Msg]) {}
 }
 
 /// Loads the model file: (path, threads, context size) -> engine.
@@ -136,9 +138,17 @@ impl Brain {
         let path = self.path();
         match loader(&path, self.threads, self.ctx) {
             Ok(engine) => {
-                *self.engine.lock() = Some(engine);
+                let mut held = self.engine.lock();
+                *held = Some(engine);
                 *self.status.lock() = ("ready", None);
                 println!("[brain] model loaded in {:.1}s", t0.elapsed().as_secs_f32());
+                // the instructions are the same for every question: read them now (a question asked meanwhile waits
+                // for this, then only its own words are read)
+                let t1 = std::time::Instant::now();
+                if let Some(e) = held.as_mut() {
+                    e.warm(&Self::messages("", "en", &[], &[], &Local::now()));
+                }
+                println!("[brain] instructions read in {:.1}s", t1.elapsed().as_secs_f32());
             }
             Err(e) => {
                 println!("[brain] failed to load: {e:#}");
@@ -160,15 +170,18 @@ impl Brain {
             let role = if h["role"] == "ultron" { "assistant" } else { "user" };
             out.push(Msg { role, content: h["text"].as_str().unwrap_or("").to_string() });
         }
-        let asked = history.last().and_then(|h| h["text"].as_str()) == Some(user_text);
-        let question = if asked { out.pop() } else { Some(Msg { role: "user", content: user_text.to_string() }) };
-        let note = if lang == "fr" {
-            format!("Il est {}. Réponds en français et appelle le propriétaire « monsieur ».", now.format("%H:%M"))
+        if history.last().and_then(|h| h["text"].as_str()) == Some(user_text) {
+            out.pop();
+        }
+        let (note, ask) = if lang == "fr" {
+            (format!("Il est {}. Réponds en français et appelle le propriétaire « monsieur ».", now.format("%H:%M")),
+             "(Réponds en français.)")
         } else {
-            format!("It is {}. Reply in English and call the owner \"sir\".", now.format("%H:%M"))
+            (format!("It is {}. Reply in English and call the owner \"sir\".", now.format("%H:%M")), "(Reply in English.)")
         };
         out.push(Msg { role: "system", content: note });
-        out.extend(question);
+        // a 3B model follows the language best when it's said in the question itself (only in what's sent, not saved)
+        out.push(Msg { role: "user", content: format!("{user_text}\n\n{ask}").trim_start().to_string() });
         out
     }
 
@@ -295,14 +308,15 @@ mod tests {
         assert_eq!(m.len(), 6); // system + 3 history + the note + the question without "Ultron,"
         assert!(m[0].content.contains("- likes coffee") && m[0].content.contains("Today is "));
         assert!(!m[0].content.contains(&now.format("%H:%M").to_string()), "the time stays out of the part kept read");
-        assert_eq!((m[2].role, m[4].role, m[5].role, m[5].content.as_str()), ("assistant", "system", "user", "who are you?"));
+        assert_eq!((m[2].role, m[4].role, m[5].role, m[5].content.as_str()),
+                   ("assistant", "system", "user", "who are you?\n\n(Reply in English.)"));
         assert!(m[4].content.contains("Reply in English"));
         let m = Brain::messages("bonjour", "fr", &h[..1], &[], &now);
         assert!(m[2].content.contains("Réponds en français"));
         let m = Brain::messages("hello", "en", &h[..1], &[], &now);
         assert_eq!(m.len(), 3);
         assert!(m[0].content.contains("- (nothing yet)"));
-        assert!(chatml(&m).ends_with("<|im_start|>user\nhello<|im_end|>\n<|im_start|>assistant\n"));
+        assert!(chatml(&m).ends_with("<|im_start|>user\nhello\n\n(Reply in English.)<|im_end|>\n<|im_start|>assistant\n"));
     }
 
     struct Echo;
@@ -326,7 +340,7 @@ mod tests {
         assert!(b.reply("hi", "en", &[], &[]).unwrap().contains("waking up"));
         b.load(Box::new(|_, threads, ctx| { assert_eq!((threads, ctx), (4, 2048)); Ok(Box::new(Echo)) }));
         assert_eq!(b.status(), "ready");
-        assert_eq!(b.reply("hi", "en", &[], &[]).unwrap(), "echo hi (220)");
+        assert_eq!(b.reply("hi", "en", &[], &[]).unwrap(), "echo hi\n\n(Reply in English.) (220)");
         assert_eq!(b.summarize("q", "ctx", "en").unwrap(), "echo Question: q\n\nSearch results:\nctx (110)");
 
         let bad = Brain::new(file, None, 2048);
