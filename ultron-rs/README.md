@@ -19,6 +19,7 @@ the same files, so nothing is lost when you move over:
 | `brain/` | runs the model file with llama.cpp (built into `ultron.exe`, no DLL) | `llama-cpp-python` |
 | `voice/` | the Piper voices: espeak-ng (phonemes) and ONNX Runtime (the voice model), both built into `ultron.exe`, and the speakers; the ears' models on the same ONNX Runtime: Whisper, the "Ultron" keyword spotter and voice ID; the microphone | `piper-tts`, `sounddevice`, `faster-whisper`, `sherpa-onnx` |
 | `app/` | the window (Tauri, WebView2 like before), top bar ↔ dashboard, Ctrl+Space, one Ultron at a time | `main.py`, `instance.py` |
+| `ui/` | the dashboard's code, compiled to WebAssembly: the refresh every second, chat, voice, PIN pad, the set-up windows, the AI list, settings, the HUD ring (2D canvas) and the crystal orb (WebGL2, its GPU programs in `ui/src/shaders/`). `app/build.rs` builds it into `app/ui/pkg/` before `ultron.exe`, and `ultron.exe` carries it inside | `app.js`, `hud.js`, `crystal.js`, the `bridge.js` that joined them to Rust |
 
 ## Stages
 
@@ -219,6 +220,14 @@ files, so the checks keep running on every push without any Python:
   UHD 620), and slows to 12 while the brain writes, so the answer gets the processor. Everything stops in the top
   bar, in a hidden window, and with Windows' "reduce animations" setting.
 
+- **The dashboard in Rust:** what was JavaScript (`app.js`, `hud.js`, `crystal.js`, `bridge.js`) is now the `ui`
+  crate, compiled to WebAssembly; it calls `ultron.exe` straight through Tauri, with no bridge script. What is
+  left that isn't Rust: the page and its look (`index.html`, `style.css`: WebView2 only reads HTML and CSS), the
+  orb's two GPU programs (GLSL, the only language graphics chips take), a 3-line `boot.js` that starts the
+  WebAssembly, and the loader `wasm-bindgen` writes next to it when building (generated, never edited).
+  Opened in a normal browser (`app/ui/index.html` served by any local web server), the page runs a demo with
+  made-up data, as before: `?mode=bar`, `?mode=lock`.
+
 ### Who answers: ChatGPT, then Claude, then this PC
 
 Ultron asks the AIs in the order of `ai.order` in settings.yaml (default: ChatGPT, Claude, the brain on this PC).
@@ -262,10 +271,13 @@ then `--check`, then the brain it downloaded.
 **Build it yourself:** install Rust from <https://rustup.rs> (it also offers the Visual Studio Build Tools it needs), then:
 
 ```
+rustup target add wasm32-unknown-unknown
 cd ultron-rs
 cargo test --workspace
 cargo build --release -p ultron
 ```
+
+The first line is needed once: the dashboard is built for WebAssembly (the browser engine inside the window).
 
 The program is `ultron-rs\target\release\ultron.exe`. `ultron.exe --full` opens straight on the dashboard.
 The first build takes a few minutes longer than R1: it compiles llama.cpp.

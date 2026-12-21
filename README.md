@@ -274,7 +274,7 @@ Only the weather (Open-Meteo), Spotify, the searches you ask for, your Telegram 
 
 ## Ultron in Rust
 
-Ultron is written in Rust: one `ultron.exe`, no Python to install. The old Python version is gone from the project (it is still in the Git history); your chat, objectives, PIN, voice ID and sign-ins carry over, as they use the same files. How it is built, tested and checked: [ultron-rs/README.md](ultron-rs/README.md).
+Ultron is written in Rust: one `ultron.exe`, no Python to install. The dashboard's code is Rust too (compiled to WebAssembly); only the page's HTML and CSS and the orb's GPU programs are in the languages a window and a graphics chip need. The old Python version is gone from the project (it is still in the Git history); your chat, objectives, PIN, voice ID and sign-ins carry over, as they use the same files. How it is built, tested and checked: [ultron-rs/README.md](ultron-rs/README.md).
 
 ## Build progress
 

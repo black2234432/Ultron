@@ -1,0 +1,416 @@
+//! Demo mode: the dashboard opened in a normal browser (design previews, tests), with made-up data.
+//! Address options: ?mode=bar|lock|setup, ?reason=strikes, ?enrolled=0, ?search=busy, ?phone=0, ?google=0,
+//! ?spotify=0, ?brief=1.
+use crate::util::{hhmm, now_ms, param, Js};
+use serde_json::{json, Value};
+
+pub struct Demo {
+    mode: String,
+    locked: bool,
+    has_pin: bool,
+    enrolled: bool,
+    searches: Vec<Value>,
+    phone: bool,
+    gcal: bool,
+    events: Vec<Value>,
+    sp: bool,
+    playing: bool,
+    vol: f64,
+    muted: bool,
+    pos: f64,
+    t0: f64,
+    msgs: Vec<Value>,
+    objs: Vec<Value>,
+    timers: Vec<Value>,
+    rems: Vec<Value>,
+    lseq: i64,
+    lt: f64,
+    vdone: Vec<bool>,
+    vi: usize,
+    vt: f64,
+    vseq: i64,
+    sp_at: f64,
+    ph_at: f64,
+    gc_at: f64,
+    ai: (bool, bool),
+    prefs: Value,
+}
+
+fn now() -> f64 {
+    now_ms() / 1000.0
+}
+
+/// Midnight today (local), in seconds.
+fn today() -> f64 {
+    crate::util::day_start(&js_sys::Date::new_0()) / 1000.0
+}
+
+impl Demo {
+    pub fn new() -> Self {
+        let now = now();
+        let mode = param("mode").unwrap_or_default();
+        let mut searches = vec![
+            json!({"id": 2, "text": "Qui a gagné le match du Raja hier ?", "status": "done", "ts": now - 4000.0, "lang": "fr",
+                   "answer": "Le Raja a battu le Wydad 2-1 dimanche soir au stade Mohammed V, monsieur, grâce à un but dans les dernières minutes.",
+                   "sources": [{"source": "hespress.com", "url": "https://www.hespress.com", "title": "Raja 2-1 Wydad"},
+                               {"source": "le360.ma", "url": "https://le360.ma", "title": "Botola Pro"},
+                               {"source": "MAP Express", "url": "https://www.mapexpress.ma", "title": "Derby"}]}),
+            json!({"id": 1, "text": "Price of RTX 5060 Morocco", "status": "done", "ts": now - 9000.0, "lang": "en",
+                   "answer": "The RTX 5060 sells for about 3,900 to 4,400 dirhams in Moroccan shops, sir.",
+                   "sources": [{"source": "ultrapc.ma", "url": "https://www.ultrapc.ma", "title": "RTX 5060"}]}),
+        ];
+        if param("search").as_deref() == Some("busy") {
+            searches.insert(0, json!({"id": 3, "text": "Prix du bitcoin aujourd'hui", "status": "reading", "ts": now - 3.0,
+                                      "sources": [{}, {}, {}, {}, {}]}));
+        }
+        let d0 = today();
+        let msg = |id: i64, role: &str, text: &str, source: &str, action: Value, ts: f64| {
+            json!({"id": id, "role": role, "text": text, "source": source, "action": action, "ts": ts})
+        };
+        Demo {
+            locked: mode == "lock",
+            has_pin: mode != "setup",
+            mode: String::new(),
+            enrolled: param("enrolled").as_deref() != Some("0"),
+            searches,
+            phone: param("phone").as_deref() != Some("0"),
+            gcal: param("google").as_deref() != Some("0"),
+            events: vec![
+                json!({"id": "g1", "title": "Dentist · Agdal", "start": d0 + 86400.0 + 15.0 * 3600.0, "end": d0 + 86400.0 + 16.0 * 3600.0, "all_day": false}),
+                json!({"id": "g2", "title": "Football with Karim", "start": d0 + 3.0 * 86400.0 + 18.0 * 3600.0, "end": d0 + 3.0 * 86400.0 + 20.0 * 3600.0, "all_day": false}),
+                json!({"id": "g3", "title": "Mom's birthday", "start": d0 + 19.0 * 86400.0, "end": d0 + 20.0 * 86400.0, "all_day": true}),
+            ],
+            sp: param("spotify").as_deref() != Some("0"),
+            playing: true,
+            vol: 42.0,
+            muted: false,
+            pos: 74000.0,
+            t0: now_ms(),
+            msgs: vec![
+                msg(1, "user", "Ultron, ouvre Spotify et mets ma playlist focus.", "voice", Value::Null, now - 360.0),
+                msg(2, "ultron", "Bien sûr, monsieur. Spotify est ouvert, la playlist « Focus » est en lecture.", "typed",
+                    json!("launched Spotify · playlist Focus"), now - 355.0),
+                msg(3, "user", "Set a 25 minute timer and remind me to drink water.", "typed", Value::Null, now - 10.0),
+                msg(4, "ultron", &format!("Done, sir. Timer set for 25 minutes. I'll remind you to drink water at {}.", hhmm(now + 1490.0)),
+                    "typed", json!("timer 25:00 · reminder"), now - 9.0),
+            ],
+            objs: vec![json!({"id": 1, "text": "Morning workout", "done": 1}), json!({"id": 2, "text": "Read 30 pages", "done": 1}),
+                       json!({"id": 3, "text": "Finish chapter 4", "done": 0}), json!({"id": 4, "text": "Learn 20 new words", "done": 0})],
+            timers: vec![json!({"id": 1, "label": "25 minutes timer", "total": 1500, "end": now + 1491.0})],
+            rems: vec![json!({"id": 1, "text": "Drink water", "due": now + 1490.0}), json!({"id": 2, "text": "Gym bag", "due": now + 36000.0}),
+                       json!({"id": 3, "text": "Call grandma", "due": now + 2.0 * 86400.0 + 3600.0})],
+            lseq: 0,
+            lt: 0.0,
+            vdone: vec![false; 7],
+            vi: 0,
+            vt: 0.0,
+            vseq: 0,
+            sp_at: 0.0,
+            ph_at: 0.0,
+            gc_at: 0.0,
+            ai: (false, false),
+            prefs: json!({"speak": true, "sounds": true, "briefing": true, "phone_briefing": true, "brief_time": "07:30",
+                          "lock_on_start": false, "autostart": true}),
+        }
+    }
+
+    /// The dashboard tells the demo which mode it shows (get_state sends it back).
+    pub fn set_mode(&mut self, m: &str) {
+        self.mode = m.to_string();
+    }
+
+    fn reason() -> String {
+        param("reason").unwrap_or_else(|| "voice".into())
+    }
+
+    fn ai_status(&self) -> Value {
+        let (gpt, claude) = self.ai;
+        let next = if gpt { "chatgpt" } else if claude { "claude" } else { "local" };
+        let one = |id: &str, label: &str, model: &str, has: bool, t: f64| json!({"id": id, "label": label, "model": model, "has_key": has,
+            "state": if has { "ready" } else { "no_key" }, "detail": "", "retry_in": 0, "tokens_month": if has { t } else { 0.0 }, "monthly_limit": 0});
+        json!({"order": [one("chatgpt", "ChatGPT", "chat-latest", gpt, 48200.0), one("claude", "Claude", "claude-opus-5-5", claude, 9100.0),
+                         {"id": "local", "label": "This PC", "state": "ready", "model": "qwen2.5-3b-instruct-q4_k_m"}],
+               "source": next, "next": next})
+    }
+
+    fn settings(&self) -> Value {
+        let mut s = self.prefs.clone();
+        s["autostart_available"] = json!(true);
+        s["has_pin"] = json!(self.has_pin);
+        s["phone"] = json!(self.phone);
+        s
+    }
+
+    fn state(&self, after: f64) -> Value {
+        let now = now();
+        let (gpt, claude) = self.ai;
+        let progress = self.pos + if self.playing { now_ms() - self.t0 } else { 0.0 };
+        json!({
+            "now": now, "mode": self.mode, "locked": self.locked, "has_pin": self.has_pin, "pin_blocked_for": 0,
+            "timers": self.timers.iter().map(|t| { let mut t = t.clone(); t["remaining"] = json!(t.num("end") - now); t }).collect::<Vec<_>>(),
+            "objectives": self.objs, "reminders": self.rems,
+            "messages": self.msgs.iter().filter(|m| m.num("id") > after).collect::<Vec<_>>(), "events": [],
+            "weather": {"cities": [
+                {"name": "Rabat", "temp": 17, "humidity": 72, "wind": 14, "desc_en": "Partly cloudy", "tomorrow_min": 10, "tomorrow_max": 18},
+                {"name": "Salé", "temp": 16, "humidity": 78, "wind": 15, "desc_en": "Light rain", "tomorrow_min": 9, "tomorrow_max": 18}]},
+            "searches": self.searches,
+            "activity": [{"text": "Opened Spotify", "ts": now - 355.0}, {"text": "From your phone: remind me at 18:00…", "ts": now - 2400.0},
+                         {"text": "Unknown voice → ignored", "ts": now - 6000.0}, {"text": "Started with Windows", "ts": now - 9800.0}],
+            "phone": {"connected": self.phone, "problem": null},
+            "calendar": {"connected": self.gcal, "problem": null, "events": if self.gcal { self.events.clone() } else { vec![] }},
+            "brain": {"status": "ready", "model": "qwen2.5-3b-instruct-q4_k_m", "source": if gpt { "chatgpt" } else { "local" },
+                      "next": if gpt { "chatgpt" } else if claude { "claude" } else { "local" }},
+            "memory_count": 12,
+            "voice": {"status": "ready", "voices": {"en": "en_GB-alan-medium", "fr": "fr_FR-tom-medium"}},
+            "listen": {"status": "ready", "state": "idle", "model": "small"},
+            "guard": {"status": "ready", "enrolled": self.enrolled, "id_on": self.enrolled, "kws": true, "enrolling": false},
+            "lock_reason": if self.locked { json!(Self::reason()) } else { Value::Null },
+            "voice_unlock": self.locked && Self::reason() != "strikes",
+            "strikes": 0, "max_strikes": 3,
+            "system": {"cpu": 41, "ram_used": 5.6, "ram_total": 7.9}, "speak": false,
+            "music": if self.sp { json!({"connected": true, "playing": self.playing, "track": "Instant Crush", "artist": "Daft Punk, Julian Casablancas",
+                                         "device": "LAPTOP-ULTRON", "art": "", "duration": 337000, "progress": progress}) }
+                     else { json!({"connected": false}) },
+            "volume": {"level": self.vol, "muted": self.muted},
+        })
+    }
+
+    /// What ultron.exe would answer, made up.
+    pub fn call(&mut self, method: &str, args: &[Value]) -> Value {
+        let arg = |i: usize| args.get(i).cloned().unwrap_or(Value::Null);
+        let num = |i: usize| args.get(i).and_then(Value::as_f64).unwrap_or(0.0);
+        let text = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or("").to_string();
+        let ok = json!({"ok": true});
+        match method {
+            "get_state" => self.state(num(0)),
+            "send_message" => {
+                let (now, id) = (now(), self.msgs.len() as i64 + 1);
+                let source = if text(1).is_empty() { "typed".to_string() } else { text(1) };
+                self.msgs.push(json!({"id": id, "role": "user", "text": text(0), "source": source, "ts": now}));
+                self.msgs.push(json!({"id": id + 1, "role": "ultron", "text": "(Demo mode) In the real app my local brain answers here, sir.",
+                                      "source": "typed", "ts": now}));
+                json!({"ok": true, "reply": "", "lang": "en"})
+            }
+            "start_listening" => {
+                self.lseq += 1;
+                self.lt = now_ms();
+                json!({"ok": true, "seq": self.lseq})
+            }
+            "listen_status" => {
+                let t = now_ms() - self.lt;
+                if t < 2200.0 {
+                    json!({"state": "listening", "level": 0.3 + 0.5 * (t / 130.0).sin().abs(), "seq": self.lseq, "result": null})
+                } else if t < 3000.0 {
+                    json!({"state": "transcribing", "level": 0, "seq": self.lseq, "result": null})
+                } else {
+                    json!({"state": "idle", "level": 0, "seq": self.lseq,
+                           "result": {"seq": self.lseq, "reason": "ok", "text": "Ultron, quelle est la météo demain ?", "lang": "fr"}})
+                }
+            }
+            "stop_listening" => {
+                self.lt -= 2200.0;
+                Value::Null
+            }
+            "say" => json!(false),
+            "voice_level" => json!({"speaking": false, "level": 0}),
+            "greeting" => {
+                if param("brief").as_deref() != Some("1") {
+                    return json!({"lang": "en", "text": "Hello, sir."});
+                }
+                let brief = "Good morning, sir. It's Tuesday, December 15. In Rabat it's 17 degrees, partly cloudy. Your calendar is clear for the rest of the day. 2 objectives are open, starting with Finish chapter 4.";
+                self.msgs.push(json!({"id": self.msgs.len() + 1, "role": "ultron", "text": brief, "source": "system", "action": "briefing", "ts": now()}));
+                json!({"lang": "en", "text": "Good morning, sir.", "brief": brief})
+            }
+            "lock" => {
+                self.locked = true;
+                Value::Null
+            }
+            "unlock" => {
+                self.locked = false;
+                ok
+            }
+            "set_pin" => {
+                self.has_pin = true;
+                ok
+            }
+            "quick_timer" => {
+                let m = num(0);
+                self.timers.push(json!({"id": now_ms(), "label": format!("{} min timer", crate::util::js_num(m)), "total": m * 60.0, "end": now() + m * 60.0}));
+                Value::Null
+            }
+            "cancel_timer" => {
+                self.timers.retain(|t| t.num("id") != num(0));
+                Value::Null
+            }
+            "add_objective" => {
+                self.objs.push(json!({"id": now_ms(), "text": text(0), "done": 0}));
+                Value::Null
+            }
+            "toggle_objective" => {
+                if let Some(o) = self.objs.iter_mut().find(|o| o.num("id") == num(0)) {
+                    o["done"] = json!(if o.on("done") { 0 } else { 1 });
+                }
+                Value::Null
+            }
+            "delete_objective" => {
+                self.objs.retain(|o| o.num("id") != num(0));
+                Value::Null
+            }
+            "delete_reminder" => {
+                self.rems.retain(|r| r.num("id") != num(0));
+                Value::Null
+            }
+            "voiceid_begin" => {
+                self.vdone = vec![false; 7];
+                let p = ["Ultron", "Ultron", "Ultron", "Ultron, what's the weather in Rabat today?", "Ultron, mets un minuteur de dix minutes, s'il te plaît.",
+                         "I'd like to listen to some music while I work tonight.", "Bonjour, c'est moi. Tu reconnais ma voix maintenant ?"];
+                let prompts: Vec<Value> = p.iter().enumerate()
+                    .map(|(i, t)| json!({"kind": if i < 3 { "wake" } else if i < 5 { "cmd" } else { "other" }, "text": t})).collect();
+                json!({"ok": true, "prompts": prompts})
+            }
+            "voiceid_record" => {
+                self.vi = num(0) as usize;
+                self.vt = now_ms();
+                self.vseq += 1;
+                json!({"ok": true, "seq": self.vseq})
+            }
+            "voiceid_status" => {
+                let t = now_ms() - self.vt;
+                if t < 1500.0 {
+                    return json!({"state": "recording", "level": 0.3 + 0.4 * (t / 120.0).sin().abs(), "result": null, "done": self.vdone});
+                }
+                if let Some(d) = self.vdone.get_mut(self.vi) {
+                    *d = true;
+                }
+                json!({"state": "idle", "level": 0, "result": {"seq": self.vseq, "index": self.vi, "ok": true, "reason": "ok"}, "done": self.vdone})
+            }
+            "voiceid_finish" => {
+                self.enrolled = true;
+                json!({"ok": true, "threshold": 0.45, "consistency": 0.72, "kws_hits": 4, "kws_total": 5})
+            }
+            "voiceid_forget" => {
+                self.enrolled = false;
+                ok
+            }
+            "media_button" => {
+                match text(0).as_str() {
+                    "toggle" => {
+                        self.pos += if self.playing { now_ms() - self.t0 } else { 0.0 };
+                        self.t0 = now_ms();
+                        self.playing = !self.playing;
+                    }
+                    "next" | "prev" => {
+                        self.pos = 0.0;
+                        self.t0 = now_ms();
+                    }
+                    _ => {}
+                }
+                ok
+            }
+            "volume_set" => {
+                self.vol = num(0);
+                self.muted = false;
+                json!({"ok": true, "level": self.vol})
+            }
+            "volume_mute" => {
+                self.muted = crate::util::truthy(&arg(0));
+                ok
+            }
+            "spotify_status" => json!({"connected": self.sp, "redirect_uri": "http://127.0.0.1:8765/callback"}),
+            "spotify_connect" => {
+                let id = text(0);
+                if id.len() != 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+                    return json!({"ok": false, "error": "bad_client_id"});
+                }
+                self.sp_at = now_ms();
+                ok
+            }
+            "spotify_connect_status" => {
+                if now_ms() - self.sp_at < 2500.0 {
+                    return json!({"stage": "waiting"});
+                }
+                self.sp = true;
+                json!({"stage": "done", "connected": true})
+            }
+            "spotify_disconnect" => {
+                self.sp = false;
+                ok
+            }
+            "phone_status" => json!({"connected": self.phone, "bot": "UltronHomeBot"}),
+            "ai_status" => self.ai_status(),
+            "ai_set_key" => {
+                let key = text(1);
+                if !key.is_empty() && key.chars().count() < 20 {
+                    return json!({"ok": false, "error": "bad_key"});
+                }
+                match text(0).as_str() {
+                    "chatgpt" => self.ai.0 = !key.is_empty(),
+                    "claude" => self.ai.1 = !key.is_empty(),
+                    _ => {}
+                }
+                json!({"ok": true, "ai": self.ai_status()})
+            }
+            "ai_test" => {
+                let has = match text(0).as_str() { "chatgpt" => self.ai.0, "claude" => self.ai.1, _ => false };
+                if has { json!({"ok": true, "text": "Ready, sir.", "ai": self.ai_status()}) } else { json!({"ok": false, "error": "no_key"}) }
+            }
+            "phone_connect" => {
+                let tok = text(0);
+                let good = tok.split_once(':').is_some_and(|(a, b)| {
+                    (5..=12).contains(&a.len()) && a.chars().all(|c| c.is_ascii_digit())
+                        && (30..=50).contains(&b.len()) && b.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                });
+                if !good {
+                    return json!({"ok": false, "error": "bad_token"});
+                }
+                self.ph_at = now_ms();
+                json!({"ok": true, "code": "482913", "bot": "UltronHomeBot", "link": "https://t.me/UltronHomeBot?start=482913"})
+            }
+            "phone_pair_status" => {
+                if now_ms() - self.ph_at < 4000.0 {
+                    return json!({"stage": "waiting"});
+                }
+                self.phone = true;
+                json!({"stage": "done", "connected": true})
+            }
+            "phone_disconnect" => {
+                self.phone = false;
+                ok
+            }
+            "phone_test" => ok,
+            "calendar_status" => json!({"connected": self.gcal, "download": "client_secret_7240-ultron.apps.googleusercontent.com.json", "saved_client": false}),
+            "calendar_connect" => {
+                self.gc_at = now_ms();
+                ok
+            }
+            "calendar_connect_status" => {
+                if now_ms() - self.gc_at < 2500.0 {
+                    return json!({"stage": "waiting"});
+                }
+                self.gcal = true;
+                json!({"stage": "done", "connected": true})
+            }
+            "calendar_disconnect" => {
+                self.gcal = false;
+                ok
+            }
+            "settings_get" => self.settings(),
+            "settings_set" => {
+                let (k, v) = (text(0), arg(1));
+                if k == "phone_briefing" && crate::util::truthy(&v) && !self.phone {
+                    return json!({"ok": false, "error": "no_phone", "settings": self.settings()});
+                }
+                self.prefs[k.as_str()] = v;
+                json!({"ok": true, "settings": self.settings()})
+            }
+            // expand, collapse, stop_speaking, cancel_listening, voiceid_cancel, open_link, open_source…: nothing to do
+            _ => Value::Null,
+        }
+    }
+}
+
+impl Default for Demo {
+    fn default() -> Self {
+        Self::new()
+    }
+}

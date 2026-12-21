@@ -1,4 +1,4 @@
-//! The bridge the dashboard talks to: every `api.method(...)` call in app.js lands in `Ultron::call`.
+//! The bridge the dashboard talks to: every `api.method(...)` call in the dashboard (ultron-rs/ui) lands in `Ultron::call`.
 //! Port of app/api.py. Parts not rebuilt in Rust yet answer "not connected / off" so the dashboard stays calm.
 use crate::brain::Brain;
 use crate::cloud::Clouds;
@@ -476,7 +476,7 @@ impl Ultron {
         *self.hider.lock() = Some(f);
     }
 
-    /// One entry point for the whole dashboard: `api.method(args...)` in app.js.
+    /// One entry point for the whole dashboard: `api.method(args...)` in the dashboard (ultron-rs/ui).
     pub fn call(&self, method: &str, args: &[Value]) -> Result<Value, String> {
         let s = |i| arg_str(args, i);
         let id = |i| arg_f64(args, i) as i64;

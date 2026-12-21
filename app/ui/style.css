@@ -220,8 +220,8 @@ header.top { grid-column: 1 / 4; display: flex; align-items: center; gap: 18px; 
 .orb-state { display: flex; align-items: center; gap: 14px; margin-top: 8px; font-size: 11px; letter-spacing: .4em; color: var(--red-hi); height: 24px; }
 .wave { display: flex; gap: 3px; align-items: center; height: 24px; }
 .wave i { width: 3px; border-radius: 3px; background: var(--red); box-shadow: 0 0 6px var(--red-glow); height: 4px; transition: height .12s; }
-/* WebGL crystal ball (crystal.js); the CSS orb above is the fallback */
-/* the 24 fps HUD ring around the orb (hud.js) */
+/* WebGL crystal ball (ultron-rs/ui/src/crystal.rs); the CSS orb above is the fallback */
+/* the 24 fps HUD ring around the orb (ultron-rs/ui/src/hud.rs) */
 #hudCanvas { position: absolute; left: -15%; top: -15%; width: 130%; height: 130%; pointer-events: none; z-index: 0; }
 #orbCanvas { z-index: 1; }
 /* opening the dashboard: the panels come in one after the other */

@@ -16,3 +16,4 @@ sysinfo = "0.40.5"
 
 [build-dependencies]
 tauri-build = "2"
+wasm-bindgen-cli-support = "=0.2.130"

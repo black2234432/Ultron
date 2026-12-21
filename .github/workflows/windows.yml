@@ -29,6 +29,8 @@ jobs:
           git remote set-url origin "https://github.com/$GITHUB_REPOSITORY.git"
           git log -1 --format="%H %s"
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: ultron-rs

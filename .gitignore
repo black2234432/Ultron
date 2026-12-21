@@ -5,3 +5,4 @@
 /ultron-rs/target/
 /ultron-rs/app/gen/
 __pycache__/
+/app/ui/pkg/

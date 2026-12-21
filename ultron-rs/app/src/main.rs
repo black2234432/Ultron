@@ -10,7 +10,6 @@ use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, Webv
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use ultron_core::Ultron;
 
-const BRIDGE: &str = include_str!("bridge.js");
 const DEFAULT_SETTINGS: &str = include_str!("../../../config/settings.yaml");
 const DEFAULT_APPS: &str = include_str!("../../../config/apps.yaml");
 const BAR: (f64, f64) = (360.0, 56.0);
@@ -460,7 +459,6 @@ fn main() {
                 .always_on_top(true)
                 .resizable(false)
                 .visible(false)
-                .initialization_script(BRIDGE)
                 .build()?;
             let checking = std::env::args().any(|a| a == "--check-window");
             let full = checking || std::env::args().any(|a| a == "--full");
