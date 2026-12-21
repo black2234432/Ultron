@@ -140,7 +140,7 @@ ultron.exe --voice-test --compare                # …and compare them all
 | Setting | Range | Effect |
 |---|---|---|
 | `pitch` | 0.75 – 1.0 | lower = deeper (0.84 default) |
-| `speed` | 0.8 – 1.3 | speaking speed |
+| `speed` | 0.8 – 1.3 | speaking speed (1.3 default: brisk; 1.0 = slower) |
 | `bass` | 0 – 1 | low-end weight |
 | `metal` | 0 – 1 | 0 = human, 1 = full robot |
 | `reverb` | 0 – 1 | room echo |

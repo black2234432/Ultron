@@ -25,7 +25,7 @@ pub struct Settings {
     pub reverb: f32, // 0..1 room echo
     pub volume: f32, // 0..1
 }
-pub const DEFAULTS: Settings = Settings { pitch: 0.84, speed: 1.0, bass: 0.35, metal: 0.30, reverb: 0.20, volume: 0.90 };
+pub const DEFAULTS: Settings = Settings { pitch: 0.84, speed: 1.3, bass: 0.35, metal: 0.30, reverb: 0.20, volume: 0.90 };
 
 // ----------------------------------------------------------------------------- DSP
 
