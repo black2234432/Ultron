@@ -69,7 +69,9 @@ files, so the checks keep running on every push without any Python:
   bigger chest together), with bass, a metallic ring and a short room echo. `voice:` in `config\settings.yaml`
   (pitch, speed, bass, metal, reverb, volume) works as before.
 - Sentence by sentence, so Ultron starts talking before the whole answer is ready; a new answer, or the stop button,
-  cuts the old one. The orb follows the loudness of the voice.
+  cuts the old one. The orb follows the loudness of the voice: while Ultron talks it glows, swells, crackles
+  and throws sparks with each word (`--lvl` on `#orb`). With the Windows voice (before the deep voice is
+  installed) there is no loudness to read, so the orb follows the rhythm of speech and a kick per word.
 - Everything is inside `ultron.exe`: espeak-ng (it turns text into phonemes, as in Piper; its English and French data
   is unpacked into `models\voices\espeak-ng-data` on first use) and ONNX Runtime (it runs the voice model). No Python,
   no DLL.
@@ -226,37 +228,39 @@ files, so the checks keep running on every push without any Python:
   orb's two GPU programs (GLSL, the only language graphics chips take), a 3-line `boot.js` that starts the
   WebAssembly, and the loader `wasm-bindgen` writes next to it when building (generated, never edited).
   Opened in a normal browser (`app/ui/index.html` served by any local web server), the page runs a demo with
-  made-up data, as before: `?mode=bar`, `?mode=lock`.
+  made-up data, as before: `?mode=bar`, `?mode=lock`, and `?speak=1` to hear it talk and see the orb react.
 
-### Who answers: ChatGPT, then Claude, then this PC
+### Who answers: ChatGPT, then Claude, then Grok, then this PC
 
-Ultron asks the AIs in the order of `ai.order` in settings.yaml (default: ChatGPT, Claude, the brain on this PC).
+Ultron asks the AIs in the order of `ai.order` in settings.yaml (default: ChatGPT, Claude, Grok, the brain on this PC).
+An AI you leave out of the list is added just before this PC, so a new one is never lost.
 Click the **AI** chip at the top of the dashboard to paste the keys (platform.openai.com → API keys,
-console.anthropic.com → API keys). They stay in `secrets\ai.json`; `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` work
-too. An AI without a key is skipped.
+console.anthropic.com → API keys, console.x.ai → API keys for Grok, it starts with `xai-`). They stay in
+`secrets\ai.json`; `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `XAI_API_KEY` work too. An AI without a key is skipped.
 
 When an AI can't answer, the same question goes to the next one at once, and the AI is skipped for a while:
 
 | What happened | Skipped for | Ultron tells you |
 |---|---|---|
-| no credit left (OpenAI `insufficient_quota`, Anthropic "credit balance is too low" or a spend limit) | 1 hour, then tried again (and after a restart too) | "ChatGPT has no credit left, sir. Claude answers from now on." |
+| no credit left (OpenAI `insufficient_quota`, Anthropic "credit balance is too low" or a spend limit, xAI 402 or "spending limit") | 1 hour, then tried again (and after a restart too) | "ChatGPT has no credit left, sir. Claude answers from now on." |
 | the key is refused | until you save a new key | "… refused my key, sir. Check it in the AI settings." |
 | the monthly token limit you set (`monthly_tokens`) | until the 1st of next month | "… reached the monthly limit set in my settings, sir." |
 | busy (rate limit, overloaded) | as long as it asks (1 min otherwise) | — |
 | no internet | 30 s | — |
 | it declined this one question | only this question | — |
 
-When neither ChatGPT nor Claude can answer, the brain on this PC does: no internet, no key, no cost. Web search
+When none of ChatGPT, Claude and Grok can answer, the brain on this PC does: no internet, no key, no cost. Web search
 summaries follow the same order. The dashboard's AI window shows each AI's state, tokens used this month, a
 **Test** button, and which one answers now (also in the chip and the footer). `ultron.exe --check` lists the order.
 
 - Models: `chat-latest` for ChatGPT (the model ChatGPT itself uses; `gpt-6.3-astra` is OpenAI's model for
-  production apps) and `claude-opus-5-5` for Claude, with little thinking so it answers quickly. Change them in
+  production apps) `claude-opus-5-5` for Claude, with little thinking so it answers quickly, and `grok-4.7` for Grok (xAI's list:
+  docs.x.ai/docs/models; if xAI renames it, Ultron says the key or model is refused: change `grok.model`). Change them in
   settings.yaml. If Claude declines a question for safety reasons, Anthropic's server asks the fallback model it
   picks for that kind of question.
 - Privacy: with a key saved, your messages, the conversation so far and your memories go to that company to get
-  the answer (OpenAI is asked not to store it: `store: false`). Remove the keys to keep everything on this PC.
-- Not tested live: the real OpenAI and Anthropic servers (unreachable from where this was built). The requests and
+  the answer (OpenAI, Anthropic or xAI; OpenAI is asked not to store it: `store: false`). Remove the keys to keep everything on this PC.
+- Not tested live: the real OpenAI, Anthropic and xAI servers (unreachable from where this was built). The requests and
   every error are tested against copies of their replies (`core/tests/ai_chain.rs`); the first real answer on your
   PC is the live test (**Test** button).
 

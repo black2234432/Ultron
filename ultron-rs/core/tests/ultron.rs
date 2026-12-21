@@ -318,13 +318,16 @@ fn ai_keys_and_status_for_the_dashboard() {
     let (d, u) = setup();
     std::env::remove_var("OPENAI_API_KEY");
     std::env::remove_var("ANTHROPIC_API_KEY");
+    std::env::remove_var("XAI_API_KEY");
     let st = call(&u, "ai_status", json!([]));
     let ids: Vec<&str> = st["order"].as_array().unwrap().iter().map(|v| v["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["chatgpt", "claude", "local"]);
+    assert_eq!(ids, ["chatgpt", "claude", "grok", "local"]);
     assert_eq!(st["order"][0]["state"], "no_key");
     assert_eq!(st["order"][0]["model"], "chat-latest");
     assert_eq!(st["order"][1]["model"], "claude-opus-5-5");
-    assert_eq!(st["order"][2]["state"], "not_installed");
+    assert_eq!(st["order"][2]["state"], "no_key");
+    assert_eq!(st["order"][2]["label"], "Grok");
+    assert_eq!(st["order"][3]["state"], "not_installed");
     assert_eq!(st["next"], "local");
     assert_eq!(call(&u, "get_state", json!([0]))["brain"]["next"], "local");
 
@@ -337,6 +340,12 @@ fn ai_keys_and_status_for_the_dashboard() {
     assert!(!ok.to_string().contains("xxxxxxxx"));
     assert!(std::fs::read_to_string(d.path().join("secrets").join("ai.json")).unwrap().contains("sk-ant-api03-"));
     assert_eq!(call(&u, "ai_test", json!(["chatgpt"]))["error"], "no_key");
+    // Grok's key goes in the same private file and is never shown either
+    let g = call(&u, "ai_set_key", json!(["grok", "xai-yyyyyyyyyyyyyyyyyyyyyyyy"]));
+    assert_eq!(g["ok"], true);
+    assert_eq!(g["ai"]["order"][2]["state"], "ready");
+    assert!(!g.to_string().contains("yyyyyyyy"));
+    assert!(std::fs::read_to_string(d.path().join("secrets").join("ai.json")).unwrap().contains("xai-"));
 
     // locked: no key changes
     u.store().set_setting("pin_hash", PY_HASH);

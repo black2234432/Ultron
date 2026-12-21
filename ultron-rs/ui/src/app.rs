@@ -42,6 +42,8 @@ pub struct App {
     pub last_listen_call: Cell<f64>,
     pub voice_level: Cell<f64>,
     pub following: Cell<bool>,
+    /// The Windows voice is talking (no loudness to read, so the orb follows its rhythm).
+    pub windows_voice: Cell<bool>,
     pub audio: RefCell<Option<web_sys::AudioContext>>,
     pub voices: RefCell<Vec<web_sys::SpeechSynthesisVoice>>,
     pub toast_timer: Cell<i32>,
@@ -112,6 +114,7 @@ pub fn start() {
         last_listen_call: Cell::new(0.0),
         voice_level: Cell::new(0.0),
         following: Cell::new(false),
+        windows_voice: Cell::new(false),
         audio: RefCell::new(None),
         voices: RefCell::new(vec![]),
         toast_timer: Cell::new(0),

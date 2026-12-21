@@ -425,15 +425,21 @@ impl CrystalBall {
         self.level = v.unwrap_or(0.0).clamp(0.0, 1.0);
     }
 
+    /// How loud Ultron (or you, while he listens) is right now, 0 to 1; 0 when nobody talks.
+    pub fn pulse(&self, state: &str) -> f64 {
+        if state == "speaking" || state == "listening" { self.level_smooth.clamp(0.0, 1.0) * self.live.dim } else { 0.0 }
+    }
+
     fn targets(&self, state: &str) -> Live {
         let (o, l) = (&self.o, self.level_smooth);
         let mut t = Live { crackle: o.crackle, flares: o.flares, glow: o.glow, sparks: o.sparks, speed: 1.0, dust_speed: o.dust_speed, heat: 0.0, dim: 1.0 };
         match state {
             "thinking" => { t.crackle += 0.25; t.flares += 0.2; t.sparks *= 2.0; t.speed = 1.9; t.dust_speed *= 1.6; }
-            "listening" => { t.glow *= 1.1; t.crackle += l * 0.6; t.flares += 0.1 + l * 0.5; t.sparks *= 1.0 + l * 2.0; t.heat = l; }
+            "listening" => { t.glow *= 1.1 + l * 0.4; t.crackle += l * 0.6; t.flares += 0.1 + l * 0.6; t.sparks *= 1.0 + l * 2.0; t.heat = l; }
+            // Ultron talking: the rim flares, heats and crackles with every syllable
             "speaking" => {
-                t.glow *= 1.0 + l * 0.5; t.crackle += l * 0.5; t.flares += l * 0.6; t.sparks *= 1.0 + l * 3.0;
-                t.speed = 1.2 + l * 0.8; t.dust_speed *= 1.0 + l; t.heat = l * 1.2;
+                t.glow *= 1.15 + l * 1.1; t.crackle += 0.1 + l * 0.8; t.flares += 0.15 + l * 0.9; t.sparks *= 1.5 + l * 4.0;
+                t.speed = 1.3 + l * 1.0; t.dust_speed *= 1.2 + l * 1.3; t.heat = 0.3 + l * 1.4;
             }
             "locked" => { t.glow *= 0.55; t.speed = 0.45; t.dust_speed *= 0.5; t.dim = 0.6; t.sparks *= 0.3; }
             _ => {}
@@ -446,7 +452,7 @@ impl CrystalBall {
         self.last = now;
         self.level_smooth = lerp(self.level_smooth, self.level, if self.level > self.level_smooth { 0.5 } else { 0.15 });
         let mut tg = self.targets(state);
-        tg.flares = tg.flares.min(1.3);
+        tg.flares = tg.flares.min(if state == "speaking" { 1.7 } else { 1.3 });
         self.live.ease_to(&tg, 1.0 - (-dt * 6.0).exp());
         let lv = self.live;
 
@@ -458,7 +464,9 @@ impl CrystalBall {
         let presence = ease_out(smooth(0.0, 0.55, intro)) * lv.dim;
         let unfold = ease_out(smooth(0.1, 0.8, intro));
         let bloom = ease_out(smooth(0.3, 1.0, intro)) * lv.dim;
-        let inside = ease_out(smooth(0.35, 1.0, intro)) * lv.dim;
+        // the voice, fast (the ball swells and its core lights up with each syllable)
+        let pulse = self.pulse(state);
+        let inside = ease_out(smooth(0.35, 1.0, intro)) * lv.dim * (1.0 + 1.1 * pulse);
         let dust_intro = smooth(0.25, 1.0, intro);
 
         // spawn arcs
@@ -476,7 +484,7 @@ impl CrystalBall {
         }
 
         let o = self.o;
-        let r = self.w.min(self.h) * o.size / 2.0;
+        let r = self.w.min(self.h) * o.size / 2.0 * (1.0 + 0.07 * pulse);
         let (cx, cy) = (self.w / 2.0, self.h / 2.0);
         let gl = &self.gl;
         gl.viewport(0, 0, self.canvas.width() as i32, self.canvas.height() as i32);
@@ -587,7 +595,8 @@ pub fn start() {
     }
     on_resize.forget();
 
-    let (mut was_hidden, mut last_draw, mut wait_until) = (true, 0.0, 0.0);
+    let (mut was_hidden, mut last_draw, mut wait_until, mut last_pulse) = (true, 0.0, 0.0, 0.0);
+    let orb = hel("#orb");
     every_frame(move |now| {
         if now < wait_until {
             return;
@@ -597,6 +606,10 @@ pub fn start() {
         if hidden {
             was_hidden = true;
             ball.last = 0.0;
+            if last_pulse != 0.0 {
+                last_pulse = 0.0;
+                let _ = orb.style().set_property("--lvl", "0");
+            }
             wait_until = now + 250.0;
             return;
         }
@@ -620,6 +633,12 @@ pub fn start() {
         }
         ball.set_level(lvl);
         ball.render(now, state);
+        // the glow behind the ball (style.css) follows the same pulse
+        let pulse = ball.pulse(state);
+        if (pulse - last_pulse).abs() > 0.01 || (pulse == 0.0 && last_pulse != 0.0) {
+            last_pulse = pulse;
+            let _ = orb.style().set_property("--lvl", &format!("{pulse:.3}"));
+        }
     });
 }
 

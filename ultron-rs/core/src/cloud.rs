@@ -64,7 +64,7 @@ pub struct Answer {
 
 /// One AI on the internet.
 pub trait Cloud: Send + Sync {
-    /// "chatgpt" or "claude": the name in settings.yaml and secrets\ai.json.
+    /// "chatgpt", "claude" or "grok": the name in settings.yaml and secrets\ai.json.
     fn id(&self) -> &'static str;
     /// The name said to the owner.
     fn label(&self) -> &'static str;
@@ -114,23 +114,80 @@ impl Cloud for ChatGpt {
         self.model.clone()
     }
     fn chat(&self, key: &str, messages: &[Msg], max_tokens: u32) -> Result<Answer, Fail> {
-        let msgs: Vec<Value> = messages.iter().map(|m| json!({"role": m.role, "content": m.content})).collect();
         // `store: false`: OpenAI doesn't keep the conversation for its dashboard
-        let body = json!({"model": self.model, "messages": msgs, "max_completion_tokens": max_tokens, "store": false});
-        let req = Req::new("POST", format!("{}/chat/completions", self.base))
-            .header("Authorization", format!("Bearer {key}")).json(body).timeout(30.0);
-        let (status, reply) = self.http.request(&req).map_err(|e| Fail::Offline(e.0))?;
-        if status != 200 {
-            return Err(openai_fail(status, &reply));
-        }
-        let choice = &reply["choices"][0];
-        let text = choice["message"]["content"].as_str().unwrap_or("").trim().to_string();
-        let tokens = reply["usage"]["total_tokens"].as_u64().unwrap_or(0);
-        if text.is_empty() {
-            let why = choice["message"]["refusal"].as_str().or(choice["finish_reason"].as_str()).unwrap_or("empty answer");
-            return Err(Fail::Declined(why.chars().take(200).collect()));
-        }
-        Ok(Answer { text, tokens })
+        let extra = json!({"max_completion_tokens": max_tokens, "store": false});
+        chat_completions(&*self.http, &self.base, &self.model, key, messages, extra, openai_fail)
+    }
+}
+
+/// One answer from an OpenAI-style `chat/completions` endpoint (OpenAI and xAI both speak it).
+fn chat_completions(http: &dyn Http, base: &str, model: &str, key: &str, messages: &[Msg], extra: Value,
+                    fail: fn(u16, &Value) -> Fail) -> Result<Answer, Fail> {
+    let msgs: Vec<Value> = messages.iter().map(|m| json!({"role": m.role, "content": m.content})).collect();
+    let mut body = json!({"model": model, "messages": msgs});
+    if let (Some(b), Some(e)) = (body.as_object_mut(), extra.as_object()) {
+        b.extend(e.clone());
+    }
+    let req = Req::new("POST", format!("{base}/chat/completions")).header("Authorization", format!("Bearer {key}")).json(body).timeout(30.0);
+    let (status, reply) = http.request(&req).map_err(|e| Fail::Offline(e.0))?;
+    if status != 200 {
+        return Err(fail(status, &reply));
+    }
+    let choice = &reply["choices"][0];
+    let text = choice["message"]["content"].as_str().unwrap_or("").trim().to_string();
+    let tokens = reply["usage"]["total_tokens"].as_u64().unwrap_or(0);
+    if text.is_empty() {
+        let why = choice["message"]["refusal"].as_str().or(choice["finish_reason"].as_str()).unwrap_or("empty answer");
+        return Err(Fail::Declined(why.chars().take(200).collect()));
+    }
+    Ok(Answer { text, tokens })
+}
+
+// ------------------------------------------------------------------ Grok (xAI, the same chat/completions)
+
+pub struct Grok {
+    http: Arc<dyn Http>,
+    model: String,
+    base: String,
+}
+
+impl Grok {
+    pub fn new(http: Arc<dyn Http>, model: &str, base: &str) -> Self {
+        Self { http, model: model.into(), base: base.trim_end_matches('/').into() }
+    }
+}
+
+/// What an xAI error means for Ultron. xAI's errors are mostly plain text in `error` (or `code` + `error`);
+/// an account without credits, or past its spending limit, answers 403 or 429 with a message that says so.
+pub fn grok_fail(status: u16, body: &Value) -> Fail {
+    let text = body["error"]["message"].as_str().or(body["error"].as_str()).or(body["message"].as_str()).unwrap_or("");
+    let msg: String = text.chars().take(200).collect();
+    let msg = if msg.is_empty() { format!("HTTP {status}") } else { msg };
+    let low = msg.to_lowercase();
+    if status == 402 || ["credit", "spending limit", "exhausted", "billing", "balance"].iter().any(|w| low.contains(w)) {
+        return Fail::NoCredit(msg);
+    }
+    match status {
+        400 if low.contains("api key") || low.contains("incorrect") => Fail::BadKey(msg),
+        401 | 403 | 404 => Fail::BadKey(msg),
+        429 => Fail::Busy(None, msg),
+        500..=599 => Fail::Busy(Some(Duration::from_secs(20)), msg),
+        _ => Fail::Other(msg),
+    }
+}
+
+impl Cloud for Grok {
+    fn id(&self) -> &'static str {
+        "grok"
+    }
+    fn label(&self) -> &'static str {
+        "Grok"
+    }
+    fn model(&self) -> String {
+        self.model.clone()
+    }
+    fn chat(&self, key: &str, messages: &[Msg], max_tokens: u32) -> Result<Answer, Fail> {
+        chat_completions(&*self.http, &self.base, &self.model, key, messages, json!({"max_tokens": max_tokens}), grok_fail)
     }
 }
 
@@ -310,10 +367,11 @@ impl Clouds {
             }
             v.as_str().map(str::to_string).unwrap_or_else(|| default.to_string())
         };
-        let chatgpt = ChatGpt::new(http, &s("chatgpt.model", "chat-latest"), &s("chatgpt.base_url", "https://api.openai.com/v1"));
+        let chatgpt = ChatGpt::new(http.clone(), &s("chatgpt.model", "chat-latest"), &s("chatgpt.base_url", "https://api.openai.com/v1"));
         let base = s("claude.base_url", "");
         let claude = Claude::new(&s("claude.model", "claude-opus-5-5"), (!base.is_empty()).then_some(base.as_str()));
-        Self::with(root, cfg, vec![Arc::new(chatgpt), Arc::new(claude)])
+        let grok = Grok::new(http, &s("grok.model", "grok-4.7"), &s("grok.base_url", "https://api.x.ai/v1"));
+        Self::with(root, cfg, vec![Arc::new(chatgpt), Arc::new(claude), Arc::new(grok)])
     }
 
     /// The same, with the AIs given (tests give fakes).
@@ -321,8 +379,17 @@ impl Clouds {
         let known: Vec<&str> = clouds.iter().map(|c| c.id()).collect();
         let mut order: Vec<String> = cfg["order"].as_array().map(|a| a.iter().filter_map(|v| v.as_str())
             .map(|s| s.trim().to_lowercase()).filter(|s| s == LOCAL || known.contains(&s.as_str())).collect())
-            .unwrap_or_else(|| vec!["chatgpt".into(), "claude".into(), LOCAL.into()]);
-        order.dedup();
+            .unwrap_or_else(|| known.iter().map(|k| k.to_string()).chain([LOCAL.to_string()]).collect());
+        let mut seen = std::collections::HashSet::new();
+        order.retain(|o| seen.insert(o.clone()));
+        // An AI the list doesn't name (Grok, for a settings.yaml written before it) comes after the ones it names,
+        // still before this PC when this PC is last. Without a key it is skipped anyway.
+        for k in &known {
+            if !order.iter().any(|o| o == k) {
+                let at = if order.last().map(String::as_str) == Some(LOCAL) { order.len() - 1 } else { order.len() };
+                order.insert(at, k.to_string());
+            }
+        }
         if !order.iter().any(|o| o == LOCAL) {
             order.push(LOCAL.into()); // the brain on this PC is always the last resort
         }
@@ -364,7 +431,7 @@ impl Clouds {
         if id == LOCAL { "the brain on this PC".into() } else { self.cloud(id).map(|c| c.label().to_string()).unwrap_or_else(|| id.into()) }
     }
     fn key(&self, id: &str) -> Option<String> {
-        let env = match id { "chatgpt" => "OPENAI_API_KEY", "claude" => "ANTHROPIC_API_KEY", _ => "" };
+        let env = match id { "chatgpt" => "OPENAI_API_KEY", "claude" => "ANTHROPIC_API_KEY", "grok" => "XAI_API_KEY", _ => "" };
         self.keys.lock().get(id).cloned().filter(|k| !k.is_empty())
             .or_else(|| std::env::var(env).ok().map(|k| k.trim().to_string()).filter(|k| !k.is_empty()))
     }
@@ -570,6 +637,18 @@ mod tests {
         assert_eq!(openai_fail(503, &json!({})).reason(), "busy");
         assert_eq!(openai_fail(400, &e("bad")).reason(), "error");
         assert_eq!(openai_fail(400, &json!({})).detail(), "HTTP 400");
+    }
+
+    #[test]
+    fn grok_errors_mean_the_right_thing() {
+        let no_credit = json!({"code": "The caller does not have permission", "error": "Your newly created team doesn't have any credits yet."});
+        assert_eq!(grok_fail(403, &no_credit).reason(), "no_credit");
+        assert_eq!(grok_fail(429, &json!({"error": "Your team has reached its monthly spending limit"})).reason(), "no_credit");
+        assert_eq!(grok_fail(400, &json!({"error": "Incorrect API key provided: xai-***"})).reason(), "bad_key");
+        assert_eq!(grok_fail(401, &json!({})).reason(), "bad_key");
+        assert_eq!(grok_fail(429, &json!({"error": "Too many requests"})).reason(), "busy");
+        assert_eq!(grok_fail(503, &json!({})).reason(), "busy");
+        assert_eq!(grok_fail(400, &json!({"error": {"message": "bad request"}})).detail(), "bad request");
     }
 
     #[test]

@@ -33,7 +33,7 @@ pub fn load_voices() {
 /// How loud Ultron (or you) are right now; None when nobody is being followed.
 pub fn level() -> Option<f64> {
     let a = app();
-    (a.following.get() || a.listening.get()).then(|| a.voice_level.get())
+    (a.following.get() || a.listening.get() || a.windows_voice.get()).then(|| a.voice_level.get())
 }
 
 fn pick_voice(lang: &str) -> Option<web_sys::SpeechSynthesisVoice> {
@@ -75,16 +75,50 @@ pub fn speak(text: String, lang: String) {
         let start = Closure::<dyn FnMut()>::new(|| {
             body_add(&["speaking"]);
             set_orb_label("SPEAKING");
+            spawn(follow_windows_voice());
         }).into_js_value();
         let end = Closure::<dyn FnMut()>::new(|| {
+            app().windows_voice.set(false);
             body_remove(&["speaking"]);
             set_orb_label("");
+        }).into_js_value();
+        // each spoken word gives the orb a kick
+        let word = Closure::<dyn FnMut()>::new(|| {
+            let a = app();
+            if a.windows_voice.get() {
+                a.voice_level.set(a.voice_level.get().max(0.9));
+            }
         }).into_js_value();
         u.set_onstart(Some(start.unchecked_ref()));
         u.set_onend(Some(end.unchecked_ref()));
         u.set_onerror(Some(end.unchecked_ref()));
+        u.set_onboundary(Some(word.unchecked_ref()));
         s.speak(&u);
     });
+}
+
+/// The Windows voice gives no loudness, so the orb follows a speech-like rhythm
+/// (syllables about 5 a second, louder and softer phrases), plus a kick per word.
+pub async fn follow_windows_voice() {
+    let a = app();
+    if a.windows_voice.replace(true) {
+        return;
+    }
+    let started = now_ms();
+    while a.windows_voice.get() {
+        let t = now_ms() - started;
+        let syllable = 0.5 + 0.5 * (t * 0.031).sin();
+        let phrase = 0.6 + 0.4 * (t * 0.0073).sin();
+        let target = 0.22 + 0.5 * syllable * phrase;
+        a.voice_level.set(target.max(a.voice_level.get() * 0.72));
+        // the voice can end without telling us (Windows sometimes skips onend)
+        if t > 1500.0 && !synth().map(|s| s.speaking()).unwrap_or(false) {
+            break;
+        }
+        sleep(60).await;
+    }
+    a.windows_voice.set(false);
+    a.voice_level.set(0.0);
 }
 
 /// Follow the real loudness of the deep voice to animate the orb and the waves.
@@ -135,6 +169,7 @@ pub async fn stop_speaking() {
     }
     let _ = app().api.try_call("stop_speaking", vec![]).await;
     app().following.set(false);
+    app().windows_voice.set(false);
 }
 
 /// The word under the orb; empty: what Ultron is doing anyway.

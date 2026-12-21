@@ -1308,6 +1308,7 @@ pub fn link(which: &str) -> Option<&'static str> {
         "g_calendar" => "https://calendar.google.com",
         "openai_keys" => "https://platform.openai.com/api-keys",
         "anthropic_keys" => "https://console.anthropic.com/settings/keys",
+        "xai_keys" => "https://console.x.ai",
         _ => return None,
     })
 }

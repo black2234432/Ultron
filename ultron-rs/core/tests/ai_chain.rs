@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 use ultron_core::brain::{Brain, Msg};
-use ultron_core::cloud::{openai_fail, Answer, ChatGpt, Claude, Cloud, Clouds, Fail, LOCAL};
+use ultron_core::cloud::{openai_fail, Answer, ChatGpt, Claude, Cloud, Clouds, Fail, Grok, LOCAL};
 use ultron_core::net::{Http, Offline, Req};
 
 /// An AI that answers from a script, and remembers what it was asked.
@@ -193,8 +193,11 @@ fn order_from_settings_and_local_always_last_resort() {
     let c = chain(json!({"order": ["claude", "chatgpt"]}));
     assert_eq!(c.clouds.order(), ["claude", "chatgpt", "local"]);
     assert_eq!(ask(&c, "a"), "Claude answers");
+    // a settings.yaml from before an AI existed: the new one comes after those named, before this PC
+    let c = chain(json!({"order": ["claude", "local"]}));
+    assert_eq!(c.clouds.order(), ["claude", "chatgpt", "local"]);
     let c = chain(json!({"order": ["local", "nonsense", "claude"]}));
-    assert_eq!(c.clouds.order(), ["local", "claude"]);
+    assert_eq!(c.clouds.order(), ["local", "claude", "chatgpt"]);
     // the brain on this PC first but not installed: Claude answers
     assert_eq!(ask(&c, "a"), "Claude answers");
 }
@@ -302,6 +305,51 @@ fn chatgpt_request_and_replies() {
     assert_eq!(gpt.chat(GPT_KEY, &convo(), 10).unwrap_err(), Fail::Declined("I can't help".into()));
     assert_eq!(gpt.chat(GPT_KEY, &convo(), 10).unwrap_err().reason(), "offline");
     assert_eq!(openai_fail(401, &json!({"error": {"code": "invalid_api_key", "message": "Incorrect API key"}})).reason(), "bad_key");
+}
+
+#[test]
+fn grok_request_and_replies() {
+    let http = Arc::new(FakeOpenAi::default());
+    let grok = Grok::new(http.clone(), "grok-4.7", "https://api.x.ai/v1/");
+    assert_eq!((grok.id(), grok.label(), grok.model().as_str()), ("grok", "Grok", "grok-4.7"));
+    http.replies.lock().push_back(Ok((200, json!({
+        "choices": [{"message": {"role": "assistant", "content": "At your service, sir."}, "finish_reason": "stop"}],
+        "usage": {"total_tokens": 17}}))));
+    assert_eq!(grok.chat("xai-0123456789abcdefghij", &convo(), 900).unwrap(), Answer { text: "At your service, sir.".into(), tokens: 17 });
+    let r = http.reqs.lock()[0].clone();
+    assert_eq!(r.url, "https://api.x.ai/v1/chat/completions");
+    assert!(r.headers.contains(&("Authorization".into(), "Bearer xai-0123456789abcdefghij".into())));
+    let b = r.body.unwrap();
+    assert_eq!(b["model"], "grok-4.7");
+    assert_eq!(b["max_tokens"], 900);
+    assert!(b.get("store").is_none() && b.get("max_completion_tokens").is_none()); // OpenAI-only fields
+    assert_eq!(b["messages"].as_array().unwrap().len(), 4);
+    http.replies.lock().push_back(Ok((403, json!({"code": "The caller does not have permission to execute the specified operation",
+        "error": "Your newly created team doesn't have any credits yet. You can purchase credits on https://console.x.ai."}))));
+    assert_eq!(grok.chat("xai-0123456789abcdefghij", &convo(), 10).unwrap_err().reason(), "no_credit");
+    http.replies.lock().push_back(Ok((400, json!({"code": "Client specified an invalid argument", "error": "Incorrect API key provided: xa***ij."}))));
+    assert_eq!(grok.chat("xai-0123456789abcdefghij", &convo(), 10).unwrap_err().reason(), "bad_key");
+}
+
+#[test]
+fn grok_is_asked_after_claude_and_before_this_pc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (gpt, claude, grok) = (Fake::new("chatgpt", "ChatGPT"), Fake::new("claude", "Claude"), Fake::new("grok", "Grok"));
+    let clouds = Clouds::with(dir.path(), &json!({"order": ["chatgpt", "claude", "local"]}), vec![gpt.clone(), claude.clone(), grok.clone()]);
+    assert_eq!(clouds.order(), ["chatgpt", "claude", "grok", "local"]);
+    for (id, k) in [("chatgpt", GPT_KEY), ("claude", CLAUDE_KEY), ("grok", "xai-0123456789abcdefghij")] {
+        clouds.set_key(id, k).unwrap();
+    }
+    gpt.then(Err(Fail::NoCredit("quota".into())));
+    claude.then(Err(Fail::BadKey("revoked".into())));
+    let brain = Brain::new(dir.path().join("models").join("none.gguf"), Some(2), 2048);
+    brain.set_clouds(clouds.clone());
+    assert_eq!(brain.reply("hello", "en", &[], &[]).unwrap(), "Grok answers");
+    assert_eq!(brain.last_source(), "grok");
+    assert_eq!((gpt.times(), claude.times(), grok.times()), (1, 1, 1));
+    let st = clouds.status();
+    let g = st.as_array().unwrap().iter().find(|a| a["id"] == "grok").unwrap();
+    assert_eq!((g["label"].as_str(), g["state"].as_str()), (Some("Grok"), Some("ready")));
 }
 
 // ------------------------------------------------------------------ Claude through the SDK's mock transport

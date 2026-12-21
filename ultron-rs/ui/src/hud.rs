@@ -208,7 +208,7 @@ impl Hud {
             let _ = c.rotate(-PI / 2.0);
             for (i, b) in self.bars.iter().enumerate() {
                 let a = i as f64 / n as f64 * TAU;
-                let len = r * 0.14 * b;
+                let len = r * if st == "speaking" { 0.24 } else { 0.14 } * b;
                 if len < 0.5 {
                     continue;
                 }

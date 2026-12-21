@@ -1,5 +1,5 @@
 //! Buttons, keys and the windows that open over the dashboard: voice ID, Spotify, phone (Telegram),
-//! Google Calendar, the AI list (ChatGPT, then Claude, then this PC) and the settings.
+//! Google Calendar, the AI list (ChatGPT, then Claude, then Grok, then this PC) and the settings.
 use crate::app::{app, call, call_later, collapse, expand, mode, state, tick, Setup};
 use crate::render::ai_label;
 use crate::talk::{beep, listen, send, speak, stop_speaking, toast};
@@ -590,7 +590,7 @@ fn bind_setups() {
     }
 }
 
-// ------------------------------------------------------------------------------------------------- AI: ChatGPT, then Claude, then this PC
+// ------------------------------------------------------------------------------------------------- AI: ChatGPT, then Claude, then Grok, then this PC
 
 fn ai_state(s: &str) -> (String, &'static str) {
     let (t, c) = match s {
@@ -625,6 +625,7 @@ fn ai_key_help(id: &str) -> (&'static str, &'static str) {
     match id {
         "chatgpt" => ("platform.openai.com → API keys (starts with sk-)", "openai_keys"),
         "claude" => ("console.anthropic.com → API keys (starts with sk-ant-)", "anthropic_keys"),
+        "grok" => ("console.x.ai → API keys (starts with xai-)", "xai_keys"),
         _ => ("", ""),
     }
 }

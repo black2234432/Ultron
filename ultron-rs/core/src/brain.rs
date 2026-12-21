@@ -68,7 +68,7 @@ pub struct Brain {
     engine: Mutex<Option<Box<dyn Engine>>>, // the lock = one generation at a time on a 4-core laptop
     /// ChatGPT and Claude, asked in the order of settings.yaml (`ai.order`) around the brain on this PC
     clouds: Mutex<Option<Arc<Clouds>>>,
-    /// who wrote the last answer: "chatgpt", "claude" or "local" ("" before the first)
+    /// who wrote the last answer: "chatgpt", "claude", "grok" or "local" ("" before the first)
     last: Mutex<String>,
 }
 
@@ -94,7 +94,7 @@ impl Brain {
     pub fn clouds(&self) -> Option<Arc<Clouds>> {
         self.clouds.lock().clone()
     }
-    /// Who wrote the last answer: "chatgpt", "claude", "local", or "" before the first.
+    /// Who wrote the last answer: "chatgpt", "claude", "grok", "local", or "" before the first.
     pub fn last_source(&self) -> String {
         self.last.lock().clone()
     }

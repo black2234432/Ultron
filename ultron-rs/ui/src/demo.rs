@@ -28,11 +28,13 @@ pub struct Demo {
     vdone: Vec<bool>,
     vi: usize,
     vt: f64,
+    /// when the pretend deep voice started talking (0: silent)
+    said: f64,
     vseq: i64,
     sp_at: f64,
     ph_at: f64,
     gc_at: f64,
-    ai: (bool, bool),
+    ai: (bool, bool, bool),
     prefs: Value,
 }
 
@@ -86,6 +88,7 @@ impl Demo {
             muted: false,
             pos: 74000.0,
             t0: now_ms(),
+            said: 0.0,
             msgs: vec![
                 msg(1, "user", "Ultron, ouvre Spotify et mets ma playlist focus.", "voice", Value::Null, now - 360.0),
                 msg(2, "ultron", "Bien sûr, monsieur. Spotify est ouvert, la playlist « Focus » est en lecture.", "typed",
@@ -108,7 +111,7 @@ impl Demo {
             sp_at: 0.0,
             ph_at: 0.0,
             gc_at: 0.0,
-            ai: (false, false),
+            ai: (false, false, false),
             prefs: json!({"speak": true, "sounds": true, "briefing": true, "phone_briefing": true, "brief_time": "07:30",
                           "lock_on_start": false, "autostart": true}),
         }
@@ -124,13 +127,22 @@ impl Demo {
     }
 
     fn ai_status(&self) -> Value {
-        let (gpt, claude) = self.ai;
-        let next = if gpt { "chatgpt" } else if claude { "claude" } else { "local" };
+        let next = self.next_ai();
         let one = |id: &str, label: &str, model: &str, has: bool, t: f64| json!({"id": id, "label": label, "model": model, "has_key": has,
             "state": if has { "ready" } else { "no_key" }, "detail": "", "retry_in": 0, "tokens_month": if has { t } else { 0.0 }, "monthly_limit": 0});
-        json!({"order": [one("chatgpt", "ChatGPT", "chat-latest", gpt, 48200.0), one("claude", "Claude", "claude-opus-5-5", claude, 9100.0),
+        json!({"order": [one("chatgpt", "ChatGPT", "chat-latest", self.ai.0, 48200.0), one("claude", "Claude", "claude-opus-5-5", self.ai.1, 9100.0),
+                         one("grok", "Grok", "grok-4.7", self.ai.2, 3400.0),
                          {"id": "local", "label": "This PC", "state": "ready", "model": "qwen2.5-3b-instruct-q4_k_m"}],
                "source": next, "next": next})
+    }
+
+    fn next_ai(&self) -> &'static str {
+        match self.ai {
+            (true, _, _) => "chatgpt",
+            (_, true, _) => "claude",
+            (_, _, true) => "grok",
+            _ => "local",
+        }
     }
 
     fn settings(&self) -> Value {
@@ -143,7 +155,7 @@ impl Demo {
 
     fn state(&self, after: f64) -> Value {
         let now = now();
-        let (gpt, claude) = self.ai;
+        let next = self.next_ai();
         let progress = self.pos + if self.playing { now_ms() - self.t0 } else { 0.0 };
         json!({
             "now": now, "mode": self.mode, "locked": self.locked, "has_pin": self.has_pin, "pin_blocked_for": 0,
@@ -158,8 +170,7 @@ impl Demo {
                          {"text": "Unknown voice → ignored", "ts": now - 6000.0}, {"text": "Started with Windows", "ts": now - 9800.0}],
             "phone": {"connected": self.phone, "problem": null},
             "calendar": {"connected": self.gcal, "problem": null, "events": if self.gcal { self.events.clone() } else { vec![] }},
-            "brain": {"status": "ready", "model": "qwen2.5-3b-instruct-q4_k_m", "source": if gpt { "chatgpt" } else { "local" },
-                      "next": if gpt { "chatgpt" } else if claude { "claude" } else { "local" }},
+            "brain": {"status": "ready", "model": "qwen2.5-3b-instruct-q4_k_m", "source": next, "next": next},
             "memory_count": 12,
             "voice": {"status": "ready", "voices": {"en": "en_GB-alan-medium", "fr": "fr_FR-tom-medium"}},
             "listen": {"status": "ready", "state": "idle", "model": "small"},
@@ -167,7 +178,7 @@ impl Demo {
             "lock_reason": if self.locked { json!(Self::reason()) } else { Value::Null },
             "voice_unlock": self.locked && Self::reason() != "strikes",
             "strikes": 0, "max_strikes": 3,
-            "system": {"cpu": 41, "ram_used": 5.6, "ram_total": 7.9}, "speak": false,
+            "system": {"cpu": 41, "ram_used": 5.6, "ram_total": 7.9}, "speak": param("speak").as_deref() == Some("1"),
             "music": if self.sp { json!({"connected": true, "playing": self.playing, "track": "Instant Crush", "artist": "Daft Punk, Julian Casablancas",
                                          "device": "LAPTOP-ULTRON", "art": "", "duration": 337000, "progress": progress}) }
                      else { json!({"connected": false}) },
@@ -211,8 +222,24 @@ impl Demo {
                 self.lt -= 2200.0;
                 Value::Null
             }
-            "say" => json!(false),
-            "voice_level" => json!({"speaking": false, "level": 0}),
+            // a pretend deep voice: talks for 3 s with a speech-like loudness
+            "say" => {
+                self.said = now_ms();
+                json!(true)
+            }
+            "stop_speaking" => {
+                self.said = 0.0;
+                json!({"ok": true})
+            }
+            "voice_level" => {
+                let t = now_ms() - self.said;
+                if self.said > 0.0 && t < 3000.0 {
+                    let l = 0.3 + 0.6 * (0.5 + 0.5 * (t * 0.03).sin()) * (0.6 + 0.4 * (t * 0.007).sin());
+                    json!({"speaking": true, "level": l})
+                } else {
+                    json!({"speaking": false, "level": 0})
+                }
+            }
             "greeting" => {
                 if param("brief").as_deref() != Some("1") {
                     return json!({"lang": "en", "text": "Hello, sir."});
@@ -346,12 +373,13 @@ impl Demo {
                 match text(0).as_str() {
                     "chatgpt" => self.ai.0 = !key.is_empty(),
                     "claude" => self.ai.1 = !key.is_empty(),
+                    "grok" => self.ai.2 = !key.is_empty(),
                     _ => {}
                 }
                 json!({"ok": true, "ai": self.ai_status()})
             }
             "ai_test" => {
-                let has = match text(0).as_str() { "chatgpt" => self.ai.0, "claude" => self.ai.1, _ => false };
+                let has = match text(0).as_str() { "chatgpt" => self.ai.0, "claude" => self.ai.1, "grok" => self.ai.2, _ => false };
                 if has { json!({"ok": true, "text": "Ready, sir.", "ai": self.ai_status()}) } else { json!({"ok": false, "error": "no_key"}) }
             }
             "phone_connect" => {

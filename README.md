@@ -51,7 +51,7 @@ Ultron runs only once: if it already started with Windows, double-clicking `ultr
 | search youtube tajine recipe | cherche sur youtube recette tajine |
 | remember that my mom's birthday is 3 January | souviens-toi que l'anniversaire de maman est le 3 janvier |
 | lock | verrouille |
-| *anything else* | the local AI brain answers |
+| *anything else* | the AI answers (ChatGPT, Claude or Grok if you added a key, otherwise the brain on this laptop) |
 
 To add apps or websites Ultron can open, edit **`config\apps.yaml`** in Notepad. Other settings (cities, model, PIN rules) are in **`config\settings.yaml`**.
 
@@ -99,6 +99,23 @@ Speech recognition (Whisper) runs **offline** on your laptop. Nothing you say le
 | `max_seconds: 15` | longest sentence |
 | `hotkey: ctrl+shift+space` | the talk shortcut |
 | `device: null` | which microphone (`null` = Windows default) |
+
+## Online AIs: ChatGPT, Claude, Grok (optional)
+
+Without any key, the AI brain on this laptop answers: free, offline, private. To get smarter answers, click the
+**AI** chip at the top of the dashboard and paste one or more keys:
+
+| AI | Where to get the key |
+|---|---|
+| ChatGPT | platform.openai.com → API keys |
+| Claude | console.anthropic.com → API keys |
+| Grok | console.x.ai → API keys (starts with `xai-`) |
+
+Ultron asks them in this order: ChatGPT, then Claude, then Grok, then this laptop. When one has no credit left,
+refuses its key or is busy, the same question goes to the next one at once, and Ultron tells you ("ChatGPT has no
+credit left, sir. Claude answers from now on."). The **Test** button checks a key. Change the order or the models
+in `config\settings.yaml` (`ai.order`). The keys stay in `secrets\ai.json` on this laptop; with a key saved, your
+messages go to that company to get the answer.
 
 ## Ultron's voice
 

@@ -265,7 +265,7 @@ pub fn scroll_chat() {
 
 // ------------------------------------------------------------------------------------------------- footer, chips
 
-const AI_LABEL: [(&str, &str); 3] = [("chatgpt", "ChatGPT"), ("claude", "Claude"), ("local", "This PC")];
+const AI_LABEL: [(&str, &str); 4] = [("chatgpt", "ChatGPT"), ("claude", "Claude"), ("grok", "Grok"), ("local", "This PC")];
 
 pub fn ai_label(id: &str) -> String {
     AI_LABEL.iter().find(|(k, _)| *k == id).map(|(_, v)| v.to_string()).unwrap_or_else(|| id.to_string())

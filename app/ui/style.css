@@ -600,3 +600,10 @@ body.aim-open #aim { display: grid; }
 .ai-key .vbtn.small { flex: none; }
 .ai-detail { margin-top: 7px; font-size: 11px; color: #ff9d9d; line-height: 1.4; word-break: break-word; }
 .ai-detail:empty { display: none; }
+
+/* Ultron talking: a glow behind the crystal that follows his voice (--lvl, 0 to 1, set by crystal.rs every frame) */
+.orb.crystal::before { content: ""; position: absolute; inset: 8%; border-radius: 50%; pointer-events: none; z-index: 0;
+  background: radial-gradient(circle, rgba(255,40,40,.55) 0%, rgba(255,0,0,.22) 45%, transparent 70%);
+  opacity: calc(var(--lvl, 0) * 1.4); transform: scale(calc(1 + var(--lvl, 0) * .22)); will-change: opacity, transform;
+  transition: opacity .09s linear, transform .09s linear; }
+body.speaking .orb.crystal::before { opacity: calc(.18 + var(--lvl, 0) * 1.3); }
