@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   rust:
+    if: ${{ !contains(github.event.head_commit.message, '[record-references]') }}
     # Visual Studio 2022: the espeak-ng bundled by espeak-rs-sys does not compile with
     # Visual Studio 2026's MSVC 14.52 (its __has_include_next checks, fixed upstream later).
     runs-on: windows-2022
@@ -255,7 +256,49 @@ jobs:
           path: ultron-rs/target/release/ultron.exe
           if-no-files-found: error
 
+  # One-time: record what Python's piper-tts and sherpa-onnx answer, so the Rust tests compare against
+  # these files from now on without any Python. Runs only for a commit whose message has [record-references].
+  record:
+    if: contains(github.event.head_commit.message, '[record-references]')
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    steps:
+      - name: Get the code
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" .
+          git log -1 --format="%H %s"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Record
+        shell: bash
+        run: |
+          mkdir -p test-voices
+          base=https://huggingface.co/rhasspy/piper-voices/resolve/main
+          for v in en/en_GB/alan/medium/en_GB-alan-medium fr/fr_FR/tom/medium/fr_FR-tom-medium; do
+            for ext in .onnx .onnx.json; do curl -sSfL --retry 3 -o test-voices/$(basename $v)$ext $base/$v$ext; done
+          done
+          python -m pip install --quiet "piper-tts>=1.3" numpy sherpa-onnx pyyaml
+          python ultron-rs/voice/tests/golden/piper_reference.py test-voices
+          python scripts/download_wake.py test-ears
+          python scripts/download_whisper.py small test-ears/whisper --rust
+          mkdir -p test-ears/tts && cp test-voices/*.onnx test-voices/*.onnx.json test-ears/tts/
+          python ultron-rs/voice/tests/golden/ears_reference.py test-ears
+          g=ultron-rs/voice/tests/golden/python
+          mkdir -p $g/clips
+          cp test-voices/reference.json $g/piper.json
+          cp test-ears/reference.json $g/ears.json
+          cp test-ears/clips/*.wav $g/clips/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add $g
+          git commit -m "Tests: Python's piper-tts and sherpa-onnx answers, recorded once"
+          git push origin HEAD:"$GITHUB_REF_NAME"
+
   python:
+    if: ${{ !contains(github.event.head_commit.message, '[record-references]') }}
     runs-on: windows-latest
     steps:
       # This repository uses Git's SHA-256 format, which actions/checkout cannot fetch: clone the branch instead.
