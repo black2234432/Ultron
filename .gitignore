@@ -4,3 +4,4 @@
 /secrets/
 /ultron-rs/target/
 /ultron-rs/app/gen/
+__pycache__/
