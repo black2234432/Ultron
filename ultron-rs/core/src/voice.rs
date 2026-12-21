@@ -26,6 +26,30 @@ pub struct Settings {
     pub volume: f32, // 0..1
 }
 pub const DEFAULTS: Settings = Settings { pitch: 0.84, speed: 1.3, bass: 0.35, metal: 0.30, reverb: 0.20, volume: 0.90 };
+/// The French voice is a little deeper and fuller than the English one by default.
+pub const FRENCH_PITCH: f32 = 0.76;
+pub const FRENCH_BASS: f32 = 0.55;
+
+impl Settings {
+    /// `cfg` is the `voice:` part of settings.yaml.
+    pub fn from_cfg(cfg: &Value) -> Self {
+        let f = |k: &str, d: f32| cfg.get(k).and_then(Value::as_f64).map(|v| v as f32).unwrap_or(d);
+        Settings {
+            pitch: f("pitch", DEFAULTS.pitch), speed: f("speed", DEFAULTS.speed), bass: f("bass", DEFAULTS.bass),
+            metal: f("metal", DEFAULTS.metal), reverb: f("reverb", DEFAULTS.reverb), volume: f("volume", DEFAULTS.volume),
+        }
+    }
+    /// The French voice: the values under `voice: french:`, else its own deeper pitch and bass, else the main values.
+    pub fn french_from_cfg(cfg: &Value) -> Self {
+        let base = Self::from_cfg(cfg);
+        let fr = cfg.get("french").cloned().unwrap_or(Value::Null);
+        let f = |k: &str, d: f32| fr.get(k).and_then(Value::as_f64).map(|v| v as f32).unwrap_or(d);
+        Settings {
+            pitch: f("pitch", FRENCH_PITCH), speed: f("speed", base.speed), bass: f("bass", FRENCH_BASS),
+            metal: f("metal", base.metal), reverb: f("reverb", base.reverb), volume: f("volume", base.volume),
+        }
+    }
+}
 
 // ----------------------------------------------------------------------------- DSP
 
@@ -203,6 +227,8 @@ struct Jobs {
 /// What the dashboard uses: say(), stop(), speaking, level, snapshot.
 pub struct Voice {
     pub settings: Settings,
+    /// the French voice's own settings (deeper by default)
+    pub french: Settings,
     models: BTreeMap<String, PathBuf>,
     status: Mutex<(&'static str, Option<String>)>, // off | idle | loading | not_installed | ready | error
     loader: Mutex<Option<Loader>>,
@@ -216,11 +242,8 @@ pub struct Voice {
 impl Voice {
     /// `cfg` is the `voice:` part of settings.yaml.
     pub fn new(models_dir: &Path, cfg: &Value) -> Arc<Self> {
-        let f = |k: &str, d: f32| cfg.get(k).and_then(Value::as_f64).map(|v| v as f32).unwrap_or(d);
-        let settings = Settings {
-            pitch: f("pitch", DEFAULTS.pitch), speed: f("speed", DEFAULTS.speed), bass: f("bass", DEFAULTS.bass),
-            metal: f("metal", DEFAULTS.metal), reverb: f("reverb", DEFAULTS.reverb), volume: f("volume", DEFAULTS.volume),
-        };
+        let settings = Settings::from_cfg(cfg);
+        let french = Settings::french_from_cfg(cfg);
         let enabled = cfg.get("enabled").and_then(Value::as_bool).unwrap_or(true);
         let file = |k: &str, d: &str| models_dir.join(cfg.get(k).and_then(Value::as_str).unwrap_or(d));
         let models = BTreeMap::from([
@@ -228,7 +251,7 @@ impl Voice {
             ("fr".to_string(), file("fr", "fr_FR-tom-medium.onnx")),
         ]);
         Arc::new(Self {
-            settings, models,
+            settings, french, models,
             status: Mutex::new((if enabled { "idle" } else { "off" }, None)),
             loader: Mutex::new(None),
             jobs: Mutex::new(Jobs { queue: VecDeque::new() }),
@@ -319,7 +342,7 @@ impl Voice {
                 continue;
             };
             if gen == self.generation.load(Ordering::SeqCst) {
-                let s = self.settings;
+                let s = self.settings_for(&lang);
                 let length_scale = (1.0 / s.speed.max(0.5)) * s.pitch;
                 let mut out = |audio: Vec<f32>, sr: u32| {
                     if gen != self.generation.load(Ordering::SeqCst) {
@@ -334,6 +357,11 @@ impl Voice {
             }
             self.synth_active.store(false, Ordering::SeqCst);
         }
+    }
+
+    /// The settings for one language's voice.
+    pub fn settings_for(&self, lang: &str) -> Settings {
+        if lang == "fr" { self.french } else { self.settings }
     }
 
     pub fn speaking(&self) -> bool {

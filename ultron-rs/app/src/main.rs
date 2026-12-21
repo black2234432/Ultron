@@ -345,7 +345,7 @@ fn main() {
             }
         };
         let voice = core.voice();
-        if let Err(e) = ultron_voice::check(&voice.models(), &voice.settings, &root.join("data"), &mut say) {
+        if let Err(e) = ultron_voice::check(&voice.models(), &voice.settings, &voice.french, &root.join("data"), &mut say) {
             say(&format!("the voice didn't work: {e:#}"));
         }
         return;
@@ -356,12 +356,14 @@ fn main() {
         let voice = core.voice();
         let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
         let num = |flag: &str, d: f32| value(flag).and_then(|v| v.parse::<f32>().ok()).unwrap_or(d);
-        let s = voice.settings;
+        // a value given here is tried on both voices; the rest come from settings.yaml (French has its own)
+        let with_flags = |s: ultron_core::voice::Settings| ultron_core::voice::Settings {
+            pitch: num("--pitch", s.pitch), speed: num("--speed", s.speed), bass: num("--bass", s.bass),
+            metal: num("--metal", s.metal), reverb: num("--reverb", s.reverb), volume: num("--volume", s.volume),
+        };
         let t = ultron_voice::Tune {
-            settings: ultron_core::voice::Settings {
-                pitch: num("--pitch", s.pitch), speed: num("--speed", s.speed), bass: num("--bass", s.bass),
-                metal: num("--metal", s.metal), reverb: num("--reverb", s.reverb), volume: num("--volume", s.volume),
-            },
+            settings: with_flags(voice.settings),
+            french: with_flags(voice.french),
             lang: value("--lang").filter(|l| ["en", "fr", "both"].contains(&l.as_str())).unwrap_or_else(|| "both".into()),
             text: value("--text"),
             clean: args.iter().any(|a| a == "--clean"),

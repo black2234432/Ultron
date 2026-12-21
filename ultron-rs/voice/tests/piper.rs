@@ -107,7 +107,7 @@ fn voice_test_saves_each_take() {
         std::fs::copy(fake().with_file_name(from), voices.join(to)).unwrap();
     }
     let chosen = BTreeMap::from([("en".to_string(), voices.join("en_GB-fake-medium.onnx"))]);
-    let mut t = ultron_voice::Tune { settings: ultron_core::voice::DEFAULTS, lang: "both".into(), text: Some("Hello, sir.".into()),
+    let mut t = ultron_voice::Tune { settings: ultron_core::voice::DEFAULTS, french: ultron_core::voice::DEFAULTS, lang: "both".into(), text: Some("Hello, sir.".into()),
                                      clean: true, compare: false, play: false };
     let out = tmp.join("samples");
     let mut said = Vec::new();

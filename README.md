@@ -145,6 +145,8 @@ ultron.exe --voice-test --compare                # …and compare them all
 | `metal` | 0 – 1 | 0 = human, 1 = full robot |
 | `reverb` | 0 – 1 | room echo |
 
+The French voice has its own deeper sound (`pitch 0.76`, `bass 0.55`) under `voice:` → `french:`; anything you leave out there uses the main values, so `speed` is shared by both languages.
+
 If the voice files are missing, a normal Windows voice reads the answers instead.
 
 ## Music and PC control

@@ -49,6 +49,9 @@ voice:
   metal: 0.30    # 0 = human, 1 = full robot
   reverb: 0.20   # 0 = dry, 1 = big hall
   volume: 0.90
+  french:        # the French voice only; anything left out here uses the values above
+    pitch: 0.76  # deeper than the English voice
+    bass: 0.55   # fuller chest
   # Try settings without restarting Ultron:  ultron.exe --voice-test --pitch 0.8 --metal 0.5 (add --clean, --compare, --lang fr, --text "...")
 
 listen:

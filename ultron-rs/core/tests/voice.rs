@@ -184,3 +184,18 @@ fn no_voice_files_or_switched_off() {
     wait_for(|| broken.status() != "loading");
     assert_eq!(broken.snapshot()["error"], "no sound card");
 }
+
+#[test]
+fn the_french_voice_is_deeper_and_as_fast() {
+    use ultron_core::voice::{Settings, DEFAULTS, FRENCH_BASS, FRENCH_PITCH};
+    // nothing in settings.yaml: French is deeper and fuller, as fast as English
+    let none = serde_json::json!({});
+    let fr = Settings::french_from_cfg(&none);
+    assert_eq!((fr.pitch, fr.bass, fr.speed), (FRENCH_PITCH, FRENCH_BASS, DEFAULTS.speed));
+    assert!(fr.pitch < DEFAULTS.pitch && fr.bass > DEFAULTS.bass);
+    // the main speed applies to both; voice: french: changes only French
+    let cfg = serde_json::json!({"speed": 1.4, "pitch": 0.9, "french": {"pitch": 0.7}});
+    assert_eq!(Settings::from_cfg(&cfg).pitch, 0.9);
+    let fr = Settings::french_from_cfg(&cfg);
+    assert_eq!((fr.pitch, fr.speed, fr.bass), (0.7, 1.4, FRENCH_BASS));
+}

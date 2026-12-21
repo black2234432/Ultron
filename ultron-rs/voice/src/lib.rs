@@ -59,7 +59,7 @@ pub fn write_wav(path: &Path, audio: &[f32], rate: u32) -> std::io::Result<()> {
 
 /// `Ultron.exe --check-voice`: says one sentence in each installed voice, times it and saves what Ultron
 /// would say in `<out_dir>/voice-<lang>.wav` (no speakers needed).
-pub fn check(models: &BTreeMap<String, PathBuf>, settings: &Settings, out_dir: &Path, say: &mut dyn FnMut(&str)) -> anyhow::Result<()> {
+pub fn check(models: &BTreeMap<String, PathBuf>, english: &Settings, french: &Settings, out_dir: &Path, say: &mut dyn FnMut(&str)) -> anyhow::Result<()> {
     let mut piper = piper::Piper::new(models);
     let langs = piper.languages();
     for (lang, path) in models {
@@ -77,6 +77,7 @@ pub fn check(models: &BTreeMap<String, PathBuf>, settings: &Settings, out_dir: &
         } else {
             "Good evening, sir. All systems are online, and your timer is set for five minutes."
         };
+        let settings = if lang == "fr" { french } else { english };
         let length_scale = (1.0 / settings.speed.max(0.5)) * settings.pitch;
         let mut voice: Vec<f32> = Vec::new();
         let mut first: Option<f32> = None;
@@ -99,6 +100,8 @@ pub fn check(models: &BTreeMap<String, PathBuf>, settings: &Settings, out_dir: &
 /// What `ultron.exe --voice-test` was asked for (replaces scripts\voice_test.py).
 pub struct Tune {
     pub settings: Settings,
+    /// the French voice's settings (deeper by default)
+    pub french: Settings,
     /// "en", "fr" or "both"
     pub lang: String,
     pub text: Option<String>,
@@ -144,8 +147,11 @@ pub fn tune(voices_dir: &Path, chosen: &BTreeMap<String, PathBuf>, t: &Tune, out
         anyhow::bail!("no voice found in {}: run ultron.exe --setup", voices_dir.display());
     }
     std::fs::create_dir_all(out_dir)?;
-    let s = &t.settings;
-    say(&format!("Settings: pitch {} speed {} bass {} metal {} reverb {} volume {}", s.pitch, s.speed, s.bass, s.metal, s.reverb, s.volume));
+    let line = |s: &Settings| format!("pitch {} speed {} bass {} metal {} reverb {} volume {}", s.pitch, s.speed, s.bass, s.metal, s.reverb, s.volume);
+    say(&format!("Settings: {}", line(&t.settings)));
+    if t.lang != "en" && t.french != t.settings {
+        say(&format!("French voice: {}", line(&t.french)));
+    }
     let speakers = if t.play { Some(speakers::Speakers::new()?) } else { None };
     let render = |piper: &mut piper::Piper, text: &str, lang: &str, s: &Settings| -> anyhow::Result<Vec<f32>> {
         let mut out = Vec::new();
@@ -160,6 +166,7 @@ pub fn tune(voices_dir: &Path, chosen: &BTreeMap<String, PathBuf>, t: &Tune, out
         let mut piper = piper::Piper::new(&BTreeMap::from([(lang.clone(), path)]));
         piper.load(&lang)?;
         let text = t.text.clone().unwrap_or_else(|| tune_line(&lang).to_string());
+        let s = if lang == "fr" { &t.french } else { &t.settings };
         let mut takes = Vec::new();
         if t.clean {
             let clean = Settings { pitch: 1.0, bass: 0.0, metal: 0.0, reverb: 0.0, ..*s };
@@ -181,8 +188,16 @@ pub fn tune(voices_dir: &Path, chosen: &BTreeMap<String, PathBuf>, t: &Tune, out
         }
     }
     say("Like it? Put these values in config\\settings.yaml under voice:");
+    let s = &t.settings;
     for (k, v) in [("pitch", s.pitch), ("speed", s.speed), ("bass", s.bass), ("metal", s.metal), ("reverb", s.reverb), ("volume", s.volume)] {
         say(&format!("  {k}: {v}"));
+    }
+    if t.lang != "en" && t.french != t.settings {
+        say("  french:");
+        let f = &t.french;
+        for (k, v) in [("pitch", f.pitch), ("speed", f.speed), ("bass", f.bass), ("metal", f.metal), ("reverb", f.reverb), ("volume", f.volume)] {
+            say(&format!("    {k}: {v}"));
+        }
     }
     Ok(())
 }
