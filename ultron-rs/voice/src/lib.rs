@@ -95,3 +95,94 @@ pub fn check(models: &BTreeMap<String, PathBuf>, settings: &Settings, out_dir: &
     }
     Ok(())
 }
+
+/// What `ultron.exe --voice-test` was asked for (replaces scripts\voice_test.py).
+pub struct Tune {
+    pub settings: Settings,
+    /// "en", "fr" or "both"
+    pub lang: String,
+    pub text: Option<String>,
+    /// also the original voice, without the deep filter
+    pub clean: bool,
+    /// every voice in models\voices, not only the two in settings
+    pub compare: bool,
+    pub play: bool,
+}
+
+/// The sentence each language says when no text is given.
+pub fn tune_line(lang: &str) -> &'static str {
+    if lang == "fr" {
+        "Bonsoir, monsieur. Tous les systèmes sont opérationnels. Votre minuteur est lancé."
+    } else {
+        "Good evening, sir. All systems are online. Your twenty-five minute timer is running."
+    }
+}
+
+/// The voices to try: (name, language, file). `chosen` is the voice per language from settings.
+pub fn tune_voices(voices_dir: &Path, chosen: &BTreeMap<String, PathBuf>, t: &Tune) -> Vec<(String, String, PathBuf)> {
+    let mut out: Vec<(String, String, PathBuf)> = if t.compare {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(voices_dir).into_iter().flatten().flatten().map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "onnx")).collect();
+        files.sort();
+        files.into_iter().map(|p| {
+            let name = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
+            let lang = if name.starts_with("fr") { "fr" } else { "en" }.to_string();
+            (name, lang, p)
+        }).collect()
+    } else {
+        chosen.iter().map(|(lang, p)| (p.file_stem().unwrap_or_default().to_string_lossy().to_string(), lang.clone(), p.clone())).collect()
+    };
+    out.retain(|(_, lang, p)| p.exists() && (t.lang == "both" || *lang == t.lang));
+    out
+}
+
+/// `ultron.exe --voice-test`: says a sentence with the given settings, saves data\voice_samples\<voice>-ultron.wav
+/// (and <voice>-clean.wav with --clean), plays it, and prints the values to put in settings.yaml.
+pub fn tune(voices_dir: &Path, chosen: &BTreeMap<String, PathBuf>, t: &Tune, out_dir: &Path, say: &mut dyn FnMut(&str)) -> anyhow::Result<()> {
+    let voices = tune_voices(voices_dir, chosen, t);
+    if voices.is_empty() {
+        anyhow::bail!("no voice found in {}: run ultron.exe --setup", voices_dir.display());
+    }
+    std::fs::create_dir_all(out_dir)?;
+    let s = &t.settings;
+    say(&format!("Settings: pitch {} speed {} bass {} metal {} reverb {} volume {}", s.pitch, s.speed, s.bass, s.metal, s.reverb, s.volume));
+    let speakers = if t.play { Some(speakers::Speakers::new()?) } else { None };
+    let render = |piper: &mut piper::Piper, text: &str, lang: &str, s: &Settings| -> anyhow::Result<Vec<f32>> {
+        let mut out = Vec::new();
+        let length_scale = (1.0 / s.speed.max(0.5)) * s.pitch;
+        piper.synth(&clean_text(text, lang), lang, length_scale, &mut |audio, sr| {
+            out.extend(ultronize(&audio, sr, s));
+            true
+        })?;
+        Ok(out)
+    };
+    for (name, lang, path) in voices {
+        let mut piper = piper::Piper::new(&BTreeMap::from([(lang.clone(), path)]));
+        piper.load(&lang)?;
+        let text = t.text.clone().unwrap_or_else(|| tune_line(&lang).to_string());
+        let mut takes = Vec::new();
+        if t.clean {
+            let clean = Settings { pitch: 1.0, bass: 0.0, metal: 0.0, reverb: 0.0, ..*s };
+            takes.push(("clean", "original", render(&mut piper, &text, &lang, &clean)?));
+        }
+        takes.push(("ultron", "Ultron", render(&mut piper, &text, &lang, s)?));
+        for (suffix, what, audio) in takes {
+            let wav = out_dir.join(format!("{name}-{suffix}.wav"));
+            write_wav(&wav, &audio, OUT_SR)?;
+            say(&format!("> {name} ({what}): saved {}", wav.display()));
+            if let Some(sp) = &speakers {
+                let secs = audio.len() as f32 / OUT_SR as f32;
+                sp.push(audio);
+                std::thread::sleep(std::time::Duration::from_secs_f32(secs + 0.3));
+                while sp.busy() {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
+        }
+    }
+    say("Like it? Put these values in config\\settings.yaml under voice:");
+    for (k, v) in [("pitch", s.pitch), ("speed", s.speed), ("bass", s.bass), ("metal", s.metal), ("reverb", s.reverb), ("volume", s.volume)] {
+        say(&format!("  {k}: {v}"));
+    }
+    Ok(())
+}

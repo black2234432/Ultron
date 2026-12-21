@@ -13,20 +13,20 @@ weather:
     - { name: "Salé",  lat: 34.0331, lon: -6.7985 }
 
 brain:
-  # File inside the models/ folder. setup.bat downloads it.
+  # File inside the models/ folder. ultron.exe downloads it (or: ultron.exe --setup).
   model_file: "qwen2.5-3b-instruct-q4_k_m.gguf"
   # Lighter fallback if answers feel slow: "qwen2.5-1.5b-instruct-q4_k_m.gguf"
   threads: 4          # your i5 has 4 physical cores
   context: 2048
   # Rust version: pick the brain, threads and context that fit this PC (ultron.exe --check-specs shows the choice).
-  # false = use exactly model_file, threads and context above. The Python version ignores this.
+  # false = use exactly model_file, threads and context above.
   auto: true
 
 ai:
   # Rust version: who answers, in this order. ChatGPT first; when its credit runs out (or its key is refused,
   # or it's busy), Claude; when Claude can't either, the brain on this PC (local), which needs no internet.
   # Save the keys in the dashboard (AI chip at the top). They stay in secrets\ai.json on this PC.
-  # Without a key an AI is simply skipped. The Python version ignores this section.
+  # Without a key an AI is simply skipped.
   order: [chatgpt, claude, local]
   chatgpt:
     model: "chat-latest"        # the model ChatGPT uses; e.g. "gpt-6.3-astra" for OpenAI's production model
@@ -36,7 +36,7 @@ ai:
     monthly_tokens: 0
 
 voice:
-  # Deep voice (step 3). Files live in models/voices/ (setup.bat downloads them).
+  # Deep voice (step 3). Files live in models/voices/ (ultron.exe downloads them).
   enabled: true
   en: "en_GB-alan-medium.onnx"     # British male, butler style
   fr: "fr_FR-tom-medium.onnx"      # French male
@@ -46,7 +46,7 @@ voice:
   metal: 0.30    # 0 = human, 1 = full robot
   reverb: 0.20   # 0 = dry, 1 = big hall
   volume: 0.90
-  # Try settings without restarting Ultron:  .venv\Scripts\python scripts\voice_test.py --pitch 0.8 --metal 0.5
+  # Try settings without restarting Ultron:  ultron.exe --voice-test --pitch 0.8 --metal 0.5 (add --clean, --compare, --lang fr, --text "...")
 
 listen:
   # Voice input (step 4). Speech-to-text runs offline with Whisper.
@@ -116,6 +116,6 @@ ui:
 
 # Rust version (ultron.exe): download what is missing by itself when it starts (the brain that fits this PC,
 # the voices, Whisper, the wake word, voice ID); `ultron.exe --setup` does it right away, `--check` reports.
-# false = never download. The Python version ignores this.
+# false = never download.
 setup:
   auto: true

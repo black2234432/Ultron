@@ -13,7 +13,6 @@ permissions:
 
 jobs:
   rust:
-    if: ${{ !contains(github.event.head_commit.message, '[record-references]') }}
     # Visual Studio 2022: the espeak-ng bundled by espeak-rs-sys does not compile with
     # Visual Studio 2026's MSVC 14.52 (its __has_include_next checks, fixed upstream later).
     runs-on: windows-2022
@@ -47,7 +46,7 @@ jobs:
           [ -s test-model/qwen.gguf ] || curl -sSfL --retry 3 -o test-model/qwen.gguf \
             https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
           ls -la test-model
-      # Ultron's two Piper voices, and what piper-tts (Python) says with them: the Rust voice must match it
+      # Ultron's two Piper voices: the Rust voice must sound like piper-tts (its answers: voice/tests/golden/python/piper.json)
       - name: Cache the voices
         uses: actions/cache@v4
         with:
@@ -66,16 +65,8 @@ jobs:
             done
           done
           ls -la test-voices
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: What Python's Piper says
-        working-directory: .
-        run: |
-          python -m pip install --quiet "piper-tts>=1.3" numpy
-          python ultron-rs/voice/tests/golden/piper_reference.py test-voices
-      # The ears' models as the Python version uses them (sherpa-onnx): the "Ultron" keyword spotter, voice ID (CAM++)
-      # and Whisper "small" (sherpa-onnx's ONNX export, what the Rust version reads)
+      # The ears' models: the "Ultron" keyword spotter, voice ID (CAM++) and Whisper "small" (sherpa-onnx's ONNX export).
+      # What Python's sherpa-onnx answered with them is recorded in ultron-rs/voice/tests/golden/python
       - name: Cache the ears
         uses: actions/cache@v4
         with:
@@ -85,16 +76,23 @@ jobs:
         shell: bash
         working-directory: .
         run: |
-          python scripts/download_wake.py test-ears
-          python scripts/download_whisper.py small test-ears/whisper --rust
-          mkdir -p test-ears/tts && cp test-voices/*.onnx test-voices/*.onnx.json test-ears/tts/
+          base=https://github.com/k2-fsa/sherpa-onnx/releases/download
+          kws=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+          spk=3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
+          mkdir -p test-ears/wake/$kws test-ears/voiceid test-ears/whisper tmp-ears
+          if [ ! -s test-ears/wake/$kws/tokens.txt ]; then
+            curl -sSfL --retry 3 -o tmp-ears/kws.tar.bz2 $base/kws-models/$kws.tar.bz2
+            tar -xjf tmp-ears/kws.tar.bz2 -C tmp-ears
+            find tmp-ears -type f \( -name tokens.txt -o -name bpe.model -o -name '*.int8.onnx' \) -exec cp {} test-ears/wake/$kws/ \;
+          fi
+          [ -s test-ears/voiceid/$spk ] || curl -sSfL --retry 3 -o test-ears/voiceid/$spk $base/speaker-recongition-models/$spk
+          if [ ! -s test-ears/whisper/small-tokens.txt ]; then
+            curl -sSfL --retry 3 -o tmp-ears/whisper.tar.bz2 $base/asr-models/sherpa-onnx-whisper-small.tar.bz2
+            tar -xjf tmp-ears/whisper.tar.bz2 -C tmp-ears
+            for f in small-encoder.int8.onnx small-decoder.int8.onnx small-tokens.txt; do cp "$(find tmp-ears -name $f | head -1)" test-ears/whisper/; done
+          fi
+          rm -rf tmp-ears
           ls -la test-ears/*
-      # what Python's sherpa-onnx hears in clips said by Ultron's voices: the Rust ears must hear the same
-      - name: What Python's ears hear
-        working-directory: .
-        run: |
-          python -m pip install --quiet sherpa-onnx
-          python ultron-rs/voice/tests/golden/ears_reference.py test-ears
       - name: Tests
         timeout-minutes: 40
         run: cargo test --workspace -- --nocapture
@@ -106,14 +104,6 @@ jobs:
         timeout-minutes: 5
         continue-on-error: true
         run: cargo test -p ultron-core --test pc_web -- --ignored --nocapture
-      # the clips and what Python heard in them, to look into any difference
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ultron-ears-clips
-          path: |
-            test-ears/clips
-            test-ears/reference.json
       - name: Build ultron.exe (release)
         timeout-minutes: 40
         run: cargo build --release -p ultron
@@ -256,76 +246,3 @@ jobs:
           path: ultron-rs/target/release/ultron.exe
           if-no-files-found: error
 
-  # One-time: record what Python's piper-tts and sherpa-onnx answer, so the Rust tests compare against
-  # these files from now on without any Python. Runs only for a commit whose message has [record-references].
-  record:
-    if: contains(github.event.head_commit.message, '[record-references]')
-    runs-on: windows-2022
-    permissions:
-      contents: write
-    steps:
-      - name: Get the code
-        shell: bash
-        run: |
-          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" .
-          git log -1 --format="%H %s"
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Record
-        shell: bash
-        run: |
-          mkdir -p test-voices
-          base=https://huggingface.co/rhasspy/piper-voices/resolve/main
-          for v in en/en_GB/alan/medium/en_GB-alan-medium fr/fr_FR/tom/medium/fr_FR-tom-medium; do
-            for ext in .onnx .onnx.json; do curl -sSfL --retry 3 -o test-voices/$(basename $v)$ext $base/$v$ext; done
-          done
-          python -m pip install --quiet "piper-tts>=1.3" numpy sherpa-onnx pyyaml
-          python ultron-rs/voice/tests/golden/piper_reference.py test-voices
-          python scripts/download_wake.py test-ears
-          python scripts/download_whisper.py small test-ears/whisper --rust
-          mkdir -p test-ears/tts && cp test-voices/*.onnx test-voices/*.onnx.json test-ears/tts/
-          python ultron-rs/voice/tests/golden/ears_reference.py test-ears
-          g=ultron-rs/voice/tests/golden/python
-          mkdir -p $g/clips
-          cp test-voices/reference.json $g/piper.json
-          cp test-ears/reference.json $g/ears.json
-          cp test-ears/clips/*.wav $g/clips/
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add $g
-          git commit -m "Tests: Python's piper-tts and sherpa-onnx answers, recorded once"
-          git push origin HEAD:"$GITHUB_REF_NAME"
-
-  python:
-    if: ${{ !contains(github.event.head_commit.message, '[record-references]') }}
-    runs-on: windows-latest
-    steps:
-      # This repository uses Git's SHA-256 format, which actions/checkout cannot fetch: clone the branch instead.
-      - name: Get the code
-        shell: bash
-        working-directory: .
-        run: |
-          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" .
-          git remote set-url origin "https://github.com/$GITHUB_REPOSITORY.git"
-          git log -1 --format="%H %s"
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: pip
-      - name: Install packages
-        run: pip install -r requirements.txt
-      - name: Tests
-        run: python -m pytest tests -q
-      # the Rust router is checked against these answers: they must match app/router.py as it is now
-      - name: Rust router answers are up to date
-        shell: bash
-        run: |
-          python ultron-rs/core/tests/golden/make_golden.py
-          git diff --exit-code -- ultron-rs/core/tests/golden/router.json
-      # the Rust voice is checked against what app/voice.py does to text and sound
-      - name: Rust voice references are up to date
-        run: python ultron-rs/core/tests/golden/make_voice_golden.py --check
-      # the Rust ears' logic is checked against what app/guard.py computes (MFCC, match distance, voice set-up)
-      - name: Rust ears references are up to date
-        run: python ultron-rs/core/tests/golden/make_guard_golden.py --check

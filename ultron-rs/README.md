@@ -3,16 +3,17 @@
 The same Ultron, rebuilt in Rust: one `ultron.exe`, no Python to install, faster to start and lighter on your 8 GB.
 The AI model (Qwen2.5 from Hugging Face) and the voice files stay the same.
 
-It shares everything with the Python version, so you can switch back and forth:
+It is the only version now: the Python one was removed from the project (it is still in the Git history). It kept
+the same files, so nothing is lost when you move over:
 
-- the dashboard itself (`app/ui`, unchanged: a small bridge script connects it to Rust)
 - `config\settings.yaml` and `config\apps.yaml`
-- `data\ultron.db` (chat, objectives, reminders, memory, **your PIN**) and `data\prefs.json` (the ⚙ settings)
-- `models\` (brain, voices, ears, wake word)
+- `data\ultron.db` (chat, objectives, reminders, memory, **your PIN**), `data\prefs.json` (the ⚙ settings) and
+  `data\voiceprint.npz` (your voice ID)
+- `secrets\` (Spotify, Telegram, Google, the AI keys) and `models\` (brain, voices, ears, wake word)
 
 ## How it is built
 
-| Folder | What | Python equivalent |
+| Folder | What | Was in Python |
 |---|---|---|
 | `core/` | all the logic, no window: storage, PIN, timers, reminders, objectives, weather, briefing, settings, the command router, the brain's prompts, the deep voice filter and its queue, the ears (when you start and stop talking, the wake word watcher, voice set-up, the voiceprint, the 3 strikes), PC control and volume, web search, Spotify, the phone (Telegram) and Google Calendar | `api.py`, `storage.py`, `prefs.py`, `briefing.py`, `weather.py`, `autostart.py`, `router.py`, `brain.py`, `voice.py`, `listen.py`, `guard.py`, `pc.py`, `websearch.py`, `spotify.py`, `telegram.py`, `gcal.py`, `net.py`, `oauth.py` |
 | `brain/` | runs the model file with llama.cpp (built into `ultron.exe`, no DLL) | `llama-cpp-python` |
@@ -30,8 +31,20 @@ It shares everything with the Python version, so you can switch back and forth:
 | R5 | Spotify, volume and media keys, PC control, web search, phone (Telegram), Google Calendar | ✅ |
 | R6 | Health check, one-click install (ultron.exe downloads what it needs), start with Windows switched to Rust | ✅ |
 
-Every stage is done: `ultron.exe` alone is enough (no Python, no setup.bat). The Python version still works next to
-it, with the same settings and data.
+Every stage is done: `ultron.exe` alone is enough. Afterwards the Python version, its scripts (`setup.bat`, `check.bat`,
+`run.bat`, `scripts\*.py`) and its tests were removed; what they did is in `ultron.exe` (`--setup`, `--check`,
+`--voice-test`, `--setup --extra-voices`).
+
+### The checks against the Python version stay
+
+The Rust code was checked line by line against the Python version while both existed. Those answers are kept as test
+files, so the checks keep running on every push without any Python:
+
+- `core/tests/golden/router.json` (465 phrases), `voice.json` (the deep filter), `guard.json` and `voiceprint.npz`
+  (voice ID maths): what the Python version answered, made by scripts that are now in the Git history.
+- `voice/tests/golden/python/`: what Python's piper-tts said with the real voices (`piper.json`) and what Python's
+  sherpa-onnx heard in 8 clips (`ears.json`, `clips/`), recorded once on GitHub's Windows machine. GitHub's build
+  compares the Rust voice and ears with them on every push.
 
 ### What R2 does
 
@@ -44,8 +57,7 @@ it, with the same settings and data.
   llama.cpp inside `ultron.exe`, with the same butler prompt, your memories and the last messages. It loads in the
   background; the footer shows when it is ready.
 - **Checked against the Python version**: `core/tests/golden/router.json` holds what the Python router answers and does
-  for 465 phrases; the Rust router must give the same answer, word for word, and make the same calls. A check on
-  GitHub keeps that file in step with `app/router.py`.
+  for 465 phrases; the Rust router must give the same answer, word for word, and make the same calls.
 - The Windows build needs a processor with AVX2 (Intel from 2013, AMD from 2015: your i5 has it); that is what makes the
   brain fast.
 
@@ -82,16 +94,10 @@ it, with the same settings and data.
   in the Python version: an unknown voice locks the dashboard until you speak, after 3 in a row only the PIN unlocks it.
   **Your voiceprint carries over**: `data\voiceprint.npz` is the same file, both versions read and write it.
 - Everything runs inside `ultron.exe` on the same ONNX Runtime as the voice: no Python, no DLL.
-- **One extra download**: the Python version's Whisper (faster-whisper) isn't readable from Rust, so the Rust version
-  uses sherpa-onnx's export of the same Whisper model. Get it once (any Python works, nothing to install):
-
-  ```
-  python scripts\download_whisper.py --rust
-  ```
-
-  It adds `models\whisper\small-encoder.int8.onnx`, `small-decoder.int8.onnx` and `small-tokens.txt` (about
-  360 MB) next to the Python version's model. `python scripts\download_whisper.py base --rust` for the faster one
-  (then `model: base` under `listen:`). The wake word and voice ID models are the ones you already have.
+- **Whisper as ONNX**: the Python version's Whisper (faster-whisper) isn't readable from Rust, so the Rust version uses
+  sherpa-onnx's export of the same Whisper model: `models\whisper\small-encoder.int8.onnx`, `small-decoder.int8.onnx`
+  and `small-tokens.txt` (about 360 MB, downloaded by `ultron.exe` itself). `model: base` under `listen:` for the
+  faster one.
 - **Checked against the Python version**: the sound features match kaldi-native-fbank (what sherpa-onnx uses) and
   Whisper's own; voice ID gives the same voiceprint as sherpa-onnx (similarity 1.0000); the keyword spotter fires on
   exactly the same sound samples; Whisper writes the same text as Python's sherpa-onnx (with "small": 8 of 8 clips
@@ -152,7 +158,6 @@ it, with the same settings and data.
   Threads = the real cores (up to 8). If the best one isn't downloaded, it takes the best one you have and says so
   under the brain's status.
 - `ultron.exe --check-specs` writes what it found and what it picked to `data\specs-check.txt`.
-  `python scripts\download_models.py --auto` picks by memory only (`--7b` for the big one): on a PC with few cores, check `--check-specs` first.
 - A model of your own named in `brain.model_file` is always kept. `auto: false` under `brain:` in
   `config\settings.yaml` turns it off (then `model_file`, `threads` and `context` are used exactly as written).
 - The graphics chip isn't used: this build runs the brain on the processor (your UHD 620 wouldn't be faster).
@@ -165,11 +170,11 @@ it, with the same settings and data.
   (about 3 GB with the 3B brain). It says in the chat what it downloads and when it's done; ask it anything
   meanwhile and it tells you how far the brain is ("I'm downloading my brain, sir: 42% done."). Once the brain
   is there it wakes up without a restart; the voice and ears need one restart.
-- Same sources as the Python scripts: Hugging Face (Qwen2.5, the Piper voices) and sherpa-onnx's GitHub releases
+- Sources: Hugging Face (Qwen2.5, the Piper voices) and sherpa-onnx's GitHub releases
   (Whisper, wake word, voice ID). A cut-off download picks up where it stopped (next start, or `--setup`).
 - `ultron.exe --setup` downloads everything now, without opening the window (progress in `data\setup.txt`).
   `setup: auto: false` in `config\settings.yaml` stops the automatic downloads.
-- **Health check:** `ultron.exe --check` (replaces check.bat) writes `data\check.txt`: this PC and AVX2, settings,
+- **Health check:** `ultron.exe --check` writes `data\check.txt`: this PC and AVX2, settings,
   the data folder, the brain in use and the best one for this PC, each voice and ear file, what is still missing,
   start with Windows, Spotify (no Client ID / not approved yet / connected), phone, Google Calendar, and how many
   crashes `data\ultron.log` holds.

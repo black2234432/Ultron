@@ -52,6 +52,26 @@ fn piper_path(name: &str) -> Option<String> {
     Some(format!("{fam}/{lang_region}/{voice}/{quality}/{name}"))
 }
 
+/// Other Piper voices to compare with `ultron.exe --voice-test --compare` (`ultron.exe --setup --extra-voices`).
+pub const EXTRA_VOICES: [&str; 4] = ["en_US-ryan-high", "en_GB-northern_english_male-medium", "en_US-joe-medium", "fr_FR-gilles-low"];
+
+/// The download of one Piper voice (model and its .json).
+fn voice_parts(models: &Path, name: &str, label: &str) -> Vec<Part> {
+    let Some(path) = piper_path(name) else { return vec![] };
+    let dir = models.join("voices");
+    [".onnx", ".onnx.json"].into_iter().map(|ext| {
+        let dest = dir.join(format!("{name}{ext}"));
+        Part { group: "voice", label: label.to_string(), url: format!("{HF}/rhasspy/piper-voices/resolve/main/{path}{ext}"),
+               dest: dest.clone(), mb: if ext == ".onnx" { 63 } else { 1 }, kind: Kind::File, done_when: vec![dest] }
+    }).collect()
+}
+
+/// The extra voices not downloaded yet.
+pub fn extra_voices(root: &Path) -> Vec<Part> {
+    let models = root.join("models");
+    EXTRA_VOICES.iter().flat_map(|n| voice_parts(&models, n, &format!("the voice {n}"))).filter(|p| !p.done()).collect()
+}
+
 /// Everything Ultron can use, for this PC and these settings (done or not).
 pub fn parts(root: &Path, settings: &crate::settings::Settings, plan: &Plan) -> Vec<Part> {
     let models = root.join("models");
@@ -68,14 +88,7 @@ pub fn parts(root: &Path, settings: &crate::settings::Settings, plan: &Plan) -> 
     for (lang, default) in [("en", "en_GB-alan-medium.onnx"), ("fr", "fr_FR-tom-medium.onnx")] {
         let file = settings.str(&format!("voice.{lang}"), default);
         let name = file.trim_end_matches(".onnx");
-        let Some(path) = piper_path(name) else { continue };
-        let dir = models.join("voices");
-        for ext in [".onnx", ".onnx.json"] {
-            let dest = dir.join(format!("{name}{ext}"));
-            out.push(Part { group: "voice", label: format!("my {} voice", if lang == "en" { "English" } else { "French" }),
-                            url: format!("{HF}/rhasspy/piper-voices/resolve/main/{path}{ext}"), dest: dest.clone(),
-                            mb: if ext == ".onnx" { 63 } else { 1 }, kind: Kind::File, done_when: vec![dest] });
-        }
+        out.extend(voice_parts(&models, name, &format!("my {} voice", if lang == "en" { "English" } else { "French" })));
     }
     // the ears: Whisper (the size in settings), the wake word, voice ID
     let size = settings.str("listen.model", plan.whisper);
@@ -273,11 +286,15 @@ pub fn check(root: &Path) -> String {
 }
 
 /// `ultron.exe --setup`: download everything missing now, telling `say` how it goes.
-pub fn download_now(root: &Path, say: &mut dyn FnMut(&str)) -> Result<(), String> {
+/// With `extra_voices`, also the other voices to compare (EXTRA_VOICES).
+pub fn download_now(root: &Path, extra_voices: bool, say: &mut dyn FnMut(&str)) -> Result<(), String> {
     let s = Specs::detect();
     let plan = specs::recommend(&s);
     let settings = crate::settings::Settings::load(root).map_err(|e| format!("config\\settings.yaml: {e}"))?;
-    let todo = missing(root, &settings, &plan);
+    let mut todo = missing(root, &settings, &plan);
+    if extra_voices {
+        todo.extend(self::extra_voices(root));
+    }
     if todo.is_empty() {
         say("Everything is already downloaded.");
         return Ok(());
@@ -419,6 +436,19 @@ mod tests {
         // Whisper base when settings say so
         let s = settings(dir.path(), "listen:\n  model: \"base\"\n");
         assert!(missing(dir.path(), &s, &laptop()).iter().any(|p| p.url.ends_with("whisper-base.tar.bz2")));
+    }
+
+    #[test]
+    fn extra_voices_to_compare() {
+        let dir = tempfile::tempdir().unwrap();
+        let all = extra_voices(dir.path());
+        assert_eq!(all.len(), 8);
+        assert_eq!(all[0].url, "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/high/en_US-ryan-high.onnx");
+        assert!(all.iter().any(|p| p.url.ends_with("fr/fr_FR/gilles/low/fr_FR-gilles-low.onnx.json")));
+        // one already there: not downloaded again
+        std::fs::create_dir_all(dir.path().join("models/voices")).unwrap();
+        std::fs::write(dir.path().join("models/voices/en_US-joe-medium.onnx"), b"x").unwrap();
+        assert_eq!(extra_voices(dir.path()).len(), 7);
     }
 
     #[test]

@@ -29,14 +29,20 @@ fn filterbank_matches_kaldi_native_fbank() {
     assert_eq!(streamed, got);
 }
 
-/// The folder made by golden/ears_reference.py (models, clips and Python's answers), if ULTRON_TEST_EARS names it.
+/// The models (wake, voiceid, whisper as Ultron keeps them), if ULTRON_TEST_EARS names their folder.
 fn ears_dir() -> Option<std::path::PathBuf> {
     let d = std::path::PathBuf::from(std::env::var_os("ULTRON_TEST_EARS")?);
-    d.join("reference.json").exists().then_some(d)
+    d.join("voiceid").exists().then_some(d)
 }
 
-fn reference(d: &std::path::Path) -> serde_json::Map<String, Value> {
-    serde_json::from_str::<Value>(&std::fs::read_to_string(d.join("reference.json")).unwrap()).unwrap()
+/// What Python's sherpa-onnx (the Python version's ears) answered for the clips, recorded once on GitHub's
+/// Windows machine: golden/python/ears.json and golden/python/clips (said by Ultron's Piper voices).
+fn recorded() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("golden").join("python")
+}
+
+fn reference(_models: &std::path::Path) -> serde_json::Map<String, Value> {
+    serde_json::from_str::<Value>(&std::fs::read_to_string(recorded().join("ears.json")).unwrap()).unwrap()
         .as_object().unwrap().clone()
 }
 
@@ -57,7 +63,7 @@ fn voice_id_gives_python_voiceprints() {
     let Some(d) = ears_dir() else { return eprintln!("[ears] ULTRON_TEST_EARS not set: skipped") };
     let model = ultron_voice::speaker_id::SpeakerModel::load(&d.join("voiceid").join(ultron_voice::speaker_id::MODEL), 2).unwrap();
     for (name, r) in reference(&d).into_iter().filter(|(n, _)| !n.starts_with('_')) {
-        let audio = read_wav(&d.join("clips").join(format!("{name}.wav")));
+        let audio = read_wav(&recorded().join("clips").join(format!("{name}.wav")));
         let e = model.embed(&audio).unwrap();
         let sim = cosine(&e, &floats(&r["embedding"]));
         eprintln!("[ears] voiceprint of {name}: similarity to Python {sim:.5}");
@@ -69,7 +75,7 @@ fn voice_id_gives_python_voiceprints() {
 fn keyword_spotter_fires_where_python_fires() {
     let Some(d) = ears_dir() else { return eprintln!("[ears] ULTRON_TEST_EARS not set: skipped") };
     let refs = reference(&d);
-    let clip = |name: &str| read_wav(&d.join("clips").join(format!("{name}.wav")));
+    let clip = |name: &str| read_wav(&recorded().join("clips").join(format!("{name}.wav")));
     for th in ["0.15", "0.05"] {
         let model = std::sync::Arc::new(ultron_voice::kws::KeywordModel::load(&d.join("wake"), th.parse().unwrap(), 1).unwrap());
         for (name, r) in &refs {
@@ -115,7 +121,7 @@ fn whisper_writes_what_python_writes() {
         if name.starts_with('_') {
             continue;
         }
-        let audio = read_wav(&d.join("clips").join(format!("{name}.wav")));
+        let audio = read_wav(&recorded().join("clips").join(format!("{name}.wav")));
         let lang = r["lang"].as_str().unwrap();
         let t0 = std::time::Instant::now();
         let (text, _) = w.transcribe(&audio, Some(lang), &both).unwrap();

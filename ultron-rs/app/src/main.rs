@@ -276,7 +276,7 @@ fn main() {
                 let _ = writeln!(f, "{line}");
             }
         };
-        if let Err(e) = ultron_core::setup::download_now(&root, &mut say) {
+        if let Err(e) = ultron_core::setup::download_now(&root, args.iter().any(|a| a == "--extra-voices"), &mut say) {
             say(&format!("The download stopped: {e}. Run it again to pick up where it stopped."));
             std::process::exit(1);
         }
@@ -348,6 +348,40 @@ fn main() {
         let voice = core.voice();
         if let Err(e) = ultron_voice::check(&voice.models(), &voice.settings, &root.join("data"), &mut say) {
             say(&format!("the voice didn't work: {e:#}"));
+        }
+        return;
+    }
+    // `Ultron.exe --voice-test [--pitch 0.78] [--metal 0.5] [--lang fr] [--text "..."] [--clean] [--compare] [--no-play]`:
+    // hear the voice with other settings without starting Ultron (samples in data\voice_samples)
+    if args.iter().any(|a| a == "--voice-test") {
+        let voice = core.voice();
+        let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+        let num = |flag: &str, d: f32| value(flag).and_then(|v| v.parse::<f32>().ok()).unwrap_or(d);
+        let s = voice.settings;
+        let t = ultron_voice::Tune {
+            settings: ultron_core::voice::Settings {
+                pitch: num("--pitch", s.pitch), speed: num("--speed", s.speed), bass: num("--bass", s.bass),
+                metal: num("--metal", s.metal), reverb: num("--reverb", s.reverb), volume: num("--volume", s.volume),
+            },
+            lang: value("--lang").filter(|l| ["en", "fr", "both"].contains(&l.as_str())).unwrap_or_else(|| "both".into()),
+            text: value("--text"),
+            clean: args.iter().any(|a| a == "--clean"),
+            compare: args.iter().any(|a| a == "--compare"),
+            play: !args.iter().any(|a| a == "--no-play"),
+        };
+        // no console in the release .exe: what it says also goes to data\voice-test.txt
+        let file = root.join("data").join("voice-test.txt");
+        let _ = std::fs::create_dir_all(root.join("data"));
+        let _ = std::fs::write(&file, "");
+        let mut say = |line: &str| {
+            println!("{line}");
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&file) {
+                let _ = writeln!(f, "{line}");
+            }
+        };
+        if let Err(e) = ultron_voice::tune(&root.join("models").join("voices"), &voice.models(), &t,
+                                           &root.join("data").join("voice_samples"), &mut say) {
+            say(&format!("the voice test didn't work: {e:#}"));
         }
         return;
     }

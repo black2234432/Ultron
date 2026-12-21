@@ -6,17 +6,15 @@ A private voice assistant for Windows, in red and black liquid glass. It speaks 
 
 ## Install (once)
 
-1. Install **Python 3.11** from <https://www.python.org/downloads/>. During install, tick **"Add python.exe to PATH"**.
-2. Download this project (green **Code** button, then **Download ZIP**) and unzip it to **`C:\Ultron`**.
-3. Double-click **`setup.bat`**. It installs everything and downloads the AI brain (about 2 GB, 10–30 min).
-4. Double-click **`run.bat`**.
-5. *(Optional)* To start Ultron with Windows, click the **⚙** gear at the top of the dashboard and turn on **Start with Windows** (or double-click **`install_autostart.bat`**).
+1. On GitHub, open **Actions** → *Windows build and tests* → the latest green run → download **ultron-windows**. Unzip it: you get **`ultron.exe`**.
+2. Put `ultron.exe` in a folder of its own, for example **`C:\Ultron`**, and double-click it. Nothing else to install: Ultron downloads what it needs by itself (the AI brain that fits your PC, its voices, speech recognition, the wake word and voice ID, about 3 GB) and tells you in the chat how far it is. You can talk to it meanwhile.
+3. *(Optional)* To start Ultron with Windows, click the **⚙** gear at the top of the dashboard and turn on **Start with Windows**.
 
 On the first start, Ultron asks you to **create a PIN** (4–8 digits).
 
-**Something missing or not working?** Double-click **`check.bat`**. It lists what is installed, what is missing and how to fix each line (`[OK]` fine, `[!!]` works without it, `[XX]` must be fixed). `check.bat --speed` also times the AI brain on your laptop. The result is saved in `data\check.txt` (no passwords or tokens in it), handy to paste when asking for help. setup.bat runs the same check at the end.
+**Something missing or not working?** Run **`ultron.exe --check`** (from a command prompt in that folder). It writes `data\check.txt`: this PC, what is installed, what is missing and what to do (no passwords or tokens in it), handy to paste when asking for help. `ultron.exe --check-speed` times the AI brain on your laptop. `ultron.exe --setup` downloads everything missing right away.
 
-Ultron runs only once: if it already started with Windows, double-clicking `run.bat` just opens its dashboard.
+Ultron runs only once: if it already started with Windows, double-clicking `ultron.exe` just opens its dashboard.
 
 ## Use it
 
@@ -113,14 +111,14 @@ A filter lowers the pitch and adds a light metallic ring and a little echo.
 **Tune it** (Ultron doesn't need to be running):
 
 ```
-.venv\Scripts\python scripts\voice_test.py                         # hear the current voice
-.venv\Scripts\python scripts\voice_test.py --pitch 0.78 --metal 0.5 # deeper and more robotic
-.venv\Scripts\python scripts\voice_test.py --clean                 # before and after the filter
-.venv\Scripts\python scripts\download_voices.py --extra            # get other voices…
-.venv\Scripts\python scripts\voice_test.py --compare               # …and compare them all
+ultron.exe --voice-test                          # hear the current voice
+ultron.exe --voice-test --pitch 0.78 --metal 0.5 # deeper and more robotic
+ultron.exe --voice-test --clean                  # before and after the filter
+ultron.exe --setup --extra-voices                # get other voices…
+ultron.exe --voice-test --compare                # …and compare them all
 ```
 
-When you like a sound, copy the printed values into `config\settings.yaml` (section `voice:`) and restart Ultron.
+`--lang fr` (or `en`) tries one language, `--text "Bonsoir, monsieur."` your own sentence, `--no-play` only saves. The samples are saved in `data\voice_samples\`. When you like a sound, copy the printed values into `config\settings.yaml` (section `voice:`) and restart Ultron.
 
 | Setting | Range | Effect |
 |---|---|---|
@@ -252,7 +250,7 @@ The **⚙** gear at the top right opens the settings. Changes apply at once and 
 
 | Setting | |
 |---|---|
-| **Start with Windows** | Ultron waits in the top bar after you log in (same as `install_autostart.bat`) |
+| **Start with Windows** | Ultron waits in the top bar after you log in  |
 | **Daily briefing** | the briefing when you first open the dashboard each day |
 | **Briefing on your phone** | the briefing sent to Telegram every morning at the time you pick. If the laptop was off, it is sent when it starts, up to 3 hours late; after that it waits for the next day |
 | **Speak replies** | answers read aloud, or only written |
@@ -276,13 +274,13 @@ Only the weather (Open-Meteo), Spotify, the searches you ask for, your Telegram 
 
 ## Ultron in Rust
 
-Ultron is being rebuilt in Rust as a single `ultron.exe` (no Python needed), in stages, in the `ultron-rs` folder. It uses the same dashboard, settings, data and AI model, so your chat, objectives and PIN carry over. Done so far: the window and dashboard, PIN, timers, reminders, objectives, weather, briefing and settings (R1), every typed command and the local brain (R2), the deep voice (R3), the ears, wake word "Ultron", voice ID and 3 strikes (R4), Spotify, volume, PC control, web search, your phone (Telegram) and Google Calendar (R5). and the one-click install, health check (`ultron.exe --check`) and start with Windows (R6). `ultron.exe` alone now sets itself up: put it in a folder and double-click it. Details, stages and how to try it: [ultron-rs/README.md](ultron-rs/README.md).
+Ultron is written in Rust: one `ultron.exe`, no Python to install. The old Python version is gone from the project (it is still in the Git history); your chat, objectives, PIN, voice ID and sign-ins carry over, as they use the same files. How it is built, tested and checked: [ultron-rs/README.md](ultron-rs/README.md).
 
 ## Build progress
 
 | Step | Status |
 |---|---|
-| 1. Setup scripts | ✅ |
+| 1. One-click install | ✅ |
 | 2. Dashboard (liquid glass), top bar, PIN lock, typed chat, timers, reminders, objectives, weather, app opening, local AI brain | ✅ |
 | 3. Deep voice (Piper, FR + EN, offline) | ✅ |
 | 4. Voice input (Whisper, FR + EN, offline) | ✅ |
@@ -291,37 +289,36 @@ Ultron is being rebuilt in Rust as a single `ultron.exe` (no Python needed), in 
 | 7. Background web search read aloud, news, weather for any city | ✅ |
 | 8. Your phone (Telegram, both ways) + Google Calendar | ✅ |
 | 9. Polish: daily briefing (dashboard and phone), settings window, start with Windows from the dashboard | ✅ |
-| 10. Hardening before first use: `check.bat` health check, one Ultron at a time, log file, safer shortcuts | ✅ |
+| 10. Hardening before first use: `ultron.exe --check` health check, one Ultron at a time, log file, safer shortcuts | ✅ |
 | 11. Your ideas and fixes after using it | ⏳ next |
 
 ## Troubleshooting
 
-- **Start with `check.bat`:** it names the missing piece and the fix.
-- **Ultron closes by himself or doesn't open:** open `data\ultron.log` and look at the last `[crash` lines. `run_debug.bat` starts Ultron with a console and the developer tools.
-- **The dashboard stays blank or white:** install the Evergreen **WebView2 Runtime** from Microsoft (check.bat tells you if it's missing).
-- **"Brain not installed"** in the footer: run `setup.bat` again. If the AI engine fails to install, install Python **3.11** (not a newer version) and retry.
-- **Answers feel slow:** in `config\settings.yaml`, set `model_file: "qwen2.5-1.5b-instruct-q4_k_m.gguf"` and run `.venv\Scripts\python scripts\download_models.py --small`.
+- **Start with `ultron.exe --check`:** it names the missing piece and the fix (in `data\check.txt`).
+- **Ultron closes by himself or doesn't open:** open `data\ultron.log` and look at the last `[crash` lines.
+- **The dashboard stays blank or white:** install the Evergreen **WebView2 Runtime** from Microsoft (`--check` tells you if it's missing).
+- **"Brain not installed"** in the footer: run `ultron.exe --setup` (it picks up where a download stopped).
+- **Answers feel slow:** run `ultron.exe --check-specs` to see the brain picked for your PC. To force the small one, set `auto: false` and `model_file: "qwen2.5-1.5b-instruct-q4_k_m.gguf"` under `brain:` in `config\settings.yaml`, then `ultron.exe --setup`.
 - **Ultron doesn't hear you** (microphone error): Windows **Settings → Privacy → Microphone** → turn on *Allow desktop apps to access your microphone*. Check the right microphone is the default one in Windows sound settings.
-- **"Voice input not installed"** in the footer: run `setup.bat` again (it downloads Whisper, about 480 MB).
-- **Understanding is slow:** set `model: base` under `listen:` and run `.venv\Scripts\python scripts\download_whisper.py base`.
+- **"Voice input not installed"** in the footer: run `ultron.exe --setup` (it downloads Whisper, about 360 MB).
+- **Understanding is slow:** set `model: base` under `listen:` and run `ultron.exe --setup`.
 - **"Ultron" isn't heard:** click **Voice ID** and record again, saying "Ultron" exactly as you do normally. Speak from where you usually sit.
 - **It doesn't recognise you** (you get locked out): record your voice ID again in the same room you use it in; or set `voice_id: threshold: 0.35` (more tolerant).
-- **"Voice ID · not installed"** at the top: run `setup.bat` again (step 7 downloads about 45 MB).
+- **"Voice ID · not installed"** at the top: run `ultron.exe --setup` (about 45 MB).
 - **Spotify: "INVALID_CLIENT: Invalid redirect URI"** in the browser: in your Spotify app settings the redirect URI must be exactly `http://127.0.0.1:8765/callback` (not `localhost`).
 - **Spotify: "port 8765 is busy":** another program uses that port. In `config\settings.yaml` change `redirect_uri` to e.g. `http://127.0.0.1:8777/callback`, and add the same address in your Spotify app.
 - **Spotify: "needs Premium"** or **"refused":** Spotify only lets Premium accounts control playback, and since February 2026 the developer app's owner must have Premium too. Log in to the developer page with your Premium account.
 - **"Spotify isn't open on any device":** open Spotify once and log in; Ultron can then wake it up by himself.
-- **Volume doesn't change:** run `setup.bat` again (it installs `pycaw`); without it Ultron uses the volume keys, in steps of 2 %.
+- **Volume doesn't change:** Ultron then uses the volume keys, in steps of 2 %; `data\ultron.log` says why Windows refused.
 - **Search says "I can't reach the internet right now":** check the Wi-Fi. If it keeps happening, a search engine may be refusing for a while: wait a minute and retry, or say "open the results".
 - **Search answers are slow** (more than 30 seconds): set `results: 3` under `search:` in `config\settings.yaml`, or use the smaller brain (see "Answers feel slow").
-- **"Web search isn't installed":** run `setup.bat` again (it installs `ddgs`).
 - **Telegram: "That token was refused":** copy the whole token from BotFather (digits, a colon, then letters). Lost it? Send `/token` to BotFather.
 - **The bot doesn't answer:** Ultron must be running on the laptop. **Phone · check** at the top means another program uses the same bot token: only one can.
 - **Google: "Access blocked" or "access denied":** in Google Auth Platform → **Audience**, click **Publish app** (or add your Gmail under **Test users**), then connect again.
 - **"Google · sign in again"** on the Calendar card: the login expired (it does every 7 days while the app isn't published). Publish it (step 3) and click **Connect** again.
 - **"Google · API off":** the Calendar API isn't turned on in your project: do step 2.
 - **"No client file in Downloads":** do step 4 again and choose **Desktop app** (not *Web application*), or open **No file?** and paste the Client ID and secret.
-- **Something looks wrong:** run `run_debug.bat` to see error messages.
-- **Run the tests:** `.venv\Scripts\python -m pytest tests`
+- **Something looks wrong:** `data\ultron.log` has every error.
+- **Run the tests:** in `ultron-rs`, `cargo test --workspace` (GitHub runs them on Windows on every push)
 
 See [`PLAN.md`](PLAN.md) for the full design.

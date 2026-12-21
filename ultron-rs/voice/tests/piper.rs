@@ -1,6 +1,6 @@
 //! Piper from Rust: the plumbing with a stand-in model (fake-voice.onnx gives back the ids and scales it got),
-//! and, when ULTRON_TEST_VOICES is set, the real voices against piper-tts in Python (reference.json there,
-//! made by golden/piper_reference.py).
+//! and, when ULTRON_TEST_VOICES is set, the real voices against piper-tts in Python (its answers recorded once in
+//! golden/python/piper.json).
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -69,7 +69,8 @@ fn real_voices_sound_like_python_piper() {
         return;
     };
     espeak::start(&dir).unwrap();
-    let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(dir.join("reference.json")).unwrap()).unwrap();
+    let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("golden").join("python").join("piper.json")).unwrap()).unwrap();
     assert!(!cases.is_empty());
     for c in &cases {
         let file = c["voice"].as_str().unwrap();
@@ -93,4 +94,35 @@ fn real_voices_sound_like_python_piper() {
         println!("[voice] {file}: ids {}, sound {} samples, similarity to Python {similarity:.4}", if got_ids == want_ids { "identical" } else { "differ by a ʲ" }, got.len());
         assert!(similarity > 0.98, "{file}: sounds different from Python Piper ({similarity})");
     }
+}
+
+#[test]
+fn voice_test_saves_each_take() {
+    started();
+    let tmp = std::env::temp_dir().join(format!("ultron-tune-{}", std::process::id()));
+    let voices = tmp.join("voices");
+    std::fs::create_dir_all(&voices).unwrap();
+    for (from, to) in [("fake-voice.onnx", "en_GB-fake-medium.onnx"), ("fake-voice.onnx.json", "en_GB-fake-medium.onnx.json"),
+                       ("fake-voice.onnx", "fr_FR-fake-medium.onnx"), ("fake-voice.onnx.json", "fr_FR-fake-medium.onnx.json")] {
+        std::fs::copy(fake().with_file_name(from), voices.join(to)).unwrap();
+    }
+    let chosen = BTreeMap::from([("en".to_string(), voices.join("en_GB-fake-medium.onnx"))]);
+    let mut t = ultron_voice::Tune { settings: ultron_core::voice::DEFAULTS, lang: "both".into(), text: Some("Hello, sir.".into()),
+                                     clean: true, compare: false, play: false };
+    let out = tmp.join("samples");
+    let mut said = Vec::new();
+    ultron_voice::tune(&voices, &chosen, &t, &out, &mut |l| said.push(l.to_string())).unwrap();
+    assert!(out.join("en_GB-fake-medium-ultron.wav").exists() && out.join("en_GB-fake-medium-clean.wav").exists());
+    assert!(!out.join("fr_FR-fake-medium-ultron.wav").exists(), "only the chosen voice without --compare");
+    assert!(said.iter().any(|l| l == "  pitch: 0.84"), "{said:?}");
+    // --compare --lang fr: every French voice in the folder
+    t.compare = true;
+    t.lang = "fr".into();
+    let names: Vec<String> = ultron_voice::tune_voices(&voices, &chosen, &t).into_iter().map(|v| v.0).collect();
+    assert_eq!(names, ["fr_FR-fake-medium"]);
+    t.lang = "both".into();
+    assert_eq!(ultron_voice::tune_voices(&voices, &chosen, &t).len(), 2);
+    // nothing to say it with
+    assert!(ultron_voice::tune(&tmp.join("none"), &BTreeMap::new(), &t, &out, &mut |_| {}).is_err());
+    let _ = std::fs::remove_dir_all(&tmp);
 }
