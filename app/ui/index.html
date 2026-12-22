@@ -101,7 +101,7 @@
       <div class="messages" id="messages"></div>
       <form class="chat-input pill glass" id="chatForm">
         <span class="caret">›</span>
-        <input id="chatInput" placeholder="Type to Ultron…" autocomplete="off" maxlength="500">
+        <input id="chatInput" placeholder="Type to Ultron…" autocomplete="off" maxlength="20000">
         <span class="kbd" id="kbdHint">Ctrl + Space · talk: Ctrl + Shift + Space</span>
         <button type="button" class="mic" id="btnMic" title="Talk to Ultron (Ctrl+Shift+Space)"><span class="mic-ring" id="micRing"></span><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
         <button class="send" title="Send (Enter)"><svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2-7z"/></svg></button>
@@ -151,6 +151,10 @@
 
   <div class="toast glass pill" id="toast"></div>
 </div>
+
+<!-- a new design was put on (skin.rs) -->
+<div id="skinBar" class="glass pill"><span>New design · Nouveau design</span>
+  <button type="button" class="sk-keep" id="skinKeep">Keep</button><button type="button" id="skinUndo">Undo</button></div>
 
 <!-- ============ LOCK / SETUP ============ -->
 <div id="lock">
@@ -309,13 +313,15 @@
       <label class="set-row" data-key="speak" for="set_speak"><span><b>Speak replies</b><small>Read answers aloud with the deep voice.</small></span><input type="checkbox" id="set_speak"><i class="switch"></i></label>
       <label class="set-row" data-key="sounds" for="set_sounds"><span><b>Sounds</b><small>Chimes for timers and reminders, beeps while listening.</small></span><input type="checkbox" id="set_sounds"><i class="switch"></i></label>
       <label class="set-row" data-key="lock_on_start" for="set_lock_on_start"><span><b>Start locked</b><small>Your voice or PIN after every start.</small></span><input type="checkbox" id="set_lock_on_start"><i class="switch"></i></label>
+      <label class="set-row" data-key="use_pc" for="set_use_pc"><span><b>Use this PC when I ask</b><small>“Use my PC to…”: Ultron moves the mouse and types. What the window in front says goes to your internet AI. Esc stops it.</small></span><input type="checkbox" id="set_use_pc"><i class="switch"></i></label>
     </div>
     <p class="err" id="setmErr"></p>
     <div class="vid-btns">
       <button class="vbtn" id="setmBrief" type="button">Brief me now</button>
       <button class="vbtn primary" id="setmClose" type="button">Close</button>
     </div>
-    <div class="sp-more set-more"><button class="vid-forget" id="setmData" type="button">Open my data folder</button></div>
+    <div class="sp-more set-more"><button class="vid-forget" id="setmData" type="button">Open my data folder</button>
+      <button class="vid-forget" id="setmSkin" type="button">Reset the dashboard design</button></div>
   </div>
 </div>
 

@@ -299,6 +299,21 @@ impl Brain {
         Ok(Self::or_nothing(text.trim(), lang))
     }
 
+    /// The first internet AI that answers, in the usual order (never the brain on this PC: designing a dashboard or
+    /// using the PC is too much for it). Err: none can.
+    pub fn ask_clouds(&self, messages: &[Msg], max_tokens: u32) -> Option<String> {
+        let c = self.clouds()?;
+        c.order().iter().filter(|id| *id != LOCAL).find_map(|id| {
+            let text = c.ask_one(id, messages, max_tokens).ok()?;
+            *self.last.lock() = id.clone();
+            Some(text)
+        })
+    }
+    /// The internet AI that would be asked now, if any.
+    pub fn next_cloud(&self) -> Option<String> {
+        self.clouds()?.status().as_array()?.iter().find(|v| v["id"] != LOCAL && v["state"] == "ready")?["id"].as_str().map(String::from)
+    }
+
     /// A short spoken answer from web search snippets. None if the brain isn't ready.
     pub fn summarize(&self, question: &str, context: &str, lang: &str) -> Option<String> {
         let system = SEARCH_PROMPT.replace("{today}", &Local::now().format("%A %d %B %Y").to_string())

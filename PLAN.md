@@ -153,7 +153,7 @@ Each phase ends with something you can test on your laptop.
 
 ## 9. Honest limits
 
-- **No free-form mouse control by "looking" at the screen.** A local model this small can't do it reliably. Ultron uses fixed, reliable commands instead.
+- **Using the mouse and keyboard ("use my PC to…") needs an online AI.** The local model is too small for it. It reads what Windows tells screen readers, not pictures, so some apps can't be used, and it can make mistakes: it asks before risky steps.
 - **Search, weather, Calendar, Telegram and Spotify need internet.** The AI, your voice and your memory stay offline.
 - **TV or YouTube voices** may count as "unknown voice" attempts.
 - **The laptop must be on** for Ultron to act. Calendar reminders still reach the phone even when the laptop is off.

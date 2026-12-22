@@ -15,6 +15,7 @@ fn build_dashboard() {
     let out = workspace.join("../app/ui/pkg");
     println!("cargo:rerun-if-changed={}", ui.join("src").display());
     println!("cargo:rerun-if-changed={}", ui.join("Cargo.toml").display());
+    println!("cargo:rerun-if-changed={}", workspace.join("../app/ui/style.css").display()); // read by ui/src/skin.rs
     println!("cargo:rerun-if-changed={}", out.join("ultron_ui_bg.wasm").display());
 
     // its own target folder: the outer cargo holds a lock on the workspace's

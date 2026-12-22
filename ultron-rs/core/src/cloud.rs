@@ -120,15 +120,21 @@ impl Cloud for ChatGpt {
     }
 }
 
+/// How long to wait for an answer: a chat answer is short, a dashboard design takes a minute or two to write.
+fn patience(max_tokens: u32) -> Duration {
+    Duration::from_secs(if max_tokens > 4000 { 240 } else { 30 })
+}
+
 /// One answer from an OpenAI-style `chat/completions` endpoint (OpenAI and xAI both speak it).
 fn chat_completions(http: &dyn Http, base: &str, model: &str, key: &str, messages: &[Msg], extra: Value,
                     fail: fn(u16, &Value) -> Fail) -> Result<Answer, Fail> {
     let msgs: Vec<Value> = messages.iter().map(|m| json!({"role": m.role, "content": m.content})).collect();
     let mut body = json!({"model": model, "messages": msgs});
+    let wait = patience(extra["max_completion_tokens"].as_u64().or(extra["max_tokens"].as_u64()).unwrap_or(0) as u32);
     if let (Some(b), Some(e)) = (body.as_object_mut(), extra.as_object()) {
         b.extend(e.clone());
     }
-    let req = Req::new("POST", format!("{base}/chat/completions")).header("Authorization", format!("Bearer {key}")).json(body).timeout(30.0);
+    let req = Req::new("POST", format!("{base}/chat/completions")).header("Authorization", format!("Bearer {key}")).json(body).timeout(wait.as_secs_f64());
     let (status, reply) = http.request(&req).map_err(|e| Fail::Offline(e.0))?;
     if status != 200 {
         return Err(fail(status, &reply));
@@ -198,7 +204,7 @@ pub struct Claude {
     base: Option<String>,
     /// Tests hand the SDK's mock transport here.
     #[allow(clippy::type_complexity)]
-    build: Box<dyn Fn(&str) -> Result<anthropic::Client, String> + Send + Sync>,
+    build: Box<dyn Fn(&str, Duration) -> Result<anthropic::Client, String> + Send + Sync>,
 }
 
 impl Claude {
@@ -207,8 +213,8 @@ impl Claude {
         Self {
             model: model.into(),
             base: base_url.clone(),
-            build: Box::new(move |key| {
-                let mut b = anthropic::Client::builder().api_key(key).timeout(Duration::from_secs(30)).max_retries(1);
+            build: Box::new(move |key, wait| {
+                let mut b = anthropic::Client::builder().api_key(key).timeout(wait).max_retries(1);
                 if let Some(u) = &base_url {
                     b = b.base_url(u.clone());
                 }
@@ -219,7 +225,7 @@ impl Claude {
 
     /// For tests: requests go to the SDK's mock instead of the internet.
     pub fn with_client(model: &str, make: impl Fn(&str) -> Result<anthropic::Client, String> + Send + Sync + 'static) -> Self {
-        Self { model: model.into(), base: None, build: Box::new(make) }
+        Self { model: model.into(), base: None, build: Box::new(move |key, _| make(key)) }
     }
 
     pub fn base(&self) -> Option<&str> {
@@ -269,7 +275,7 @@ impl Cloud for Claude {
         use anthropic::types::beta::messages::{
             BetaEffortLevel, BetaFallbacksParam, BetaMessageParam, BetaOutputConfig, BetaStopReason, MessageCreateParams,
         };
-        let client = (self.build)(key).map_err(Fail::BadKey)?;
+        let client = (self.build)(key, patience(max_tokens)).map_err(Fail::BadKey)?;
         // Claude takes the instructions apart from the conversation: every system message (the instructions and
         // the time/language note) goes there, and the conversation starts with the owner speaking.
         let system = messages.iter().filter(|m| m.role == "system").map(|m| m.content.as_str()).collect::<Vec<_>>().join("\n\n");

@@ -50,6 +50,10 @@ Ultron runs only once: if it already started with Windows, double-clicking `ultr
 | send that to my phone · find my phone | envoie ça sur mon téléphone · fais sonner mon téléphone |
 | search youtube tajine recipe | cherche sur youtube recette tajine |
 | remember that my mom's birthday is 3 January | souviens-toi que l'anniversaire de maman est le 3 janvier |
+| **use my PC to** write a note in Notepad | **utilise mon PC pour** écrire une note dans le Bloc-notes |
+| **make the dashboard blue** · hide the weather card | **mets le tableau de bord en bleu** · cache la carte météo |
+| **add a widget** that shows my CPU · redesign the dashboard | **ajoute un widget** horloge · modifie le tableau de bord… |
+| undo · reset the dashboard | annule · réinitialise le tableau de bord |
 | lock | verrouille |
 | *anything else* | the AI answers (ChatGPT, Claude or Grok if you added a key, otherwise the brain on this laptop) |
 
@@ -116,6 +120,32 @@ refuses its key or is busy, the same question goes to the next one at once, and 
 credit left, sir. Claude answers from now on."). The **Test** button checks a key. Change the order or the models
 in `config\settings.yaml` (`ai.order`). The keys stay in `secrets\ai.json` on this laptop; with a key saved, your
 messages go to that company to get the answer.
+
+## Ultron uses your PC when you ask
+
+Say or type **"use my PC to…"** ("utilise mon PC pour…"). Ultron shrinks to the bar and then, one step at a time, looks at the window in
+front, opens apps and pages, clicks and types. The bar shows each step. He tells you when it's done (on your phone if you asked from there).
+
+- **It needs an online AI** (ChatGPT, Claude or Grok, see above): the brain on this laptop is too small for it. Each step is one question to that AI, so
+  a task costs more than a chat answer. At most 30 steps or 8 minutes.
+- **What the AI sees:** the names of buttons and fields and the text of the window in front, as Windows gives them to screen readers. No pictures, and
+  never what is in a password field. Close what is private first.
+- **The first time he asks your permission.** Turn it off again in Settings: *Use this PC when I ask*.
+- **He asks yes or no first** before he sends, buys, deletes, installs, opens a site you didn't name or runs a command. Answer in the box, by voice, in the chat or
+  from your phone. No answer in 2 minutes: he stops. He recognises these by the words on screen, so watch him with anything important.
+- He never types passwords, codes or bank cards.
+- **To stop him:** `Esc`, "stop", or lock Ultron.
+
+Windows that run as administrator, and some games and apps that tell screen readers nothing, can't be used.
+
+## Change the dashboard by asking
+
+- **Without any AI:** colours (red, blue, green, purple, pink, orange, yellow, gold, cyan, white, or `#12ab9f`), hiding and showing cards ("hide the calendar card"), "undo" and "reset the dashboard".
+- **With an online AI:** anything else, for example "make the dashboard look like a spaceship" or "add a widget with rings for CPU and RAM". It takes a minute or two.
+- **You can paste a component** (React Bits for example): "change the dashboard with this component:" and the code. Ultron never runs that code; the AI
+  rebuilds its look with CSS, so some effects won't be exactly the same.
+- After each change: **Keep** or **Undo**. The last 20 designs can be undone. If a design hides the chat, the old one comes back by itself. *Settings → Reset the dashboard design* always works.
+- A design can't load anything from the internet, and never touches the lock screen or the settings. It is saved in `data\skin.json`.
 
 ## Ultron's voice
 

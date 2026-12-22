@@ -36,6 +36,9 @@ pub struct Demo {
     gc_at: f64,
     ai: (bool, bool, bool),
     prefs: Value,
+    /// the designs, the last one is on
+    skins: Vec<Value>,
+    rev: i64,
 }
 
 fn now() -> f64 {
@@ -45,6 +48,10 @@ fn now() -> f64 {
 /// Midnight today (local), in seconds.
 fn today() -> f64 {
     crate::util::day_start(&js_sys::Date::new_0()) / 1000.0
+}
+
+fn no_skin() -> Value {
+    json!({"accent": null, "css": "", "hide": [], "widgets": []})
 }
 
 impl Demo {
@@ -113,7 +120,9 @@ impl Demo {
             gc_at: 0.0,
             ai: (false, false, false),
             prefs: json!({"speak": true, "sounds": true, "briefing": true, "phone_briefing": true, "brief_time": "07:30",
-                          "lock_on_start": false, "autostart": true}),
+                          "lock_on_start": false, "autostart": true, "use_pc": false}),
+            skins: vec![no_skin()],
+            rev: 1,
         }
     }
 
@@ -183,7 +192,39 @@ impl Demo {
                                          "device": "LAPTOP-ULTRON", "art": "", "duration": 337000, "progress": progress}) }
                      else { json!({"connected": false}) },
             "volume": {"level": self.vol, "muted": self.muted},
+            "skin": self.rev, "designing": false,
+            "hands": match param("hands").as_deref() {
+                Some("ask") => json!({"on": true, "asking": true, "step": "Sir, may I press \"Send\" in \"Mail\"?"}),
+                Some(_) => json!({"on": true, "asking": false, "step": "type \"Dear Karim\" in document \"Message\""}),
+                None => json!({"on": false, "asking": false, "step": ""}),
+            },
         })
+    }
+
+    /// "make the dashboard blue", "add a widget", or a whole design as JSON (tests): ultron.exe reads much more (core/src/skin.rs).
+    fn demo_skin(&self, text: &str) -> Option<Value> {
+        let mut s = self.skins.last().cloned().unwrap_or_else(no_skin);
+        if text.starts_with('{') {
+            let new: Value = serde_json::from_str(text).ok()?;
+            for (k, v) in new.as_object()? {
+                s[k] = v.clone();
+            }
+            return Some(s);
+        }
+        let low = text.to_lowercase();
+        let colour = [("blue", "#2b7bff"), ("green", "#25d366"), ("purple", "#9a4bff"), ("gold", "#e8b339"), ("white", "#c8c8c8")].iter().find(|c| low.contains(c.0));
+        if let (true, Some(c)) = (low.contains("dashboard"), colour) {
+            s["accent"] = json!(c.1);
+        } else if low.contains("widget") {
+            s["css"] = json!(".w-ring { width: 92px; height: 92px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; font-weight: 650; \
+                background: radial-gradient(closest-side, #0b0203 78%, transparent 79%), conic-gradient(var(--red) calc(var(--v) * 1%), rgba(255,255,255,.08) 0); }\
+                .w-pair { display: flex; }");
+            s["widgets"] = json!([{"id": "load", "title": "System", "place": "right",
+                "html": "<div class='w-pair'><div class='w-ring' data-meter='cpu' data-live='cpu'></div><div class='w-ring' data-meter='volume' data-live='volume'></div></div>"}]);
+        } else {
+            return None;
+        }
+        Some(s)
     }
 
     /// What ultron.exe would answer, made up.
@@ -198,6 +239,10 @@ impl Demo {
                 let (now, id) = (now(), self.msgs.len() as i64 + 1);
                 let source = if text(1).is_empty() { "typed".to_string() } else { text(1) };
                 self.msgs.push(json!({"id": id, "role": "user", "text": text(0), "source": source, "ts": now}));
+                if let Some(s) = self.demo_skin(&text(0)) {
+                    self.skins.push(s);
+                    self.rev += 1;
+                }
                 self.msgs.push(json!({"id": id + 1, "role": "ultron", "text": "(Demo mode) In the real app my local brain answers here, sir.",
                                       "source": "typed", "ts": now}));
                 json!({"ok": true, "reply": "", "lang": "en"})
@@ -421,6 +466,20 @@ impl Demo {
             "calendar_disconnect" => {
                 self.gcal = false;
                 ok
+            }
+            "skin_get" => {
+                let mut s = self.skins.last().cloned().unwrap_or_else(no_skin);
+                s["rev"] = json!(self.rev);
+                s["can_undo"] = json!(self.skins.len() > 1);
+                s
+            }
+            "skin_undo" | "skin_reset" => {
+                let had = self.skins.len() > 1;
+                if had {
+                    if method == "skin_undo" { self.skins.pop(); } else { self.skins = vec![no_skin()]; }
+                    self.rev += 1;
+                }
+                json!({"ok": had})
             }
             "settings_get" => self.settings(),
             "settings_set" => {

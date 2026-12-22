@@ -3,12 +3,14 @@
 use crate::brain::Brain;
 use crate::cloud::Clouds;
 use crate::guard::{Gatekeeper, Wake};
+use crate::hands::{self, End, Hands};
 use crate::listen::{Listener, SR};
 use crate::net::{Http, RealHttp};
 use crate::pc::Pc;
 use crate::spotify::Spotify;
 use crate::specs::{self, Plan, Specs};
 use crate::setup::{self, Progress};
+use crate::skin::{self, Skin};
 use crate::gcal::GoogleCalendar;
 use crate::telegram::Telegram;
 use std::cell::Cell;
@@ -135,6 +137,12 @@ pub struct Ultron {
     cal: Arc<GoogleCalendar>,
     cal_logged: AtomicBool,
     alerted: Mutex<HashSet<String>>,
+    /// using the PC for you (hands.rs), and the task waiting for your first "yes"
+    hands: Arc<Hands>,
+    first_yes: Mutex<Option<(f64, String, bool)>>,
+    /// the dashboard's own look (skin.rs)
+    skin: Skin,
+    designing: AtomicBool,
 }
 
 fn arg_str(args: &[Value], i: usize) -> String {
@@ -165,7 +173,7 @@ impl Ultron {
         let settings = Settings::load(root)?;
         let defaults: Map<String, Value> = json!({
             "speak": settings.bool("ui.speak_replies", true), "sounds": true, "briefing": true,
-            "phone_briefing": false, "brief_time": "07:30", "lock_on_start": settings.bool("security.lock_on_start", false),
+            "phone_briefing": false, "brief_time": "07:30", "use_pc": false, "lock_on_start": settings.bool("security.lock_on_start", false),
         }).as_object().unwrap().clone();
         let prefs = Prefs::new(root.join("data").join("prefs.json"), defaults);
         let store = Storage::open(&root.join("data").join("ultron.db"))?;
@@ -243,6 +251,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
+            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false),
         }}))
     }
 
@@ -589,6 +598,12 @@ impl Ultron {
                 None => err("unknown"),
             },
             "ai_test" => self.ai_test(&s(0)),
+            // the dashboard's own look
+            "skin_get" => self.skin.get(),
+            "skin_undo" => json!({"ok": self.skin.undo()}),
+            "skin_reset" => json!({"ok": self.skin.reset()}),
+            // using the PC
+            "hands_stop" => { self.hands.stop(); Value::Null }
             "phone_test" => json!({"ok": self.phone.send("Ultron here, sir. This is a test. · Ultron, monsieur. Ceci est un test.")}),
             // Google Calendar (step 8): the set-up window
             "calendar_status" => self.cal.status(),
@@ -671,6 +686,9 @@ impl Ultron {
             "system": system,
             "speak": self.prefs.get_bool("speak"),
             "sounds": self.prefs.get_bool("sounds"),
+            "skin": self.skin.rev(),
+            "designing": self.designing.load(Ordering::SeqCst),
+            "hands": {"on": self.hands.running(), "asking": self.hands.asking(), "step": if locked { String::new() } else { self.hands.step() }},
         })
     }
 
@@ -895,13 +913,23 @@ impl Ultron {
         let bare = strip_wake(text);
         let mut lang = detect_lang(if bare.is_empty() { text } else { &bare });
         self.store.add_message("user", text, source, None, lang);
-        let (reply, action, silent) = match router::route(text, self) {
-            Some(r) => {
+        let own = self.hands_reply(&bare, lang).or_else(|| self.skin_reply(&bare, lang));
+        let routed = if own.is_some() { None } else { router::route(text, self) };
+        let (reply, action, silent) = match (own, routed) {
+            (Some((reply, action)), _) => (reply, Some(action.to_string()), false),
+            (_, Some(r)) => {
                 lang = r.lang;
                 (r.reply.clone(), r.action(), r.silent)
             }
-            None => {
-                let history = self.store.recent_dialogue(6);
+            _ => {
+                let mut history = self.store.recent_dialogue(6);
+                // a component pasted for the dashboard would fill the whole memory of the brain on this PC
+                let before = history.len().saturating_sub(1);
+                for h in &mut history[..before] {
+                    if let Some(s) = h["text"].as_str().filter(|s| s.len() > 1500) {
+                        h["text"] = json!(s.chars().take(500).collect::<String>() + "…");
+                    }
+                }
                 let reply = self.brain.reply(&bare, lang, &history, &self.store.memories(30)).unwrap_or_else(|e| ts(lang,
                     format!("Something went wrong in my brain, sir: {e}"), format!("Un problème est survenu dans mon cerveau, monsieur : {e}")));
                 (reply, None, false)
@@ -909,6 +937,188 @@ impl Ultron {
         };
         let id = self.store.add_message("ultron", &reply, "typed", action.as_deref(), lang);
         json!({"ok": true, "id": id, "reply": reply, "lang": lang, "action": action, "silent": silent})
+    }
+
+    // ------------------------------------------------------------------ using the PC for you (hands.rs)
+    /// Tests put a fake screen here.
+    pub fn hands(&self) -> &Arc<Hands> {
+        &self.hands
+    }
+
+    /// "use my PC to ...", and "yes", "no" or "stop" while it works or waits. (reply, action)
+    fn hands_reply(&self, text: &str, lang: &'static str) -> Option<(String, &'static str)> {
+        let say = |en: &str, fr: &str| t(lang, en, fr).to_string();
+        if self.hands.running() {
+            if hands::is_stop(text) && !(self.hands.asking() && hands::yes_or_no(text) == Some(false)) {
+                self.hands.stop();
+                return Some((say("Stopping, sir.", "J'arrête, monsieur."), "pc stopped"));
+            }
+            if self.hands.asking() {
+                if let Some(yes) = hands::yes_or_no(text) {
+                    self.hands.answer(yes);
+                    return Some((if yes { say("Very well, sir.", "Très bien, monsieur.") } else { say("I won't do it, sir.", "Je ne le ferai pas, monsieur.") }, "answered"));
+                }
+            }
+        }
+        let waiting = self.first_yes.lock().take().filter(|w| now() - w.0 < 180.0);
+        if let Some((_, task, phone)) = waiting {
+            match hands::yes_or_no(text) {
+                Some(true) => {
+                    self.prefs.mark("use_pc", json!(true));
+                    self.store.log("security", "Ultron may use this PC when asked");
+                    return Some(self.hands_start(task, lang, phone || from_phone_now()));
+                }
+                Some(false) => return Some((say("Very well, sir. I won't touch the PC.", "Très bien, monsieur. Je ne toucherai pas au PC."), "answered")),
+                None => {} // about something else: the question is dropped
+            }
+        }
+        let task = hands::parse(text)?;
+        if task.is_empty() {
+            return Some((say("What should I do on your PC, sir? For example: use my PC to write a note in Notepad.",
+                             "Que dois-je faire sur votre PC, monsieur ? Par exemple : utilise mon PC pour écrire une note dans le Bloc-notes."), "pc"));
+        }
+        if !self.hands.available() {
+            return Some((say("I can only do that on Windows, sir.", "Je ne peux faire cela que sous Windows, monsieur."), "pc"));
+        }
+        let Some(ai) = self.brain.next_cloud() else { return Some((self.needs_cloud(lang), "pc")) };
+        if !self.prefs.get_bool("use_pc") {
+            let ai = self.ai_label(&ai);
+            *self.first_yes.lock() = Some((now(), task, from_phone_now()));
+            return Some((ts(lang,
+                format!("To do that I will move the mouse and type for you, sir. The names and the text shown in the window in front go to {ai}, never pictures or passwords, \
+                         so close what is private first. I ask before I send, buy, delete or install anything, and Esc stops me. Do you allow it? Say yes or no."),
+                format!("Pour cela, je vais bouger la souris et écrire à votre place, monsieur. Les noms et le texte de la fenêtre au premier plan sont envoyés à {ai}, jamais d'images \
+                         ni de mots de passe ; fermez d'abord ce qui est privé. Je demande avant d'envoyer, d'acheter, de supprimer ou d'installer quoi que ce soit, et Échap m'arrête. \
+                         M'y autorisez-vous ? Dites oui ou non.")), "pc"));
+        }
+        Some(self.hands_start(task, lang, from_phone_now()))
+    }
+
+    fn needs_cloud(&self, lang: &str) -> String {
+        t(lang, "I need one of my internet AIs for that, sir, and none can answer now. Add a key or check them with the AI button at the top.",
+          "Il me faut une de mes IA en ligne pour cela, monsieur, et aucune ne peut répondre. Ajoutez une clé ou vérifiez-les avec le bouton IA en haut.").into()
+    }
+
+    fn hands_start(&self, task: String, lang: &'static str, phone: bool) -> (String, &'static str) {
+        let busy = || (t(lang, "I'm already using the PC, sir. Say stop first.", "J'utilise déjà le PC, monsieur. Dites d'abord stop.").to_string(), "pc");
+        let Some(me) = self.me.upgrade() else { return busy() };
+        if !self.hands.take() {
+            return busy();
+        }
+        self.store.log("pc", &format!("Using the PC: {}", task.chars().take(80).collect::<String>()));
+        let turn = phone.then(|| self.phone.this_turn());
+        let _ = std::thread::Builder::new().name("hands".into()).spawn(move || me.hands_work(&task, lang, turn));
+        (t(lang, "Right away, sir. Press Escape to stop me.", "Tout de suite, monsieur. Appuyez sur Échap pour m'arrêter.").into(), "using the pc")
+    }
+
+    fn hands_work(&self, task: &str, lang: &str, phone: Option<u64>) {
+        let tell = |msg: &str, action: &str| {
+            self.store.add_message("ultron", msg, "system", Some(action), lang);
+            if let Some(turn) = phone {
+                self.phone.wait_for_reply(turn);
+                self.phone.notify(msg);
+            } else {
+                self.push_event(json!({"type": "pc", "text": msg, "lang": lang}));
+            }
+        };
+        let end = self.hands.run(task, lang, &hands::Helpers {
+            think: &|m| self.brain.ask_clouds(m, hands::STEP_TOKENS).ok_or_else(|| self.needs_cloud(lang)),
+            open: &|name| Context::open_target(self, name).or_else(|| {
+                // "prompt" would find the Command Prompt without the question that belongs to it
+                let (name, link) = start_menu(name).filter(|(found, _)| !hands::is_shell(found) || hands::is_shell(name))?;
+                self.open(&link.to_string_lossy());
+                Some(name)
+            }),
+            web: &|u| self.open(u),
+            question: &|q| tell(q, "yes or no?"),
+            locked: &|| self.live.lock().locked,
+        });
+        let (msg, action) = match end {
+            End::Done(s) => (s, "pc · done"),
+            End::Failed(s) => (s, "pc · not done"),
+            End::Stopped => (t(lang, "I stopped, sir. The PC is yours.", "Je me suis arrêté, monsieur. Le PC est à vous.").to_string(), "pc · stopped"),
+        };
+        self.store.log("pc", action);
+        tell(&msg, action);
+    }
+
+    // ------------------------------------------------------------------ the dashboard's own look (skin.rs)
+    /// "make the dashboard blue", "hide the weather card", "add a widget ...", "undo". (reply, action)
+    fn skin_reply(&self, text: &str, lang: &'static str) -> Option<(String, &'static str)> {
+        let say = |en: &str, fr: &str| t(lang, en, fr).to_string();
+        let done = |r: Result<(), String>, ok: String| match r {
+            Ok(()) => (ok, "dashboard changed"),
+            Err(e) => (ts(lang, format!("I couldn't save the new design, sir: {e}"), format!("Je n'ai pas pu enregistrer le nouveau design, monsieur : {e}")), "dashboard"),
+        };
+        let card = |id: &str| skin::CARDS.iter().find(|c| c.0 == id).map(|c| t(lang, c.1, c.2)).unwrap_or("");
+        Some(match skin::parse(text)? {
+            skin::Ask::Undo => if self.skin.undo() {
+                (say("The previous design is back, sir.", "Le design précédent est de retour, monsieur."), "dashboard changed")
+            } else {
+                (say("There is no dashboard change to undo, sir.", "Il n'y a aucun changement du tableau de bord à annuler, monsieur."), "dashboard")
+            },
+            skin::Ask::Reset => {
+                self.skin.reset();
+                (say("The original dashboard is back, sir. Say undo to get your design again.", "Le tableau de bord d'origine est de retour, monsieur. Dites annule pour retrouver votre design."), "dashboard changed")
+            }
+            skin::Ask::Colour(c) => done(self.skin.colour(&c), say("Done, sir. Say undo if you prefer the old colour.", "C'est fait, monsieur. Dites annule si vous préférez l'ancienne couleur.")),
+            skin::Ask::Hide(id) => done(self.skin.hide(id, true), ts(lang, format!("The {} is hidden, sir.", card(id)), format!("La {} est masquée, monsieur.", card(id)))),
+            skin::Ask::Show(id) => done(self.skin.hide(id, false), ts(lang, format!("The {} is back, sir.", card(id)), format!("La {} est de retour, monsieur.", card(id)))),
+            skin::Ask::Design => {
+                if self.brain.next_cloud().is_none() {
+                    return Some((say("Designing needs one of my internet AIs, sir, and none can answer now. By myself I can change the colour, hide or show a card, and undo.",
+                                     "Pour créer un design, il me faut une de mes IA en ligne, monsieur, et aucune ne peut répondre. Seul, je peux changer la couleur, masquer ou afficher une carte, et annuler."), "dashboard"));
+                }
+                let me = self.me.upgrade()?;
+                if self.designing.swap(true, Ordering::SeqCst) {
+                    return Some((say("I'm still working on the last design, sir.", "Je travaille encore sur le dernier design, monsieur."), "dashboard"));
+                }
+                let (text, phone) = (text.to_string(), from_phone_now().then(|| self.phone.this_turn()));
+                let _ = std::thread::Builder::new().name("design".into()).spawn(move || me.design(&text, lang, phone));
+                (say("I'm drawing it, sir. It takes a minute or two.", "Je le dessine, monsieur. Cela prend une minute ou deux."), "designing")
+            }
+        })
+    }
+
+    /// Runs on its own thread: an AI writes the design, it is checked, and shown. One second try if it can't be used.
+    fn design(&self, request: &str, lang: &str, phone: Option<u64>) {
+        let before = self.skin.now();
+        let mut retry: Option<(String, String)> = None;
+        let mut msg = None;
+        for _ in 0..2 {
+            let ask = skin::messages(request, lang, &before, retry.as_ref().map(|(a, w)| (a.as_str(), w.as_str())));
+            let Some(answer) = self.brain.ask_clouds(&ask, skin::DESIGN_TOKENS) else {
+                msg = Some((self.needs_cloud(lang), "dashboard"));
+                break;
+            };
+            match skin::from_answer(&answer, &before) {
+                Ok((Value::Null, why)) => msg = Some((why, "dashboard")),
+                Ok((new, said)) => {
+                    let said = if said.is_empty() { t(lang, "Your new dashboard is ready, sir.", "Votre nouveau tableau de bord est prêt, monsieur.").into() } else { said };
+                    msg = Some(match self.skin.put(new) {
+                        Ok(()) => (format!("{said} {}", t(lang, "Say undo to go back.", "Dites annule pour revenir en arrière.")), "dashboard changed"),
+                        Err(e) => (ts(lang, format!("I couldn't save the new design, sir: {e}"), format!("Je n'ai pas pu enregistrer le nouveau design, monsieur : {e}")), "dashboard"),
+                    });
+                }
+                Err(why) => {
+                    println!("[skin] the design can't be used: {why}");
+                    retry = Some((answer, why));
+                    continue;
+                }
+            }
+            break;
+        }
+        let (msg, action) = msg.unwrap_or_else(|| (t(lang, "My AI's design wasn't safe or complete, sir, so I changed nothing. Try asking for something simpler.",
+            "Le design de mon IA n'était pas sûr ou complet, monsieur ; je n'ai rien changé. Essayez quelque chose de plus simple.").into(), "dashboard"));
+        self.store.add_message("ultron", &msg, "system", Some(action), lang);
+        self.store.log("system", "Dashboard design");
+        self.designing.store(false, Ordering::SeqCst);
+        if let Some(turn) = phone {
+            self.phone.wait_for_reply(turn);
+            self.phone.notify(&msg);
+        } else {
+            self.push_event(json!({"type": "design", "text": msg, "lang": lang}));
+        }
     }
 
     // ------------------------------------------------------------------ apps (config/apps.yaml)
@@ -1344,6 +1554,43 @@ fn load_apps(root: &Path) -> Vec<(String, serde_yaml::Value)> {
     map.into_iter().filter_map(|(k, v)| Some((k.as_str()?.to_string(), v))).collect()
 }
 
+/// An app by its name in the Start menu: "Word" finds "Word.lnk". The shortest name that starts with (or has) the words.
+fn start_menu(name: &str) -> Option<(String, PathBuf)> {
+    let dirs = ["APPDATA", "ProgramData"].iter().filter_map(std::env::var_os)
+        .map(|d| PathBuf::from(d).join("Microsoft").join("Windows").join("Start Menu").join("Programs"));
+    let mut found = vec![];
+    for d in dirs {
+        links(&d, 0, &mut found);
+    }
+    best_link(name, found)
+}
+
+fn links(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = f.path();
+        if p.is_dir() {
+            if depth < 4 { links(&p, depth + 1, out) }
+        } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
+            out.push(p);
+        }
+    }
+}
+
+fn best_link(name: &str, found: Vec<PathBuf>) -> Option<(String, PathBuf)> {
+    let want = router::norm(name);
+    if want.len() < 2 {
+        return None;
+    }
+    found.into_iter().filter_map(|p| {
+        let shown = p.file_stem()?.to_string_lossy().into_owned();
+        let n = router::norm(&shown);
+        // "Uninstall Foo" is never what "open Foo" means
+        let bad = ["uninstall", "desinstaller", "remove", "setup"].iter().any(|b| n.contains(b));
+        let rank = if n == want { 0 } else if n.starts_with(&format!("{want} ")) { 1 } else if format!(" {n} ").contains(&format!(" {want} ")) { 2 } else { return None };
+        (!bad).then_some(((rank, n.len()), shown, p))
+    }).min_by_key(|(k, ..)| *k).map(|(_, s, p)| (s, p))
+}
+
 /// Python's str.title(): "task manager" -> "Task Manager".
 fn title_case(s: &str) -> String {
     let mut out = String::new();
@@ -1630,5 +1877,20 @@ impl Context for Ultron {
     }
     fn briefing(&self, lang: &str) -> String {
         Ultron::briefing(self, lang, None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn finds_apps_in_the_start_menu() {
+        let all = || ["Word.lnk", "WordPad.lnk", "Uninstall Blender.lnk", "Blender 4.2.lnk", "Adobe Photoshop 2026.lnk", "Éditeur vidéo.lnk"].iter().map(PathBuf::from).collect::<Vec<_>>();
+        let f = |n: &str| best_link(n, all()).map(|x| x.0);
+        assert_eq!(f("word").as_deref(), Some("Word"));
+        assert_eq!(f("Blender").as_deref(), Some("Blender 4.2"));
+        assert_eq!(f("photoshop").as_deref(), Some("Adobe Photoshop 2026"));
+        assert_eq!(f("editeur video").as_deref(), Some("Éditeur vidéo"));
+        assert_eq!((f("shop"), f("x"), f("")), (None, None, None));
     }
 }

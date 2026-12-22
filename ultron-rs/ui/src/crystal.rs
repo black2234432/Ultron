@@ -572,6 +572,20 @@ fn body_state() -> &'static str {
     }
 }
 
+thread_local! {
+    static BALL: RefCell<Option<Rc<RefCell<CrystalBall>>>> = const { RefCell::new(None) };
+}
+
+/// The dashboard's main colour changed (skin.rs): the orb takes it at the next frame.
+pub fn set_colour(color: &str) {
+    BALL.with(|b| {
+        if let Some(mut ball) = b.borrow().as_ref().and_then(|b| b.try_borrow_mut().ok()) {
+            ball.pal = build_palette(parse_color(color));
+            ball.tones = flat(&ball.pal.tones);
+        }
+    });
+}
+
 pub fn start() {
     let Some(canvas) = q("#orbCanvas").and_then(|e| e.dyn_into::<HtmlCanvasElement>().ok()) else { return };
     let ball = match CrystalBall::new(canvas.clone(), ULTRON) {
@@ -583,6 +597,7 @@ pub fn start() {
         }
     };
     let _ = el("#orb").class_list().add_1("crystal");
+    BALL.with(|b| *b.borrow_mut() = Some(ball.clone()));
     let b = ball.clone();
     let on_resize = Closure::<dyn FnMut()>::new(move || {
         if let Ok(mut me) = b.try_borrow_mut() {

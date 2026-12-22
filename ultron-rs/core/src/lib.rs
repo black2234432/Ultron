@@ -6,6 +6,9 @@ pub mod briefing;
 pub mod cloud;
 pub mod gcal;
 pub mod guard;
+pub mod hands;
+#[cfg(windows)]
+mod hands_win;
 pub mod i18n;
 pub mod listen;
 pub mod net;
@@ -15,6 +18,7 @@ pub mod prefs;
 pub mod router;
 pub mod settings;
 pub mod setup;
+pub mod skin;
 pub mod specs;
 pub mod spotify;
 pub mod storage;

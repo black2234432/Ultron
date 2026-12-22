@@ -8,6 +8,7 @@ mod demo;
 mod hud;
 mod lock;
 mod render;
+mod skin;
 mod talk;
 mod util;
 mod wake;

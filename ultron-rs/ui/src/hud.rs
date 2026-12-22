@@ -9,10 +9,17 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d as Ctx, HtmlCanvasElement};
 
-const RED: [u8; 3] = [255, 40, 40];
+thread_local! {
+    static COLOUR: std::cell::Cell<[u8; 3]> = const { std::cell::Cell::new([255, 40, 40]) };
+}
+
+/// The dashboard's main colour changed (skin.rs).
+pub fn set_colour(c: [u8; 3]) {
+    COLOUR.set(c);
+}
 
 fn rgba(a: f64) -> String {
-    rgba_of(a, RED)
+    rgba_of(a, COLOUR.get())
 }
 
 fn rgba_of(a: f64, c: [u8; 3]) -> String {
@@ -173,7 +180,7 @@ impl Hud {
         let _ = c.rotate(spin_b);
         for k in 0..4 {
             let a0 = k as f64 / 4.0 * TAU + 0.3;
-            self.arc(r * 0.76, a0, a0 + TAU * 0.09 * ease, 4.0, &rgba_of(0.45 * alpha, [210, 0, 0]));
+            self.arc(r * 0.76, a0, a0 + TAU * 0.09 * ease, 4.0, &rgba_of(0.45 * alpha, COLOUR.get().map(|c| c.saturating_sub(45))));
         }
         c.restore();
 

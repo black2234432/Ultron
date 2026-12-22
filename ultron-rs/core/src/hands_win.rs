@@ -1,0 +1,363 @@
+//! hands.rs on Windows: reads the window in front with UI Automation (what screen readers use), moves the mouse and
+//! types with SendInput. Ultron's own windows are never read or clicked.
+use crate::hands::{Click, Item, Screen, View};
+use std::sync::mpsc;
+use std::time::Duration;
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+use windows::Win32::System::Threading::{GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+pub fn esc_down() -> bool {
+    // SAFETY: reads one key's state.
+    unsafe { GetAsyncKeyState(0x1B) as u16 & 0x8000 != 0 }
+}
+
+struct Seen {
+    el: IUIAutomationElement,
+    name: String,
+    at: RECT,
+}
+
+pub struct Desk {
+    ui: IUIAutomation,
+    window: HWND,
+    seen: Vec<Seen>,
+    question: Option<(String, mpsc::Receiver<bool>)>,
+}
+
+type W<T> = windows::core::Result<T>;
+fn e(x: windows::core::Error) -> String {
+    x.message()
+}
+
+fn role(t: UIA_CONTROLTYPE_ID) -> Option<&'static str> {
+    #[allow(non_upper_case_globals)]
+    Some(match t {
+        UIA_ButtonControlTypeId | UIA_SplitButtonControlTypeId => "button",
+        UIA_EditControlTypeId => "edit",
+        UIA_DocumentControlTypeId => "document",
+        UIA_HyperlinkControlTypeId => "link",
+        UIA_TextControlTypeId => "text",
+        UIA_CheckBoxControlTypeId => "checkbox",
+        UIA_RadioButtonControlTypeId => "radio button",
+        UIA_ComboBoxControlTypeId => "combo box",
+        UIA_ListItemControlTypeId => "list item",
+        UIA_DataItemControlTypeId => "row",
+        UIA_TreeItemControlTypeId => "tree item",
+        UIA_MenuItemControlTypeId => "menu item",
+        UIA_TabItemControlTypeId => "tab",
+        UIA_SliderControlTypeId => "slider",
+        UIA_SpinnerControlTypeId => "spinner",
+        UIA_ImageControlTypeId => "image",
+        UIA_HeaderItemControlTypeId => "column",
+        _ => return None,
+    })
+}
+
+fn title_of(w: HWND) -> String {
+    let mut buf = [0u16; 512];
+    // SAFETY: the buffer outlives the call.
+    let n = unsafe { GetWindowTextW(w, &mut buf) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+fn pid_of(w: HWND) -> u32 {
+    let mut pid = 0;
+    // SAFETY: writes one number.
+    unsafe { GetWindowThreadProcessId(w, Some(&mut pid)) };
+    pid
+}
+
+fn program_of(w: HWND) -> String {
+    // SAFETY: the handle is closed, the buffer outlives the call and its length is given.
+    unsafe {
+        let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid_of(w)) else { return "?".into() };
+        let (mut buf, mut len) = ([0u16; 1024], 1024u32);
+        let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len);
+        let _ = CloseHandle(p);
+        if ok.is_err() { return "?".into() }
+        String::from_utf16_lossy(&buf[..len as usize]).rsplit('\\').next().unwrap_or("?").to_lowercase()
+    }
+}
+
+/// The window the owner sees in front, Ultron's own (the bar stays on top) left out.
+fn front() -> Option<HWND> {
+    // SAFETY: window handles are only looked at; a closed one gives errors, not crashes.
+    unsafe {
+        let mine = GetCurrentProcessId();
+        let usable = |w: HWND| {
+            let mut r = RECT::default();
+            IsWindowVisible(w).as_bool() && !IsIconic(w).as_bool() && pid_of(w) != mine && GetWindowRect(w, &mut r).is_ok()
+                && r.right - r.left > 40 && r.bottom - r.top > 30
+        };
+        let f = GetForegroundWindow();
+        if !f.is_invalid() && usable(f) {
+            return Some(f);
+        }
+        let mut w = GetTopWindow(None).ok()?;
+        loop {
+            if usable(w) && !title_of(w).is_empty() && GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 == 0 {
+                return Some(w);
+            }
+            w = GetWindow(w, GW_HWNDNEXT).ok()?;
+        }
+    }
+}
+
+fn key(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
+}
+fn mouse(flags: MOUSE_EVENT_FLAGS, data: i32) -> INPUT {
+    INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
+}
+fn send(list: &[INPUT]) -> Result<(), String> {
+    // SAFETY: a slice of complete INPUT records and their size.
+    let n = unsafe { SendInput(list, std::mem::size_of::<INPUT>() as i32) };
+    if n as usize == list.len() { Ok(()) } else { Err("Windows refused it (the window may run as administrator)".into()) }
+}
+fn extended(vk: u8) -> KEYBD_EVENT_FLAGS {
+    if matches!(vk, 0x21..=0x28 | 0x2E | 0x5B) { KEYEVENTF_EXTENDEDKEY } else { KEYBD_EVENT_FLAGS(0) }
+}
+fn sleep(ms: u64) {
+    std::thread::sleep(Duration::from_millis(ms));
+}
+
+impl Desk {
+    pub fn new() -> Result<Self, String> {
+        // SAFETY: COM is started on this thread, which keeps the object to itself.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).map_err(e)?;
+            Ok(Self { ui, window: HWND::default(), seen: vec![], question: None })
+        }
+    }
+
+    /// Everything readable in the window, in one go (one call per item would take seconds).
+    fn read(&mut self, w: HWND) -> W<Vec<Item>> {
+        // SAFETY: COM calls on objects this thread made.
+        unsafe {
+            let cache = self.ui.CreateCacheRequest()?;
+            for p in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsPasswordPropertyId,
+                      UIA_HasKeyboardFocusPropertyId, UIA_IsEnabledPropertyId, UIA_ValueValuePropertyId] {
+                cache.AddProperty(p)?;
+            }
+            let on_screen = self.ui.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &false.into())?;
+            let shown = self.ui.CreateAndCondition(&on_screen, &self.ui.ControlViewCondition()?)?;
+            let list = self.ui.ElementFromHandle(w)?.FindAllBuildCache(TreeScope_Descendants, &shown, &cache)?;
+            let (mut items, mut seen) = (vec![], vec![]);
+            for i in 0..list.Length()?.min(3000) {
+                let el = list.GetElement(i)?;
+                let Ok(kind) = el.CachedControlType() else { continue };
+                let Some(role) = role(kind) else { continue };
+                let name = el.CachedName().map(|b| b.to_string()).unwrap_or_default();
+                let at = el.CachedBoundingRectangle().unwrap_or_default();
+                if at.right <= at.left || at.bottom <= at.top || name.trim().is_empty() && ["text", "image", "row", "list item"].contains(&role) {
+                    continue;
+                }
+                // a button's own label comes again as a text inside it
+                if role == "text" && items.last().is_some_and(|l: &Item| l.name == name) {
+                    continue;
+                }
+                let password = el.CachedIsPassword().map(|b| b.as_bool()).unwrap_or(false);
+                let mut value = String::new();
+                if !password && ["edit", "document", "combo box", "slider", "spinner"].contains(&role) {
+                    value = el.GetCachedPropertyValue(UIA_ValueValuePropertyId).ok().and_then(|v| windows::core::BSTR::try_from(&v).ok())
+                        .map(|b| b.to_string()).unwrap_or_default();
+                    if value.is_empty() && role == "document" {
+                        value = el.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).and_then(|t| t.DocumentRange()).and_then(|r| r.GetText(2000))
+                            .map(|b| b.to_string()).unwrap_or_default();
+                    }
+                }
+                items.push(Item {
+                    role: role.into(), value, password, name: name.clone(),
+                    focused: el.CachedHasKeyboardFocus().map(|b| b.as_bool()).unwrap_or(false),
+                    enabled: el.CachedIsEnabled().map(|b| b.as_bool()).unwrap_or(true),
+                });
+                seen.push(Seen { el, name, at });
+                if items.len() >= 200 { break }
+            }
+            self.seen = seen;
+            Ok(items)
+        }
+    }
+
+    /// The window read last must still be in front (a pop-up may have come, or the owner clicked elsewhere).
+    fn ready(&self) -> Result<(), String> {
+        if front() != Some(self.window) {
+            return Err("another window came in front; look again".into());
+        }
+        // SAFETY: brings a window forward; when it refuses, the check below says so.
+        unsafe {
+            if GetForegroundWindow() != self.window {
+                let _ = SetForegroundWindow(self.window);
+                sleep(200);
+            }
+            if GetForegroundWindow() != self.window {
+                // Windows only lets the program in use do this: a tap on Alt makes it Ultron
+                let _ = send(&[key(0x12, 0, KEYBD_EVENT_FLAGS(0)), key(0x12, 0, KEYEVENTF_KEYUP)]);
+                let _ = SetForegroundWindow(self.window);
+                sleep(200);
+            }
+            if GetForegroundWindow() != self.window {
+                return Err("the window couldn't be brought in front".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// The middle of item `n`, if it's still the same thing at the same place.
+    fn place(&self, n: usize) -> Result<(POINT, &Seen), String> {
+        let s = self.seen.get(n).ok_or("that item is gone")?;
+        // SAFETY: COM calls on an element this thread holds.
+        let (name, at) = unsafe { (s.el.CurrentName().map(|b| b.to_string()).map_err(|_| "that item is gone")?, s.el.CurrentBoundingRectangle().map_err(e)?) };
+        if name != s.name || (at.left - s.at.left).abs() > 6 || (at.top - s.at.top).abs() > 6 {
+            return Err("the screen changed; look again".into());
+        }
+        Ok((POINT { x: (at.left + at.right) / 2, y: (at.top + at.bottom) / 2 }, s))
+    }
+
+    /// Moves the mouse there. false: something else covers that place (Ultron's bar, for example).
+    fn point(&self, p: POINT) -> Result<bool, String> {
+        // SAFETY: plain calls with numbers and handles.
+        unsafe {
+            if GetAncestor(WindowFromPoint(p), GA_ROOT) != GetAncestor(self.window, GA_ROOT) {
+                return Ok(false);
+            }
+            SetCursorPos(p.x, p.y).map_err(e)?;
+        }
+        sleep(60);
+        Ok(true)
+    }
+}
+
+impl Screen for Desk {
+    fn look(&mut self) -> Result<View, String> {
+        let w = front().ok_or("no window is open")?;
+        self.window = w;
+        let mut items = self.read(w).map_err(e)?;
+        if items.len() < 8 {
+            sleep(900); // browsers only describe their pages once somebody asks
+            items = self.read(w).map_err(e)?;
+        }
+        Ok(View { app: program_of(w), title: title_of(w), items })
+    }
+
+    fn click(&mut self, n: usize, how: Click) -> Result<(), String> {
+        self.ready()?;
+        let (p, s) = self.place(n)?;
+        if !self.point(p)? {
+            if how != Click::Left {
+                return Err("something covers it".into());
+            }
+            // SAFETY: a COM call on an element this thread holds.
+            return unsafe { s.el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).and_then(|i| i.Invoke()) }.map_err(|_| "something covers it".into());
+        }
+        let (down, up) = if how == Click::Right { (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP) } else { (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP) };
+        for _ in 0..if how == Click::Double { 2 } else { 1 } {
+            send(&[mouse(down, 0), mouse(up, 0)])?;
+            sleep(50);
+        }
+        Ok(())
+    }
+
+    fn type_text(&mut self, n: Option<usize>, text: &str, replace: bool) -> Result<(), String> {
+        self.ready()?;
+        if let Some(n) = n {
+            let (p, s) = self.place(n)?;
+            // SAFETY: a COM call on an element this thread holds.
+            if unsafe { s.el.SetFocus() }.is_err() && self.point(p)? {
+                send(&[mouse(MOUSEEVENTF_LEFTDOWN, 0), mouse(MOUSEEVENTF_LEFTUP, 0)])?;
+            }
+            sleep(120);
+        }
+        // the field that really has the cursor is what counts, whatever the list said
+        // SAFETY: COM calls on this thread's objects.
+        if unsafe { self.ui.GetFocusedElement().and_then(|f| f.CurrentIsPassword()) }.is_ok_and(|b| b.as_bool()) {
+            return Err("not allowed: this is a password field".into());
+        }
+        if replace {
+            self.keys(&[0x11, b'A'])?;
+        }
+        for (i, line) in text.split('\n').enumerate() {
+            if i > 0 {
+                send(&[key(0x0D, 0, KEYBD_EVENT_FLAGS(0)), key(0x0D, 0, KEYEVENTF_KEYUP)])?;
+            }
+            let units: Vec<u16> = line.encode_utf16().collect();
+            for part in units.chunks(20) {
+                // the owner clicked somewhere else: don't type there
+                // SAFETY: reads which window is in front.
+                if unsafe { GetForegroundWindow() } != self.window {
+                    return Err("another window came in front while typing; look again".into());
+                }
+                let list: Vec<INPUT> = part.iter().flat_map(|u| [key(0, *u, KEYEVENTF_UNICODE), key(0, *u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)]).collect();
+                send(&list)?;
+                sleep(15);
+            }
+        }
+        Ok(())
+    }
+
+    fn keys(&mut self, keys: &[u8]) -> Result<(), String> {
+        self.ready()?;
+        let down = keys.iter().map(|k| key(*k as u16, 0, extended(*k)));
+        let up = keys.iter().rev().map(|k| key(*k as u16, 0, extended(*k) | KEYEVENTF_KEYUP));
+        send(&down.chain(up).collect::<Vec<_>>())?;
+        sleep(80);
+        Ok(())
+    }
+
+    fn scroll(&mut self, n: Option<usize>, down: bool) -> Result<(), String> {
+        self.ready()?;
+        let p = match n {
+            Some(n) => self.place(n)?.0,
+            None => {
+                let mut r = RECT::default();
+                // SAFETY: writes one rectangle.
+                unsafe { GetWindowRect(self.window, &mut r) }.map_err(e)?;
+                POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }
+            }
+        };
+        if !self.point(p)? {
+            return Err("something covers it".into());
+        }
+        send(&[mouse(MOUSEEVENTF_WHEEL, if down { -120 * 5 } else { 120 * 5 })])
+    }
+
+    fn show_question(&mut self, title: &str, text: &str) {
+        // its own title, so the box can be found and closed when the answer comes from the chat, the voice or the phone
+        let title = format!("{title} · {}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() % 100_000).unwrap_or(0));
+        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let (t, x) = (wide(&title), wide(text));
+        let (tx, rx) = mpsc::channel();
+        let _ = std::thread::Builder::new().name("hands-question".into()).spawn(move || {
+            // SAFETY: both strings end with 0 and outlive the call. "No" is the button already chosen.
+            let r = unsafe { MessageBoxW(None, PCWSTR(x.as_ptr()), PCWSTR(t.as_ptr()),
+                                         MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND | MB_DEFBUTTON2) };
+            let _ = tx.send(r == IDYES);
+        });
+        self.question = Some((title, rx));
+    }
+
+    fn answered(&mut self) -> Option<bool> {
+        self.question.as_ref()?.1.try_recv().ok()
+    }
+
+    fn hide_question(&mut self) {
+        let Some((title, rx)) = self.question.take() else { return };
+        let wide: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
+        // SAFETY: the title ends with 0; the message only goes to Ultron's own box.
+        unsafe {
+            if let Ok(w) = FindWindowW(PCWSTR::null(), PCWSTR(wide.as_ptr())) {
+                if pid_of(w) == GetCurrentProcessId() {
+                    let _ = PostMessageW(Some(w), WM_COMMAND, WPARAM(IDNO.0 as usize), LPARAM(0));
+                    let _ = rx.recv_timeout(Duration::from_secs(1));
+                }
+            }
+        }
+        sleep(200);
+    }
+}

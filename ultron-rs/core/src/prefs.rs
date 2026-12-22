@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 use std::path::PathBuf;
 
 pub const KEYS: &[(&str, &str)] = &[("speak", "bool"), ("sounds", "bool"), ("briefing", "bool"),
-    ("phone_briefing", "bool"), ("brief_time", "str"), ("lock_on_start", "bool")];
+    ("phone_briefing", "bool"), ("brief_time", "str"), ("lock_on_start", "bool"), ("use_pc", "bool")];
 
 pub struct Prefs {
     path: PathBuf,

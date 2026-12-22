@@ -95,6 +95,11 @@ body.mode-bar #dash, body.mode-bar #lock { display: none !important; }
 .bar-timer:not(:empty)::before { content: "⏱ "; color: var(--red-hi); }
 .bar-status { font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: #fff; white-space: nowrap; }
 .bar-status:empty { display: none; }
+/* Ultron is using the PC: the bar tells each step */
+body.hands .bar-name, body.hands .bar-sep, body.hands .mini-wave, body.hands .bar-timer { display: none; }
+body.hands .bar-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; letter-spacing: .02em; text-transform: none; }
+body.hands .mini-orb { animation-duration: 1s; }
+body.hands-ask #bar { box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 0 38px rgba(255,0,0,.7); }
 body.listening .bar-time, body.listening .bar-timer, body.understanding .bar-time, body.understanding .bar-timer { display: none; }
 body.listening #bar { box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 0 38px rgba(255,0,0,.7); }
 .mini-wave { display: flex; gap: 3px; align-items: center; margin-left: auto; height: 20px; }
@@ -577,9 +582,19 @@ body.setm-open #setm { display: grid; }
 .set-time { font: inherit; font-size: 11.5px; color: #fff; background: rgba(0,0,0,.4); border: 1px solid rgba(255,90,90,.3);
   border-radius: 8px; padding: 1px 6px; color-scheme: dark; }
 .set-time:focus { outline: none; border-color: var(--red); }
+.set-card { max-height: 97vh; display: flex; flex-direction: column; align-items: center; }
+.set-list { align-self: stretch; overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: #4a1010 transparent; }
+.set-row { flex: none; }
+@media (max-height: 900px) {
+  .set-card { padding: 22px 34px 16px; }
+  .set-card .sp-orb { display: none; }
+  .set-list { margin-top: 12px; gap: 5px; }
+  .set-row { padding: 7px 16px; }
+  .set-card .set-more .vid-forget { margin-top: 8px; }
+}
 .set-card .err { min-height: 16px; margin-top: 12px; font-size: 11.5px; }
 .set-card .vid-btns { margin-top: 8px; }
-.set-more { display: flex; }
+.set-more { display: flex; justify-content: center; gap: 22px; }
 .set-more .vid-forget { display: block; margin-top: 12px; }
 #btnSettings svg { transition: transform .4s var(--ease); }
 #btnSettings:hover svg { transform: rotate(45deg); }
@@ -614,3 +629,18 @@ body.aim-open #aim { display: grid; }
   opacity: calc(var(--lvl, 0) * 1.4); transform: scale(calc(1 + var(--lvl, 0) * .22)); will-change: opacity, transform;
   transition: opacity .09s linear, transform .09s linear; }
 body.speaking .orb.crystal::before { opacity: calc(.18 + var(--lvl, 0) * 1.3); }
+
+/* ================= THE DASHBOARD'S OWN DESIGN (skin.rs) ================= */
+#skinBar { position: fixed; top: 82px; left: 50%; transform: translate(-50%, -20px); z-index: 40; display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px 8px 22px; font-size: 13px; color: var(--text-2); background: rgba(20, 2, 2, .88); opacity: 0; pointer-events: none;
+  transition: opacity .25s, transform .35s var(--ease); }
+body.mode-full:not(.locked) #skinBar.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#skinBar button { height: 32px; padding: 0 16px; border-radius: 999px; font-weight: 600; color: var(--text); background: rgba(255,255,255,.07); }
+#skinBar button:hover { background: rgba(255,255,255,.14); }
+#skinBar .sk-keep { color: #fff; background: var(--red-deep); }
+#skinBar .sk-keep:hover { background: var(--red); }
+.wdg { flex: none; min-height: min-content; }
+/* a full column scrolls instead of squeezing its cards */
+.col:is(.left, .right):has(> .wdg) { overflow-y: auto; scrollbar-width: none; border-radius: var(--radius); }
+.col:is(.left, .right):has(> .wdg) > .card { flex-shrink: 0; min-height: 104px; }
+.col:is(.left, .right):has(> .wdg) > .card.grow { min-height: 130px; }

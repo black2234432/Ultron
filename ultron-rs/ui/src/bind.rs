@@ -866,6 +866,7 @@ pub fn bind_ui() {
     bind_setups();
     bind_settings();
     bind_ai();
+    crate::skin::bind();
     on("#bar", "click", |_| spawn(expand(true)));
     on("#orb", "click", |_| {
         if body_has("speaking") {
