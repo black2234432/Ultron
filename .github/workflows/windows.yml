@@ -231,6 +231,26 @@ jobs:
           Write-Output "second start:"
           Get-Content $fresh\data\window-check.txt | Select-Object -First 2
           if (-not $done) { Stop-Process -Id $p.Id -Force }
+      # exactly what a double-click does: no argument, and the whole dashboard must be on the screen
+      - name: A double-click (release)
+        timeout-minutes: 3
+        working-directory: ${{ github.workspace }}
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $fresh = Join-Path $env:RUNNER_TEMP 'fresh-ultron'
+          Remove-Item $fresh\data\ultron.log -ErrorAction SilentlyContinue
+          $p = Start-Process -PassThru -FilePath (Join-Path $fresh 'ultron.exe')
+          Start-Sleep 25
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          New-Item -ItemType Directory -Force window-shots | Out-Null
+          $img.Save("window-shots\double-click.png")
+          Get-Content $fresh\data\ultron.log
+          $alive = -not $p.HasExited
+          if ($alive) { Stop-Process -Id $p.Id -Force }
+          if (-not $alive) { Write-Output "Ultron closed by himself"; exit 1 }
+          if (-not (Select-String -Quiet -Path $fresh\data\ultron.log -Pattern 'dashboard ready after')) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

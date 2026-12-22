@@ -10,6 +10,8 @@ A private voice assistant for Windows, in red and black liquid glass. It speaks 
 2. Put them all together in a folder of their own, for example **`C:\Ultron`**, and double-click `ultron.exe`. (Updating? Close Ultron first, then replace the files; keep `data`, `config`, `models` and `secrets`.) If Windows says a file such as `VCRUNTIME140.dll` is missing, see [Troubleshooting](#troubleshooting). Ultron downloads what it needs by itself (the AI brain that fits your PC, its voices, speech recognition, the wake word and voice ID, about 3 GB) and tells you in the chat how far it is. You can talk to it meanwhile.
 3. *(Optional)* To start Ultron with Windows, click the **⚙** gear at the top of the dashboard and turn on **Start with Windows**.
 
+A double-click opens the whole dashboard. When Ultron starts with Windows, he is a small bar at the top of the screen: click it. If he can't start, a message window says why.
+
 On the first start, Ultron asks you to **create a PIN** (4–8 digits).
 
 **Something missing or not working?** Run **`ultron.exe --check`** (from a command prompt in that folder). It writes `data\check.txt`: this PC, what is installed, what is missing and what to do (no passwords or tokens in it), handy to paste when asking for help. `ultron.exe --check-speed` times the AI brain on your laptop. `ultron.exe --setup` downloads everything missing right away.

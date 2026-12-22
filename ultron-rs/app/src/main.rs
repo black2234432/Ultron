@@ -5,6 +5,7 @@
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
@@ -36,7 +37,26 @@ fn find_root() -> PathBuf {
     root
 }
 
-/// Without a console (normal start), crashes are written to data\ultron.log.
+/// The dashboard is up: what goes wrong from now on is said in the chat, not in a message window.
+static STARTED: AtomicBool = AtomicBool::new(false);
+
+/// A Windows message window: when Ultron can't start, the owner must see why. (Never during the --check-... runs.)
+fn alert(text: &str) {
+    eprintln!("[start] {text}");
+    if std::env::args().skip(1).any(|a| a != "--bar" && a != "--full") {
+        return;
+    }
+    #[cfg(windows)]
+    rfd::MessageDialog::new().set_title("Ultron").set_level(rfd::MessageLevel::Warning).set_description(text).show();
+}
+
+fn note(root: &Path, line: &str) {
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(root.join("data").join("ultron.log")) {
+        let _ = writeln!(f, "[start] {} {line}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+    }
+}
+
+/// Without a console (normal start), crashes are written to data\ultron.log; before the dashboard is up, they are shown too.
 fn log_panics(root: &Path) {
     let log = root.join("data").join("ultron.log");
     let _ = std::fs::create_dir_all(log.parent().unwrap());
@@ -45,6 +65,10 @@ fn log_panics(root: &Path) {
             let _ = writeln!(f, "[crash] {info}\n{}", std::backtrace::Backtrace::force_capture());
         }
         eprintln!("[crash] {info}");
+        if !STARTED.load(Ordering::SeqCst) && std::thread::current().name() == Some("main") {
+            let why = info.payload().downcast_ref::<String>().cloned().or_else(|| info.payload().downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+            alert(&format!("Ultron couldn't start.\n\n{why}\n\nThe details are in {}", log.display()));
+        }
     }));
 }
 
@@ -283,6 +307,7 @@ fn main() {
     }
     let exe = std::env::current_exe().unwrap_or_default();
     let started = std::time::Instant::now();
+    note(&root, &format!("ultron.exe {:?} in {}", &args[1..], root.display()));
     let core = match Ultron::new(&root, &exe) {
         Ok(c) => c,
         Err(e) => panic!("Ultron could not start from {}: {e}", root.display()),
@@ -416,9 +441,41 @@ fn main() {
     let talk = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
     let open = Shortcut::new(Some(Modifiers::CONTROL), Code::Space);
 
+    // a double-click opens the whole dashboard; the start with Windows (--bar) stays small, at the top of the screen
+    let checking = args.iter().any(|a| a == "--check-window");
+    let full = !args.iter().any(|a| a == "--bar");
+    if cfg!(windows) && exe.to_string_lossy().to_lowercase().contains("\\appdata\\local\\temp\\") {
+        alert("Ultron is running from inside the .zip file, so he would forget everything.\n\nClose him, unzip the download into a folder such as C:\\Ultron, and start ultron.exe there.");
+    }
+    if let Err(e) = tauri::webview_version() {
+        note(&root, &format!("no WebView2: {e}"));
+        alert("Ultron needs Microsoft's WebView2 Runtime to show his dashboard, and this PC doesn't have it.\n\nInstall it (free) from the page that opens now, then start Ultron again.");
+        core.open_page("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
+        return;
+    }
+    // nothing on the screen after a long wait: say so (another Ultron that hangs, a blocked page...)
+    {
+        let (core, root) = (core.clone(), root.clone());
+        std::thread::spawn(move || {
+            for _ in 0..60 {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                if let Some(ms) = core.ui_ready_ms() {
+                    STARTED.store(true, Ordering::SeqCst);
+                    return note(&root, &format!("dashboard ready after {ms:.0} ms"));
+                }
+            }
+            note(&root, "no dashboard after 60 s");
+            alert(&format!("Ultron started, but his dashboard doesn't appear.\n\nOpen the Task Manager (Ctrl + Shift + Esc), end every \"ultron.exe\", and start him again. \
+                If it happens again, send the file {}", root.join("data").join("ultron.log").display()));
+        });
+    }
+
     tauri::Builder::default()
         // a second start (run while Ultron already runs with Windows) just opens the dashboard
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(state) = app.try_state::<State>() {
+                set_mode(app, &state.0.clone(), true);
+            }
             run_js(app, "window.ultron && window.ultron.hotkey()");
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(move |app, sc, ev| {
@@ -472,8 +529,6 @@ fn main() {
                 .resizable(false)
                 .visible(false)
                 .build()?;
-            let checking = std::env::args().any(|a| a == "--check-window");
-            let full = checking || std::env::args().any(|a| a == "--full");
             set_mode(app.handle(), &core, full);
             if let Some(w) = window(app.handle()) {
                 w.show()?;

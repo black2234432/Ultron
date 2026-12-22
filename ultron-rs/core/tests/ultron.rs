@@ -141,7 +141,7 @@ fn settings_and_start_with_windows() {
 #[test]
 fn launcher_script() {
     let s = autostart::script(Path::new(r"C:\Ultron\Ultron.exe"), Path::new(r"C:\Ultron"));
-    assert_eq!(s, "Set sh = CreateObject(\"WScript.Shell\")\r\nsh.CurrentDirectory = \"C:\\Ultron\"\r\nsh.Run \"\"\"C:\\Ultron\\Ultron.exe\"\"\", 0, False\r\n");
+    assert_eq!(s, "Set sh = CreateObject(\"WScript.Shell\")\r\nsh.CurrentDirectory = \"C:\\Ultron\"\r\nsh.Run \"\"\"C:\\Ultron\\Ultron.exe\"\" --bar\", 1, False\r\n");
 }
 
 #[test]

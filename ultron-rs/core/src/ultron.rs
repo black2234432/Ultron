@@ -375,6 +375,9 @@ impl Ultron {
 
     /// The Python version's "start with Windows" launcher is switched to ultron.exe (never two Ultrons).
     fn switch_autostart(&self) {
+        if cfg!(windows) && autostart::is_old() {
+            autostart::enable(&self.exe, &self.root);
+        }
         if !cfg!(windows) || !setup::autostart_is_python() {
             return;
         }
@@ -385,6 +388,10 @@ impl Ultron {
         }
     }
 
+    /// A page in the browser, before the dashboard is there.
+    pub fn open_page(&self, url: &str) {
+        self.open(url);
+    }
     /// How long after the start the dashboard was up and talking to Ultron (ms), once it is.
     pub fn ui_ready_ms(&self) -> Option<f64> {
         self.ui_ready.get().copied()

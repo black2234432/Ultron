@@ -25,9 +25,9 @@ pub fn launcher() -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Runs Ultron.exe hidden, from Ultron's folder.
+/// Runs Ultron.exe as the small bar, from Ultron's folder.
 pub fn script(exe: &Path, root: &Path) -> String {
-    format!("Set sh = CreateObject(\"WScript.Shell\")\r\nsh.CurrentDirectory = \"{}\"\r\nsh.Run \"\"\"{}\"\"\", 0, False\r\n",
+    format!("Set sh = CreateObject(\"WScript.Shell\")\r\nsh.CurrentDirectory = \"{}\"\r\nsh.Run \"\"\"{}\"\" --bar\", 1, False\r\n",
             root.display(), exe.display())
 }
 
@@ -42,6 +42,11 @@ pub fn enable(exe: &Path, root: &Path) -> bool {
         bytes.extend_from_slice(&u.to_le_bytes());
     }
     std::fs::write(d.join(NAME), bytes).is_ok()
+}
+
+/// A launcher written by an older ultron.exe, which didn't ask for the small bar.
+pub fn is_old() -> bool {
+    launcher().is_some_and(|l| l.to_lowercase().contains("ultron.exe") && !l.contains("--bar"))
 }
 
 pub fn disable() -> bool {
