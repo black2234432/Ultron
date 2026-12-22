@@ -242,9 +242,24 @@ jobs:
           path: |
             data/voice-en.wav
             data/voice-fr.wav
+      # Microsoft's runtime files next to ultron.exe: a PC without the Visual C++ runtime couldn't start it (this machine has it)
+      - name: Everything ultron.exe needs to start
+        working-directory: ${{ github.workspace }}
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item ultron-rs\target\release\ultron.exe package\
+          $redist = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*" -Directory | Where-Object { $_.Name -match '\.(CRT|OpenMP)$' }
+          $redist | ForEach-Object { Copy-Item "$($_.FullName)\*.dll" package\ -Force }
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+          $needs = & $dumpbin.FullName /dependents package\ultron.exe | Select-String '^\s+(\S+\.dll)$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          Write-Output "ultron.exe needs: $($needs -join ', ')"
+          Get-ChildItem package | Select-Object Name, Length | Format-Table | Out-String | Write-Output
+          $missing = $needs | Where-Object { $_ -match '^(vcruntime|msvcp|vcomp|concrt)' -and -not (Test-Path "package\$_") }
+          if ($missing) { Write-Output "not in the package: $missing"; exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: ultron-windows
-          path: ultron-rs/target/release/ultron.exe
+          path: package
           if-no-files-found: error
 

@@ -100,3 +100,29 @@ fn a_missing_or_broken_file_is_a_clear_error() {
     assert_eq!(brain.status(), "error");
     assert!(brain.reply("hi", "en", &[], &[]).unwrap().starts_with("My brain failed to start, sir: couldn't read bad.gguf"));
 }
+
+/// How well the laptop's model turns requests into Blender actions (blender.rs). ULTRON_TEST_SMART=1, answers printed.
+#[test]
+fn builds_in_blender() {
+    if std::env::var_os("ULTRON_TEST_SMART").is_none() { return }
+    let Some(path) = std::env::var_os("ULTRON_TEST_MODEL") else { return };
+    use ultron_core::{blender, brain::WORK};
+    let mut brain = ultron_brain::load(std::path::Path::new(&path), 4, 2048).unwrap();
+    let only = std::env::var("ULTRON_TEST_ASK").ok();
+    let mut good = 0;
+    let all = ["a house with two trees and a red car in front of it", "a snowman next to a pine tree", "une table avec une tasse bleue dessus", "put a small gold sphere on top of the Tower", "a lighthouse with a red roof"];
+    let asks: Vec<&str> = only.as_deref().map(|a| a.split('|').collect()).unwrap_or(all.to_vec());
+    for ask in &asks {
+        let scene = serde_json::json!({"objects": [{"name": "Tower", "type": "mesh", "at": [5.0, 0.0, 2.0], "size": [1.0, 1.0, 4.0]}]});
+        let mut wrong: Option<(String, String)> = None;
+        for _ in 0..2 {
+            let t = std::time::Instant::now();
+            let m = blender::messages(ask, &scene, true, wrong.as_ref().map(|(a, w)| (a.as_str(), w.as_str())));
+            let answer = brain.chat(&m, &WORK).unwrap();
+            let r = blender::from_answer(&answer, ask);
+            println!("## {ask} ({:.1} s, {} letters)\n{}", t.elapsed().as_secs_f32(), answer.len(), match &r { Ok(Ok(a)) => { std::fs::write(format!("{}/built-{good}.json", std::env::temp_dir().display()), serde_json::to_string(a).unwrap()).unwrap(); answer.clone() } x => format!("{x:?}\n{answer}") });
+            match r { Ok(Ok(_)) => { good += 1; break } Ok(Err(_)) => break, Err(why) => wrong = Some((answer, why)) }
+        }
+    }
+    assert!(good * 4 >= asks.len() * 3, "only {good} of {}", asks.len());
+}

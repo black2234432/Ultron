@@ -6,8 +6,8 @@ A private voice assistant for Windows, in red and black liquid glass. It speaks 
 
 ## Install (once)
 
-1. On GitHub, open **Actions** → *Windows build and tests* → the latest green run → download **ultron-windows**. Unzip it: you get **`ultron.exe`**.
-2. Put `ultron.exe` in a folder of its own, for example **`C:\Ultron`**, and double-click it. Nothing else to install: Ultron downloads what it needs by itself (the AI brain that fits your PC, its voices, speech recognition, the wake word and voice ID, about 3 GB) and tells you in the chat how far it is. You can talk to it meanwhile.
+1. On GitHub, open **Actions** → *Windows build and tests* → the latest green run → download **ultron-windows**. Unzip it: you get **`ultron.exe`** and a few Microsoft `.dll` files it needs to start.
+2. Put them all together in a folder of their own, for example **`C:\Ultron`**, and double-click `ultron.exe`. (Updating? Close Ultron first, then replace the files; keep `data`, `config`, `models` and `secrets`.) If Windows says a file such as `VCRUNTIME140.dll` is missing, see [Troubleshooting](#troubleshooting). Ultron downloads what it needs by itself (the AI brain that fits your PC, its voices, speech recognition, the wake word and voice ID, about 3 GB) and tells you in the chat how far it is. You can talk to it meanwhile.
 3. *(Optional)* To start Ultron with Windows, click the **⚙** gear at the top of the dashboard and turn on **Start with Windows**.
 
 On the first start, Ultron asks you to **create a PIN** (4–8 digits).
@@ -142,7 +142,7 @@ In the chat: "start training mode", "train every night at 2 am", "learn about li
 (and in French: « lance le mode entraînement », « entraîne-toi chaque nuit à 2 h »…).
 
 **What training really is.** The AI's model file doesn't change: that needs a big graphics card. Ultron reads, writes his own notes, and looks them up when you ask
-something. He knows more, but he doesn't become a cleverer AI. Knowing Blender's manual also doesn't let him use Blender with the mouse; that is "use my PC", below.
+something. He knows more, but he doesn't become a cleverer AI. Knowing Blender's manual also doesn't make him a modeller: how he works in Blender is just below.
 
 **What stays here.** Your files, his notes and your habits are only in `data\learn.db` on this laptop. For habits he notes what you ask and which program is in front: never
 what you type, what is on the screen or window titles. Turn it off with *Notice what I do every day*. The internet is only used to download public pages, and to
@@ -164,6 +164,26 @@ front, opens apps and pages, clicks and types. The bar shows each step. He tells
 - **To stop him:** `Esc`, "stop", or lock Ultron.
 
 Windows that run as administrator, and some games and apps that tell screen readers nothing, can't be used.
+
+## Ultron works in Blender
+
+Say what you want. Ultron opens Blender himself, connected to him, and works in it through Blender's own scripting: no mouse, nothing to install in Blender.
+
+| Say | What happens |
+|---|---|
+| "Open Blender" | opens it, connected to Ultron |
+| "Add a red cube in Blender", "Dans Blender, ajoute trois petites sphères bleues" | done at once, without any AI |
+| "Make a small house with a blue roof in Blender" | a ready-made model: table, chair, stool, bench, bed, sofa, shelf, lamp, house, castle, tree, pine, snowman, car, rocket, robot, sword, mug, stairs |
+| "Put a gold sphere on the table", "make it bigger", "move it left 2", "make the roof green", "rotate it 45 degrees", "delete it" | you needn't say "Blender" again for 5 minutes |
+| "Make a village with three houses and trees in Blender" | an AI plans it, then Ultron builds it |
+| "Render", "save it", "export it as STL", "what's in my scene?", "undo" | pictures, scenes and exports go to `data\blender`; a file you opened yourself is saved in its own place |
+
+- **With *Local only* on** (as it is from the start), the brain on this PC does the planning. It is small: good at choosing and placing the ready-made models, poor at inventing
+  complicated shapes. A bigger AI on the internet does those much better, if you turn *Local only* off; it then gets your sentence and the names, places and sizes of the objects.
+- **One request is one step:** "undo" (or Ctrl+Z in Blender) takes all of it back. If something goes wrong halfway, Ultron puts everything back.
+- **Open Blender through Ultron.** If you started it yourself, he can't work in it: save, close it, and ask him to open it. You can open your files in it as usual.
+- An AI can only choose from Ultron's list of actions, each one checked. It can't run code, delete files or choose where files go, and it saves or exports only if you said so.
+- If Ultron doesn't find Blender, add this to `config/apps.yaml` with your own path: `blender: {name: "Blender", aliases: [blender], open: 'D:\Blender\blender.exe'}`
 
 ## Change the dashboard by asking
 
@@ -371,6 +391,8 @@ Ultron is written in Rust: one `ultron.exe`, no Python to install. The dashboard
 ## Troubleshooting
 
 - **Start with `ultron.exe --check`:** it names the missing piece and the fix (in `data\check.txt`).
+- **Nothing happens, or Windows says `VCRUNTIME140.dll`, `VCOMP140.dll` or `MSVCP140.dll` is missing:** the `.dll` files from the download must be in the same folder as `ultron.exe`. Or install Microsoft's free Visual C++ runtime, <https://aka.ms/vs/17/release/vc_redist.x64.exe>, then start Ultron again.
+- **"Windows protected your PC":** click *More info*, then *Run anyway* (Ultron isn't signed by a company).
 - **Ultron closes by himself or doesn't open:** open `data\ultron.log` and look at the last `[crash` lines.
 - **The dashboard stays blank or white:** install the Evergreen **WebView2 Runtime** from Microsoft (`--check` tells you if it's missing).
 - **"Brain not installed"** in the footer: run `ultron.exe --setup` (it picks up where a download stopped).

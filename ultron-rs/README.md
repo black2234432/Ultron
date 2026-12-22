@@ -265,6 +265,15 @@ summaries follow the same order. The dashboard's AI window shows each AI's state
   every error are tested against copies of their replies (`core/tests/ai_chain.rs`); the first real answer on your
   PC is the live test (**Test** button).
 
+### Blender (`core/src/blender.rs`, `blender_things.rs`, `modeler.rs`, `blender_link.py`)
+
+- `blender_link.py` is the only Python in Ultron: Blender understands nothing else. It is inside ultron.exe, written to `data\blender\connector.py` and given to Blender when
+  Ultron opens it (`blender.exe --python connector.py -- data\blender`). It does a fixed list of actions; it has no `exec`, `eval` or network.
+- They talk through files: `job-N.json` (a list of actions), `done-N.json` (the answer and the scene), `alive.json` every second. No port is opened.
+- `blender.rs` understands everyday requests (`parse`), checks every action and field of an AI's answer (`check`), and writes the question for an AI: a full one for the internet,
+  a short one with relations instead of coordinates ("on", "by", "side") for the brain on this PC. `blender_things.rs` has the ready-made models. `modeler.rs` is the chat side.
+- Tests with the real Blender (Linux, `apt install blender xvfb`): `xvfb-run -a env ULTRON_TEST_BLENDER=1 cargo test -p ultron-core --test blender`. Tried with Blender 4.0 and 5.3.
+
 ### Training (`core/src/docs.rs`, `learn.rs`, `teacher.rs`, `ui/src/learn.rs`)
 
 - `docs.rs` turns files into text (PDF, Office, OpenDocument, EPUB, HTML, code). `learn.rs` is the store, `data\learn.db`: pieces of 850 characters found with

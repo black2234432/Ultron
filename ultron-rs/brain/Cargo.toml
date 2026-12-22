@@ -18,3 +18,6 @@ ultron-core = { version = "0.1.0", path = "../core" }
 # 1 thread reads in 4 s). OpenMP's vcomp140.dll comes with the Visual C++ runtime that ultron.exe already needs.
 [target.'cfg(windows)'.dependencies]
 llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["openmp"] }
+
+[dev-dependencies]
+serde_json = "1.0.157"

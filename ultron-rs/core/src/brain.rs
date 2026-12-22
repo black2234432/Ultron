@@ -66,6 +66,7 @@ pub const TOO_LONG: &str = "too long for my memory";
 
 pub const CHAT: Gen = Gen { max_tokens: 220, temperature: 0.6, top_p: 0.9, repeat_penalty: 1.1, background: false };
 pub const SUMMARY: Gen = Gen { max_tokens: 110, temperature: 0.2, top_p: 0.9, repeat_penalty: 1.1, background: false };
+pub const WORK: Gen = Gen { max_tokens: 900, temperature: 0.2, top_p: 0.9, repeat_penalty: 1.0, background: false };
 pub const STUDY: Gen = Gen { max_tokens: 170, temperature: 0.2, top_p: 0.9, repeat_penalty: 1.1, background: true };
 
 /// Runs the model: messages in, the assistant's reply out.
@@ -423,6 +424,17 @@ impl Brain {
             Err(e) if format!("{e:#}").contains(INTERRUPTED) => None,
             r => Some(r.map_err(|e| format!("{e:#}"))),
         }
+    }
+    /// The brain on this PC does a longer job for the owner, with its own instructions. `warm` afterwards.
+    pub fn work(&self, messages: &[Msg]) -> Option<String> {
+        if self.status() != "ready" {
+            return None;
+        }
+        let _waiting = Waiting::new();
+        let mut engine = self.engine.lock();
+        let out = engine.as_mut()?.chat(messages, &WORK).ok()?;
+        *self.last.lock() = LOCAL.into();
+        Some(out)
     }
     /// Reads the usual instructions again, after the brain did something else.
     pub fn warm(&self) {

@@ -5447,6 +5447,7 @@ dependencies = [
  "chrono",
  "llama-cpp-2",
  "llama-cpp-sys-2",
+ "serde_json",
  "ultron-core",
 ]
 

@@ -43,6 +43,8 @@ const LOCKED_OK: &[&str] = &[
 
 pub use crate::router::{is_briefing, strip_wake};
 
+#[path = "modeler.rs"]
+mod modeler;
 #[path = "teacher.rs"]
 mod teacher;
 pub use teacher::{Seen, Teacher, FROM_FILES};
@@ -149,6 +151,7 @@ pub struct Ultron {
     designing: AtomicBool,
     /// "I'm drawing it, sir" is in the chat (the result comes after it, even from a very quick AI)
     design_said: AtomicBool,
+    modeler: modeler::Modeler,
     /// training mode, what he studied and the owner's habits (teacher.rs, learn.rs)
     teacher: Teacher,
 }
@@ -262,7 +265,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
-            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), teacher,
+            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), modeler: modeler::Modeler::new(root), teacher,
         }}))
     }
 
@@ -930,7 +933,7 @@ impl Ultron {
         let mut lang = detect_lang(if bare.is_empty() { text } else { &bare });
         self.store.add_message("user", text, source, None, lang);
         *self.teacher.spoke.lock() = now();
-        let own = self.hands_reply(&bare, lang).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang));
+        let own = self.hands_reply(&bare, lang).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang));
         let routed = if own.is_some() { None } else { router::route(text, self) };
         let (reply, action, silent) = match (own, routed) {
             (Some((reply, action)), _) => (reply, Some(action.to_string()), false),
@@ -958,6 +961,7 @@ impl Ultron {
         if action.as_deref() == Some("designing") {
             self.design_said.store(true, Ordering::SeqCst);
         }
+        self.modeler.follows(action.as_deref());
         self.noticed(&bare, action.as_deref(), lang);
         json!({"ok": true, "id": id, "reply": reply, "lang": lang, "action": action, "silent": silent})
     }
