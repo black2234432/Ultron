@@ -143,7 +143,15 @@ pub fn start() {
             .map(|n| n.dom_content_loaded_event_end()).unwrap_or(0.0);
         call_later("ui_timing", vec![json!(origin), json!(loaded), json!(perf_now())]);
     }
-    spawn(tick());
+    spawn(async move {
+        tick().await;
+        // a double-click opens the whole dashboard: say hello too, once the voice and the weather had time to load
+        if !demo && mode() == "full" {
+            timeout(7000, || if mode() == "full" && !app().busy.get() && !app().listening.get() {
+                spawn(welcome());
+            });
+        }
+    });
     interval(1000, || spawn(tick()));
     interval(120, crate::render::animate_waves);
     crate::hud::start();
@@ -172,6 +180,11 @@ pub async fn expand(greet: bool) {
         crate::render::scroll_chat();
         return;
     }
+    welcome().await;
+}
+
+/// "Hello, sir", and the day's briefing the first time today.
+async fn welcome() {
     let g = call("greeting", vec![]).await;
     let st = el("#orbState");
     st.set_text_content(Some(&g.str("text")));

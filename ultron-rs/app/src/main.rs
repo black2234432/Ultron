@@ -9,10 +9,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-use ultron_core::Ultron;
+use ultron_core::{failsafe, Ultron};
 
 const DEFAULT_SETTINGS: &str = include_str!("../../../config/settings.yaml");
 const DEFAULT_APPS: &str = include_str!("../../../config/apps.yaml");
+/// tauri.conf.json's identifier: how a running Ultron is found
+const IDENTIFIER: &str = "com.ultron.assistant";
 const BAR: (f64, f64) = (360.0, 56.0);
 
 struct State(Arc<Ultron>);
@@ -43,11 +45,43 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 /// A Windows message window: when Ultron can't start, the owner must see why. (Never during the --check-... runs.)
 fn alert(text: &str) {
     eprintln!("[start] {text}");
-    if std::env::args().skip(1).any(|a| a != "--bar" && a != "--full") {
-        return;
+    if owner_started() {
+        failsafe::message(text);
     }
-    #[cfg(windows)]
-    rfd::MessageDialog::new().set_title("Ultron").set_level(rfd::MessageLevel::Warning).set_description(text).show();
+}
+
+/// Started by the owner (or with Windows), not one of the --check-... runs.
+fn owner_started() -> bool {
+    std::env::args().skip(1).all(|a| a == "--bar" || a == "--full")
+}
+
+/// An older Ultron that no longer answers keeps this one from opening: offer to end it. False: don't start.
+fn clear_the_way(root: &Path) -> bool {
+    let failsafe::Other::Frozen(pid) = failsafe::other(IDENTIFIER, 8000) else { return true };
+    note(root, &format!("another Ultron (process {pid}) is running and doesn't answer"));
+    if !failsafe::ask("Ultron is already running, but he doesn't answer any more.\n\nClose him and start again?") {
+        return false;
+    }
+    if failsafe::end(pid) {
+        note(root, "it was closed");
+        return true;
+    }
+    alert("Windows didn't let me close him.\n\nOpen the Task Manager (Ctrl + Shift + Esc), end every \"ultron.exe\", then start Ultron again.");
+    false
+}
+
+/// The dashboard is on the screen but its page has stopped (it asks for its data every second): load it again.
+fn wake_page(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(6));
+        let Some(state) = app.try_state::<State>() else { return };
+        if state.0.ui_ready_ms().is_some() && state.0.ui_silent_ms() > 5000 {
+            if let Some(w) = window(&app) {
+                let _ = w.reload();
+            }
+        }
+    });
 }
 
 fn note(root: &Path, line: &str) {
@@ -93,7 +127,8 @@ fn bring_to_front(app: &AppHandle, core: &Ultron) {
 /// Full dashboard (whole screen) or the small bar centred at the top.
 fn set_mode(app: &AppHandle, core: &Ultron, full: bool) {
     let Some(w) = window(app) else { return };
-    let Some(m) = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten()) else { return };
+    let Some(m) = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten())
+        .or_else(|| w.available_monitors().ok().and_then(|m| m.into_iter().next())) else { return };
     let (pos, size, scale) = (*m.position(), *m.size(), m.scale_factor());
     if full {
         let _ = w.set_always_on_top(false);
@@ -278,7 +313,12 @@ async fn call(app: AppHandle, state: tauri::State<'_, State>, method: String, ar
 fn main() {
     let root = find_root();
     log_panics(&root);
+    failsafe::watch_crashes(&root.join("data").join("ultron.log"), owner_started());
     let args: Vec<String> = std::env::args().collect();
+    // `Ultron.exe --check-crash`: a crash on purpose, which must end up in data\ultron.log
+    if args.iter().any(|a| a == "--check-crash") {
+        unsafe { std::ptr::write_volatile(std::hint::black_box(8 as *mut u8), 1) };
+    }
     // `Ultron.exe --check`: the health check (this PC, what is installed and missing, what to do) -> data\check.txt
     if args.iter().any(|a| a == "--check") {
         let text = ultron_core::setup::check(&root);
@@ -307,6 +347,9 @@ fn main() {
     }
     let exe = std::env::current_exe().unwrap_or_default();
     let started = std::time::Instant::now();
+    if owner_started() && !clear_the_way(&root) {
+        return;
+    }
     note(&root, &format!("ultron.exe {:?} in {}", &args[1..], root.display()));
     let core = match Ultron::new(&root, &exe) {
         Ok(c) => c,
@@ -457,16 +500,23 @@ fn main() {
     {
         let (core, root) = (core.clone(), root.clone());
         std::thread::spawn(move || {
-            for _ in 0..60 {
+            let ready = |seconds: u64| (0..seconds).any(|_| {
                 std::thread::sleep(std::time::Duration::from_secs(1));
-                if let Some(ms) = core.ui_ready_ms() {
+                core.ui_ready_ms().is_some_and(|ms| {
                     STARTED.store(true, Ordering::SeqCst);
-                    return note(&root, &format!("dashboard ready after {ms:.0} ms"));
-                }
+                    note(&root, &format!("dashboard ready after {ms:.0} ms"));
+                    true
+                })
+            });
+            if ready(60) {
+                return;
             }
             note(&root, "no dashboard after 60 s");
-            alert(&format!("Ultron started, but his dashboard doesn't appear.\n\nOpen the Task Manager (Ctrl + Shift + Esc), end every \"ultron.exe\", and start him again. \
-                If it happens again, send the file {}", root.join("data").join("ultron.log").display()));
+            // the message stays open until it is read: keep looking meanwhile
+            let text = format!("Ultron started, but his dashboard doesn't appear.\n\nOpen the Task Manager (Ctrl + Shift + Esc), end every \"ultron.exe\", and start him again. \
+                If it happens again, send the file {}", root.join("data").join("ultron.log").display());
+            std::thread::spawn(move || alert(&text));
+            ready(3600);
         });
     }
 
@@ -476,6 +526,7 @@ fn main() {
             if let Some(state) = app.try_state::<State>() {
                 set_mode(app, &state.0.clone(), true);
             }
+            wake_page(app);
             run_js(app, "window.ultron && window.ultron.hotkey()");
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(move |app, sc, ev| {

@@ -106,6 +106,8 @@ pub struct Ultron {
     /// when Ultron started, and when the dashboard first asked for its state (ms after the start)
     born: std::time::Instant,
     ui_ready: std::sync::OnceLock<f64>,
+    /// when the dashboard last asked for its data (ms after the start)
+    ui_seen: std::sync::atomic::AtomicU64,
     /// When Ultron started (ms since 1970), and what the dashboard said about its own start: see `ui_timing`.
     born_epoch: f64,
     ui_timing: std::sync::OnceLock<(f64, f64, f64)>,
@@ -255,7 +257,7 @@ impl Ultron {
             root: root.to_path_buf(), exe: exe.to_path_buf(), settings, store, prefs, weather,
             specs: json!({"pc": specs.to_json(), "best": plan.to_json(), "using": model, "note": note}),
             plan, setup: Arc::new(Progress::default()), setup_busy: AtomicBool::new(false),
-            born: std::time::Instant::now(), ui_ready: std::sync::OnceLock::new(),
+            born: std::time::Instant::now(), ui_ready: std::sync::OnceLock::new(), ui_seen: std::sync::atomic::AtomicU64::new(0),
             born_epoch: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0),
             ui_timing: std::sync::OnceLock::new(),
             live: Mutex::new(live), due: Mutex::new(()), sys: Mutex::new(sysinfo::System::new().ok()),
@@ -386,6 +388,11 @@ impl Ultron {
             self.store.add_message("ultron", "Start with Windows now opens this version of me (ultron.exe), sir, not the Python one.",
                                    "system", Some("autostart"), "en");
         }
+    }
+
+    /// How long since the dashboard last asked for its data (it does every second while it is on the screen).
+    pub fn ui_silent_ms(&self) -> u64 {
+        (self.born.elapsed().as_millis() as u64).saturating_sub(self.ui_seen.load(Ordering::SeqCst))
     }
 
     /// A page in the browser, before the dashboard is there.
@@ -521,6 +528,7 @@ impl Ultron {
         Ok(match method {
             "get_state" => {
                 self.ui_ready.get_or_init(|| self.born.elapsed().as_secs_f64() * 1000.0);
+                self.ui_seen.store(self.born.elapsed().as_millis() as u64, Ordering::SeqCst);
                 self.get_state(id(0))
             }
             "ui_timing" => {

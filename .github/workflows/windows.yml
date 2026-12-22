@@ -251,6 +251,42 @@ jobs:
           if ($alive) { Stop-Process -Id $p.Id -Force }
           if (-not $alive) { Write-Output "Ultron closed by himself"; exit 1 }
           if (-not (Select-String -Quiet -Path $fresh\data\ultron.log -Pattern 'dashboard ready after')) { exit 1 }
+      - name: Never a silent failure (release)
+        timeout-minutes: 4
+        working-directory: ${{ github.workspace }}
+        run: |
+          Add-Type -Namespace T -Name W -MemberDefinition '
+            [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(System.IntPtr p);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string c, string t);
+            [DllImport("user32.dll")] public static extern System.IntPtr PostMessageW(System.IntPtr w, uint m, System.IntPtr a, System.IntPtr b);'
+          $fresh = Join-Path $env:RUNNER_TEMP 'fresh-ultron'
+          $exe = Join-Path $fresh 'ultron.exe'
+          $log = Join-Path $fresh 'data\ultron.log'
+          Remove-Item $log -ErrorAction SilentlyContinue
+          # a crash in native code is written down
+          Start-Process -Wait -FilePath $exe -ArgumentList '--check-crash'
+          if (-not (Select-String -Quiet -Path $log -Pattern 'Windows stopped Ultron: error 0xC0000005')) { Write-Output "the crash wasn't written down"; exit 1 }
+          # an Ultron frozen in the background: the next start offers to close it, then opens
+          $old = Start-Process -PassThru -FilePath $exe
+          Start-Sleep 20
+          [T.W]::NtSuspendProcess($old.Handle) | Out-Null
+          Remove-Item $log
+          $new = Start-Process -PassThru -FilePath $exe
+          $box = [IntPtr]::Zero
+          foreach ($i in 1..30) { Start-Sleep 1; $box = [T.W]::FindWindowW('#32770', 'Ultron'); if ($box -ne [IntPtr]::Zero) { break } }
+          if ($box -eq [IntPtr]::Zero) { Write-Output "no question about the frozen Ultron"; exit 1 }
+          [T.W]::PostMessageW($box, 0x111, [IntPtr]6, [IntPtr]::Zero) | Out-Null   # Yes
+          Start-Sleep 25
+          Get-Content $log
+          if (-not $old.HasExited) { Write-Output "the frozen Ultron is still there"; exit 1 }
+          if ($new.HasExited) { Write-Output "the new Ultron closed"; exit 1 }
+          if (-not (Select-String -Quiet -Path $log -Pattern 'dashboard ready after')) { exit 1 }
+          # a second double-click while he runs: he stays, the second one closes
+          $second = Start-Process -PassThru -FilePath $exe
+          if (-not $second.WaitForExit(20000)) { Write-Output "the second start didn't end"; exit 1 }
+          Start-Sleep 10
+          if ($new.HasExited) { Write-Output "Ultron closed at the second start"; exit 1 }
+          Stop-Process -Id $new.Id -Force
       - uses: actions/upload-artifact@v4
         if: always()
         with:

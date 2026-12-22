@@ -8,6 +8,7 @@ pub mod briefing;
 pub mod cloud;
 pub mod docs;
 pub mod gcal;
+pub mod failsafe;
 pub mod guard;
 pub mod hands;
 #[cfg(windows)]
