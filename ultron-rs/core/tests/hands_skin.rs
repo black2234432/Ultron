@@ -52,8 +52,9 @@ impl Screen for Desk {
     fn scroll(&mut self, _: Option<usize>, _: bool) -> Result<(), String> {
         Ok(())
     }
-    fn settle(&self, _: u64) {
-        std::thread::sleep(Duration::from_millis(5));
+    fn settle(&self, ms: u64) {
+        // 10 times faster than real; a task of 30 "wait" steps still lasts 6 s, longer than a slow PC needs to say "stop"
+        std::thread::sleep(Duration::from_millis(ms / 10));
     }
 }
 
