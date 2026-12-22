@@ -12,7 +12,8 @@ use llama_cpp_2::sampling::LlamaSampler;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::OnceLock;
-use ultron_core::brain::{chatml, Brain, Engine, Gen, Msg, CHAT};
+use std::sync::atomic::Ordering;
+use ultron_core::brain::{chatml, Brain, Engine, Gen, Msg, CHAT, INTERRUPTED, WAITING};
 use std::time::Instant;
 
 static BACKEND: OnceLock<Result<LlamaBackend, String>> = OnceLock::new();
@@ -100,13 +101,22 @@ impl Llama {
         }
         self.read.truncate(keep);
         let new = &tokens[keep..];
-        let mut batch = LlamaBatch::new(new.len().max(1), 1);
-        let last = new.len() - 1;
-        for (i, tok) in new.iter().enumerate() {
-            batch.add(*tok, (keep + i) as i32, &[0], i == last)?;
+        // study gives way to the owner's questions: it reads in small bites and looks up after each
+        let gives_way = || gen.background && WAITING.load(Ordering::SeqCst) > 0;
+        let bite = if gen.background { 64 } else { new.len().max(1) };
+        let mut last = 0;
+        for (b, part) in new.chunks(bite).enumerate() {
+            if gives_way() {
+                bail!(INTERRUPTED);
+            }
+            let mut batch = LlamaBatch::new(part.len(), 1);
+            last = part.len() - 1;
+            for (i, tok) in part.iter().enumerate() {
+                batch.add(*tok, (keep + b * bite + i) as i32, &[0], b * bite + i + 1 == new.len())?;
+            }
+            ctx.decode(&mut batch).context("the model couldn't read the question")?;
+            self.read.extend_from_slice(part);
         }
-        ctx.decode(&mut batch).context("the model couldn't read the question")?;
-        self.read.extend_from_slice(new);
 
         // llama-cpp-python's defaults around the given settings: top_k 40, min_p 0.05, last 64 tokens penalised
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(42);
@@ -123,6 +133,9 @@ impl Llama {
         let mut batch = LlamaBatch::new(1, 1);
         let mut idx = last as i32;
         for _ in 0..gen.max_tokens {
+            if gives_way() {
+                bail!(INTERRUPTED);
+            }
             let tok = sampler.sample(ctx, idx); // also accepts it (repeat penalty)
             if vocab.is_eog(tok) {
                 break;
@@ -146,7 +159,7 @@ impl Engine for Llama {
             bail!("the conversation is {} ({} tokens)", ultron_core::brain::TOO_LONG, tokens.len());
         }
         let answer = self.answer(&tokens, gen);
-        if answer.is_err() {
+        if answer.as_ref().is_err_and(|e| e.to_string() != INTERRUPTED) {
             self.session = None; // start clean next time
             self.read.clear();
         }

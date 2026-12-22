@@ -16,7 +16,8 @@ rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 serde_yaml = "0.9.34"
-zip = { version = "9", default-features = false }  # data\voiceprint.npz, as numpy writes it
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }  # data\voiceprint.npz, as numpy writes it; Word, Excel... files
+pdf-extract = "0.12.1"  # PDF files the owner gives Ultron to learn from
 sysinfo = "0.40.5"
 # signing in to Spotify and Google (PKCE) on this PC
 base64 = "0.23.1"
@@ -39,5 +40,7 @@ windows-sys = { version = "0.101.0", features = ["Win32_UI_Shell", "Win32_UI_Win
 windows = { version = "0.62.2", features = ["Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com",
     "Win32_System_Com_StructuredStorage", "Win32_System_Variant",
     # using the PC (hands_win.rs): reading the screen, the mouse and the keyboard
-    "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_Ole"] }
+    "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_Ole",
+    # learning: how long since the last key or click, and staying awake while studying
+    "Win32_System_SystemInformation", "Win32_System_Power"] }
 png = "0.18.1"

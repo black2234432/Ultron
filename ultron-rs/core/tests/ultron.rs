@@ -335,7 +335,9 @@ fn ai_keys_and_status_for_the_dashboard() {
     let ok = call(&u, "ai_set_key", json!(["claude", "sk-ant-api03-xxxxxxxxxxxxxxxxxxxxxxxx"]));
     assert_eq!(ok["ok"], true);
     assert_eq!(ok["ai"]["order"][1]["state"], "ready");
-    assert_eq!(ok["ai"]["next"], "claude");
+    assert_eq!((ok["ai"]["next"].as_str(), ok["ai"]["local_only"].as_bool()), (Some("local"), Some(true))); // "Local only" is on at first
+    call(&u, "settings_set", json!(["local_only", false]));
+    assert_eq!(call(&u, "ai_status", json!([]))["next"], "claude");
     // the key never comes back to the dashboard
     assert!(!ok.to_string().contains("xxxxxxxx"));
     assert!(std::fs::read_to_string(d.path().join("secrets").join("ai.json")).unwrap().contains("sk-ant-api03-"));

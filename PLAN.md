@@ -159,6 +159,9 @@ Each phase ends with something you can test on your laptop.
 - **The laptop must be on** for Ultron to act. Calendar reminders still reach the phone even when the laptop is off.
 - Risky actions (deleting files, shutting down) always ask for confirmation.
 
+- **Training doesn't change the AI model itself.** This laptop can't retrain it (8 GB of memory, no graphics card). Ultron reads files and guides, writes notes and looks them up.
+- **Ultron can't recompile himself on the laptop.** The designs he makes are HTML and CSS, with undo; his Rust code changes only with a new `ultron.exe`.
+
 ## 10. Open items
 
 - Apps list: Spotify, Chrome and YouTube to start; more can be added in `apps.yaml` at any time.

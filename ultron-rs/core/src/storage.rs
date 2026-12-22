@@ -107,7 +107,7 @@ impl Storage {
         rows
     }
     pub fn recent_dialogue(&self, n: i64) -> Vec<Value> {
-        let mut rows = self.all("SELECT role, text FROM messages WHERE source != 'system' ORDER BY id DESC LIMIT ?1",
+        let mut rows = self.all("SELECT role, text, action FROM messages WHERE source != 'system' ORDER BY id DESC LIMIT ?1",
                                 vec![Sql::Integer(n)]);
         rows.reverse();
         rows

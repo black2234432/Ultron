@@ -73,6 +73,10 @@ fn pid_of(w: HWND) -> u32 {
 }
 
 fn program_of(w: HWND) -> String {
+    path_of(w).rsplit('\\').next().unwrap_or("?").to_lowercase()
+}
+
+fn path_of(w: HWND) -> String {
     // SAFETY: the handle is closed, the buffer outlives the call and its length is given.
     unsafe {
         let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid_of(w)) else { return "?".into() };
@@ -80,7 +84,7 @@ fn program_of(w: HWND) -> String {
         let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len);
         let _ = CloseHandle(p);
         if ok.is_err() { return "?".into() }
-        String::from_utf16_lossy(&buf[..len as usize]).rsplit('\\').next().unwrap_or("?").to_lowercase()
+        String::from_utf16_lossy(&buf[..len as usize])
     }
 }
 
@@ -360,4 +364,41 @@ impl Screen for Desk {
         }
         sleep(200);
     }
+}
+
+// ------------------------------------------------------------------------------------------------- learning (teacher.rs)
+
+/// Seconds since the last key press or mouse move, anywhere.
+pub fn idle_seconds() -> f64 {
+    let mut i = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: fills one struct whose size is given.
+    unsafe {
+        if !GetLastInputInfo(&mut i).as_bool() { return 0.0 }
+        // (both count milliseconds and start again after 49 days)
+        windows::Win32::System::SystemInformation::GetTickCount().wrapping_sub(i.dwTime) as f64 / 1000.0
+    }
+}
+
+/// The program the owner is using: (name, file). Its title and what is in it are not read.
+pub fn front_app() -> Option<(String, String)> {
+    // SAFETY: a window handle is only looked at.
+    let w = unsafe { GetForegroundWindow() };
+    if w.is_invalid() { return None }
+    let path = path_of(w);
+    Some((path.rsplit('\\').next()?.to_string(), path))
+}
+
+/// The PC doesn't go to sleep while this thread studies (the screen may turn off).
+pub fn keep_awake(on: bool) {
+    use windows::Win32::System::Power::*;
+    // SAFETY: a flag for this thread; Windows drops it when the thread ends.
+    unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
+}
+
+/// On battery with less than 40 % left.
+pub fn battery_low() -> bool {
+    use windows::Win32::System::Power::*;
+    let mut s = SYSTEM_POWER_STATUS::default();
+    // SAFETY: fills one struct.
+    unsafe { GetSystemPowerStatus(&mut s) }.is_ok() && s.ACLineStatus == 0 && s.BatteryLifePercent < 40
 }

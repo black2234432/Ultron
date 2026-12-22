@@ -5,10 +5,12 @@
 //! background so the dashboard opens instantly; until then, and when the file is missing, Ultron says so politely.
 use crate::cloud::{Clouds, LOCAL};
 use crate::i18n::t;
+use crate::learn::Found;
 use chrono::{DateTime, Local};
 use parking_lot::Mutex;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 pub const SYSTEM_PROMPT: &str = r#"You are ULTRON, the private AI assistant of your owner. You run entirely on the owner's laptop in Morocco (Rabat / Salé).
@@ -40,12 +42,31 @@ pub struct Gen {
     pub temperature: f32,
     pub top_p: f32,
     pub repeat_penalty: f32,
+    /// study in training mode: gives way at once when the owner asks something (`WAITING`)
+    pub background: bool,
+}
+/// How many questions of the owner are waiting for the brain on this PC.
+pub static WAITING: AtomicUsize = AtomicUsize::new(0);
+/// What an engine says when a background answer gave way.
+pub const INTERRUPTED: &str = "interrupted by a question";
+struct Waiting;
+impl Waiting {
+    fn new() -> Self {
+        WAITING.fetch_add(1, Ordering::SeqCst);
+        Waiting
+    }
+}
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        WAITING.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 /// What an engine says when the messages don't fit its memory (the brain then shortens them and tries again).
 pub const TOO_LONG: &str = "too long for my memory";
 
-pub const CHAT: Gen = Gen { max_tokens: 220, temperature: 0.6, top_p: 0.9, repeat_penalty: 1.1 };
-pub const SUMMARY: Gen = Gen { max_tokens: 110, temperature: 0.2, top_p: 0.9, repeat_penalty: 1.1 };
+pub const CHAT: Gen = Gen { max_tokens: 220, temperature: 0.6, top_p: 0.9, repeat_penalty: 1.1, background: false };
+pub const SUMMARY: Gen = Gen { max_tokens: 110, temperature: 0.2, top_p: 0.9, repeat_penalty: 1.1, background: false };
+pub const STUDY: Gen = Gen { max_tokens: 170, temperature: 0.2, top_p: 0.9, repeat_penalty: 1.1, background: true };
 
 /// Runs the model: messages in, the assistant's reply out.
 pub trait Engine: Send {
@@ -70,6 +91,8 @@ pub struct Brain {
     clouds: Mutex<Option<Arc<Clouds>>>,
     /// who wrote the last answer: "chatgpt", "claude", "grok" or "local" ("" before the first)
     last: Mutex<String>,
+    /// "Local only" in the settings: no AI on the internet is asked anything
+    local_only: AtomicBool,
 }
 
 /// The most an internet AI may write for one answer (its thinking included). Replies stay short (the
@@ -83,7 +106,7 @@ impl Brain {
         Arc::new(Self {
             path: Mutex::new(path), download: Mutex::new(None), threads: threads.unwrap_or((cpus / 2).max(2)), ctx,
             status: Mutex::new((status, None)), loader: Mutex::new(None), engine: Mutex::new(None),
-            clouds: Mutex::new(None), last: Mutex::new(String::new()),
+            clouds: Mutex::new(None), last: Mutex::new(String::new()), local_only: AtomicBool::new(false),
         })
     }
 
@@ -94,12 +117,21 @@ impl Brain {
     pub fn clouds(&self) -> Option<Arc<Clouds>> {
         self.clouds.lock().clone()
     }
+    pub fn set_local_only(&self, on: bool) {
+        self.local_only.store(on, Ordering::SeqCst);
+    }
+    pub fn local_only(&self) -> bool {
+        self.local_only.load(Ordering::SeqCst)
+    }
     /// Who wrote the last answer: "chatgpt", "claude", "grok", "local", or "" before the first.
     pub fn last_source(&self) -> String {
         self.last.lock().clone()
     }
     /// Who answers next if nothing fails: the first AI in the order that can be asked now.
     pub fn next_source(&self) -> String {
+        if self.local_only() {
+            return LOCAL.into();
+        }
         let Some(c) = self.clouds() else { return LOCAL.into() };
         let st = c.status();
         st.as_array().and_then(|a| a.iter().find(|v| v["id"] == LOCAL || v["state"] == "ready"))
@@ -218,7 +250,31 @@ impl Brain {
     /// An AI that can't answer (no key, no credit left, offline...) hands the question to the next one.
     /// Err = the brain on this PC failed while answering.
     pub fn reply(&self, user_text: &str, lang: &str, history: &[Value], memory: &[String]) -> Result<String, String> {
+        self.reply_with(user_text, lang, history, memory, &[])
+    }
+
+    /// The same, with what Ultron studied about the question (learn.rs). That is only ever read by the brain on this PC,
+    /// and a question about the owner's own files is answered here, whatever the order of the AIs.
+    pub fn reply_with(&self, user_text: &str, lang: &str, history: &[Value], memory: &[String], studied: &[Found]) -> Result<String, String> {
+        if self.local_only() || studied.iter().any(|f| f.own) {
+            return match self.local_unavailable(lang) {
+                Some(msg) => Ok(msg),
+                None => {
+                    *self.last.lock() = LOCAL.into();
+                    self.local_reply(user_text, lang, history, memory, studied)
+                }
+            };
+        }
         let clouds = self.clouds();
+        // earlier answers drawn from the owner's files, and their questions, stay here too
+        let mut public: Vec<Value> = vec![];
+        for h in history {
+            if h["action"] == crate::ultron::FROM_FILES {
+                public.pop();
+            } else {
+                public.push(h.clone());
+            }
+        }
         let order: Vec<String> = clouds.as_ref().map(|c| c.order().to_vec()).unwrap_or_else(|| vec![LOCAL.into()]);
         let mut why_not_local = None;
         for id in &order {
@@ -227,12 +283,12 @@ impl Brain {
                     Some(msg) => why_not_local = Some(msg),
                     None => {
                         *self.last.lock() = LOCAL.into();
-                        return self.local_reply(user_text, lang, history, memory);
+                        return self.local_reply(user_text, lang, history, memory, studied);
                     }
                 }
             } else if let Some(c) = &clouds {
                 // the internet AIs have room for the whole conversation and every memory
-                let messages = Self::messages(user_text, lang, history, memory, &Local::now());
+                let messages = Self::messages(user_text, lang, &public, memory, &Local::now());
                 if let Ok(text) = c.ask_one(id, &messages, CLOUD_TOKENS) {
                     *self.last.lock() = id.clone();
                     return Ok(Self::or_nothing(text.trim(), lang));
@@ -277,18 +333,24 @@ impl Brain {
     }
 
     /// The brain on this PC answers.
-    fn local_reply(&self, user_text: &str, lang: &str, history: &[Value], memory: &[String]) -> Result<String, String> {
+    fn local_reply(&self, user_text: &str, lang: &str, history: &[Value], memory: &[String], studied: &[Found]) -> Result<String, String> {
+        let _waiting = Waiting::new();
         let mut engine = self.engine.lock();
         let engine = engine.as_mut().ok_or("no engine")?;
         // too long for the model's memory: forget the oldest messages first, then the oldest saved memories
-        let (mut h, mut m) = (history, memory);
+        let (mut h, mut m, mut k) = (history, memory, studied);
         let text = loop {
-            let messages = Self::messages(user_text, lang, h, m, &Local::now());
+            let mut messages = Self::messages(user_text, lang, h, m, &Local::now());
+            if !k.is_empty() {
+                messages.insert(messages.len() - 1, Msg { role: "system", content: crate::learn::context(k, lang) });
+            }
             match engine.chat(&messages, &CHAT) {
                 Ok(text) => break text,
-                Err(e) if format!("{e:#}").contains(TOO_LONG) && (!h.is_empty() || !m.is_empty()) => {
+                Err(e) if format!("{e:#}").contains(TOO_LONG) && (!h.is_empty() || !m.is_empty() || !k.is_empty()) => {
                     if !h.is_empty() {
                         h = &h[h.len().min(2)..];
+                    } else if k.len() > 1 || m.is_empty() {
+                        k = &k[..k.len() - 1]; // best first
                     } else {
                         m = &m[..m.len() / 2]; // newest first: keeps the newer half
                     }
@@ -302,6 +364,9 @@ impl Brain {
     /// The first internet AI that answers, in the usual order (never the brain on this PC: designing a dashboard or
     /// using the PC is too much for it). Err: none can.
     pub fn ask_clouds(&self, messages: &[Msg], max_tokens: u32) -> Option<String> {
+        if self.local_only() {
+            return None;
+        }
         let c = self.clouds()?;
         c.order().iter().filter(|id| *id != LOCAL).find_map(|id| {
             let text = c.ask_one(id, messages, max_tokens).ok()?;
@@ -311,6 +376,9 @@ impl Brain {
     }
     /// The internet AI that would be asked now, if any.
     pub fn next_cloud(&self) -> Option<String> {
+        if self.local_only() {
+            return None;
+        }
         self.clouds()?.status().as_array()?.iter().find(|v| v["id"] != LOCAL && v["state"] == "ready")?["id"].as_str().map(String::from)
     }
 
@@ -321,7 +389,7 @@ impl Brain {
             .replace("{title}", if lang == "fr" { "monsieur" } else { "sir" });
         let messages = [Msg { role: "system", content: system },
                         Msg { role: "user", content: format!("Question: {question}\n\nSearch results:\n{context}") }];
-        if let Some(c) = self.clouds() {
+        if let Some(c) = self.clouds().filter(|_| !self.local_only()) {
             for id in c.order() {
                 if id == LOCAL {
                     break;
@@ -336,10 +404,31 @@ impl Brain {
             return None;
         }
         *self.last.lock() = LOCAL.into();
+        let _waiting = Waiting::new();
         let mut engine = self.engine.lock();
         let out = engine.as_mut()?.chat(&messages, &SUMMARY).ok()?;
         let out = out.trim();
         (!out.is_empty()).then(|| out.to_string())
+    }
+}
+
+impl Brain {
+    /// Training mode: the brain on this PC, and only it, writes a note. None: it gave way to a question of the owner.
+    pub fn study(&self, messages: &[Msg]) -> Option<Result<String, String>> {
+        if WAITING.load(Ordering::SeqCst) > 0 {
+            return None;
+        }
+        let mut engine = self.engine.lock();
+        match engine.as_mut()?.chat(messages, &STUDY) {
+            Err(e) if format!("{e:#}").contains(INTERRUPTED) => None,
+            r => Some(r.map_err(|e| format!("{e:#}"))),
+        }
+    }
+    /// Reads the usual instructions again, after the brain did something else.
+    pub fn warm(&self) {
+        if let Some(e) = self.engine.lock().as_mut() {
+            e.warm(&Self::messages("", "en", &[], &[], &Local::now()));
+        }
     }
 }
 

@@ -260,9 +260,20 @@ summaries follow the same order. The dashboard's AI window shows each AI's state
   picks for that kind of question.
 - Privacy: with a key saved, your messages, the conversation so far and your memories go to that company to get
   the answer (OpenAI, Anthropic or xAI; OpenAI is asked not to store it: `store: false`). Remove the keys to keep everything on this PC.
+- "Local only" (`local_only`, on by default): no cloud is asked anything, whatever keys are saved.
 - Not tested live: the real OpenAI, Anthropic and xAI servers (unreachable from where this was built). The requests and
   every error are tested against copies of their replies (`core/tests/ai_chain.rs`); the first real answer on your
   PC is the live test (**Test** button).
+
+### Training (`core/src/docs.rs`, `learn.rs`, `teacher.rs`, `ui/src/learn.rs`)
+
+- `docs.rs` turns files into text (PDF, Office, OpenDocument, EPUB, HTML, code). `learn.rs` is the store, `data\learn.db`: pieces of 850 characters found with
+  SQLite's full-text search, the notes, the subjects, the habits. `teacher.rs` is what Ultron does with it: the training thread, the clock, the habits, the phrases.
+- The model file is not fine-tuned. The local model writes a short note with English and French keywords for each piece; the 2 best pieces go before a question.
+- Notes are written in the background: the engine reads 64 tokens at a time and gives way as soon as a question waits (`brain::WAITING`).
+- Pieces of the owner's files are only ever given to the local model. Those answers, and their questions, are taken out of the history sent to a cloud.
+- A habit is one action (timer, music, app, weather…) seen 3 days within a narrow window, counted from the first activity of the day or by the clock.
+- `cargo test -p ultron-core --test learn` runs it all with a pretend model and internet; add `-- --ignored` to read the real guides.
 
 ## Try it
 

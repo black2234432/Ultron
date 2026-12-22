@@ -43,6 +43,10 @@ const LOCKED_OK: &[&str] = &[
 
 pub use crate::router::{is_briefing, strip_wake};
 
+#[path = "teacher.rs"]
+mod teacher;
+pub use teacher::{Seen, Teacher, FROM_FILES};
+
 #[derive(Clone)]
 struct Timer {
     label: String,
@@ -143,6 +147,8 @@ pub struct Ultron {
     /// the dashboard's own look (skin.rs)
     skin: Skin,
     designing: AtomicBool,
+    /// training mode, what he studied and the owner's habits (teacher.rs, learn.rs)
+    teacher: Teacher,
 }
 
 fn arg_str(args: &[Value], i: usize) -> String {
@@ -173,7 +179,8 @@ impl Ultron {
         let settings = Settings::load(root)?;
         let defaults: Map<String, Value> = json!({
             "speak": settings.bool("ui.speak_replies", true), "sounds": true, "briefing": true,
-            "phone_briefing": false, "brief_time": "07:30", "use_pc": false, "lock_on_start": settings.bool("security.lock_on_start", false),
+            "phone_briefing": false, "brief_time": "07:30", "use_pc": false,
+            "local_only": true, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
         }).as_object().unwrap().clone();
         let prefs = Prefs::new(root.join("data").join("prefs.json"), defaults);
         let store = Storage::open(&root.join("data").join("ultron.db"))?;
@@ -220,6 +227,8 @@ impl Ultron {
         // ChatGPT first, then Claude when ChatGPT's credit is used up, then the brain on this PC (ai: in settings.yaml)
         let clouds = Clouds::new(root, &cfg("ai"), http.clone());
         brain.set_clouds(clouds.clone());
+        brain.set_local_only(prefs.get_bool("local_only"));
+        let teacher = Teacher::new(root)?;
         Ok(Arc::new_cyclic(|me: &Weak<Ultron>| {
             let w0 = me.clone();
             clouds.on_notice(Box::new(move |_, sentence| if let Some(u) = w0.upgrade() {
@@ -251,7 +260,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
-            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false),
+            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), teacher,
         }}))
     }
 
@@ -275,6 +284,7 @@ impl Ultron {
         std::thread::Builder::new().name("due".into()).spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(2));
             me.check_due();
+            me.learn_tick();
         }).ok();
         if self.store.messages_after(0, 1).is_empty() {
             let hello = briefing::salute("en", &Local::now()).trim_end_matches('.').to_string();
@@ -493,6 +503,9 @@ impl Ultron {
         if self.live.lock().locked && !LOCKED_OK.contains(&method) {
             return Ok(err("locked"));
         }
+        if let Some(v) = method.starts_with("learn_").then(|| self.learn_call(method, args)).flatten() {
+            return Ok(v);
+        }
         Ok(match method {
             "get_state" => {
                 self.ui_ready.get_or_init(|| self.born.elapsed().as_secs_f64() * 1000.0);
@@ -686,6 +699,7 @@ impl Ultron {
             "system": system,
             "speak": self.prefs.get_bool("speak"),
             "sounds": self.prefs.get_bool("sounds"),
+            "training": if locked { json!({"on": false}) } else { self.learn_state() },
             "skin": self.skin.rev(),
             "designing": self.designing.load(Ordering::SeqCst),
             "hands": {"on": self.hands.running(), "asking": self.hands.asking(), "step": if locked { String::new() } else { self.hands.step() }},
@@ -707,7 +721,7 @@ impl Ultron {
                 v["model"] = json!(self.brain.model_name());
             }
         }
-        json!({"order": list, "source": self.brain.last_source(), "next": self.brain.next_source()})
+        json!({"order": list, "source": self.brain.last_source(), "next": self.brain.next_source(), "local_only": self.brain.local_only()})
     }
 
     /// One short question to one AI, now, even if it was skipped for a while: does its key work, is there credit?
@@ -913,7 +927,8 @@ impl Ultron {
         let bare = strip_wake(text);
         let mut lang = detect_lang(if bare.is_empty() { text } else { &bare });
         self.store.add_message("user", text, source, None, lang);
-        let own = self.hands_reply(&bare, lang).or_else(|| self.skin_reply(&bare, lang));
+        *self.teacher.spoke.lock() = now();
+        let own = self.hands_reply(&bare, lang).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang));
         let routed = if own.is_some() { None } else { router::route(text, self) };
         let (reply, action, silent) = match (own, routed) {
             (Some((reply, action)), _) => (reply, Some(action.to_string()), false),
@@ -930,11 +945,14 @@ impl Ultron {
                         h["text"] = json!(s.chars().take(500).collect::<String>() + "…");
                     }
                 }
-                let reply = self.brain.reply(&bare, lang, &history, &self.store.memories(30)).unwrap_or_else(|e| ts(lang,
+                let studied = self.teacher.learn.find(&bare, 2);
+                let reply = self.brain.reply_with(&bare, lang, &history, &self.store.memories(30), &studied).unwrap_or_else(|e| ts(lang,
                     format!("Something went wrong in my brain, sir: {e}"), format!("Un problème est survenu dans mon cerveau, monsieur : {e}")));
-                (reply, None, false)
+                let from = if studied.iter().any(|f| f.own) { Some(FROM_FILES) } else if !studied.is_empty() && self.brain.last_source() == "local" { Some("from my studies") } else { None };
+                (reply, from.map(String::from), false)
             }
         };
+        self.noticed(&bare, action.as_deref(), lang);
         let id = self.store.add_message("ultron", &reply, "typed", action.as_deref(), lang);
         json!({"ok": true, "id": id, "reply": reply, "lang": lang, "action": action, "silent": silent})
     }
@@ -995,6 +1013,10 @@ impl Ultron {
     }
 
     fn needs_cloud(&self, lang: &str) -> String {
+        if self.brain.local_only() {
+            return t(lang, "That needs an AI on the internet, sir, and \"Local only\" is on so that nothing leaves this PC. You can turn it off in the settings.",
+                     "Il faut une IA en ligne pour cela, monsieur, et « Local only » est activé pour que rien ne quitte ce PC. Vous pouvez le désactiver dans les réglages.").into();
+        }
         t(lang, "I need one of my internet AIs for that, sir, and none can answer now. Add a key or check them with the AI button at the top.",
           "Il me faut une de mes IA en ligne pour cela, monsieur, et aucune ne peut répondre. Ajoutez une clé ou vérifiez-les avec le bouton IA en haut.").into()
     }
@@ -1066,6 +1088,7 @@ impl Ultron {
             skin::Ask::Show(id) => done(self.skin.hide(id, false), ts(lang, format!("The {} is back, sir.", card(id)), format!("La {} est de retour, monsieur.", card(id)))),
             skin::Ask::Design => {
                 if self.brain.next_cloud().is_none() {
+                    if self.brain.local_only() { return Some((self.needs_cloud(lang), "dashboard")) }
                     return Some((say("Designing needs one of my internet AIs, sir, and none can answer now. By myself I can change the colour, hide or show a card, and undo.",
                                      "Pour créer un design, il me faut une de mes IA en ligne, monsieur, et aucune ne peut répondre. Seul, je peux changer la couleur, masquer ou afficher une carte, et annuler."), "dashboard"));
                 }
@@ -1211,6 +1234,12 @@ impl Ultron {
         }
         if !self.prefs.set(key, value) {
             return with(err("bad_value"));
+        }
+        if key == "local_only" {
+            self.brain.set_local_only(self.prefs.get_bool("local_only"));
+        }
+        if key == "study_on" || key == "study_time" {
+            self.study_changed();
         }
         if (key == "phone_briefing" || key == "brief_time") && self.prefs.get_bool("phone_briefing") {
             // set up after today's time: start tomorrow rather than right now

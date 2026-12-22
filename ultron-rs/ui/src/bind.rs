@@ -659,6 +659,8 @@ fn render_ai(st: &Value) {
     let focused = doc().active_element().and_then(|e| data(&e, "id"));
     let next = st.str("next");
     list.set_inner_html(&st.list("order").iter().enumerate().map(|(i, a)| ai_row(a, i, &next)).collect::<String>());
+    set_text("#aimHint", if st.on("local_only") { "LOCAL ONLY IS ON · ONLY THE BRAIN ON THIS PC ANSWERS · TURN IT OFF IN SETTINGS TO USE YOUR KEYS" }
+             else { "KEYS STAY ON THIS PC (SECRETS\\AI.JSON) · WITH A KEY, YOUR MESSAGES AND MEMORIES GO TO THAT AI" });
     for i in all_in(&list, ".sp-input") {
         let id = data(&i, "id").unwrap_or_default();
         if let Some((_, v)) = typing.iter().find(|(k, v)| *k == id && !v.is_empty()) {
@@ -867,6 +869,7 @@ pub fn bind_ui() {
     bind_settings();
     bind_ai();
     crate::skin::bind();
+    crate::learn::bind();
     on("#bar", "click", |_| spawn(expand(true)));
     on("#orb", "click", |_| {
         if body_has("speaking") {
@@ -1014,6 +1017,10 @@ pub fn bind_ui() {
         }
         if body_has("setm-open") {
             if esc_key { close_settings(); }
+            return;
+        }
+        if body_has("lrn-open") {
+            if esc_key { crate::learn::close(); }
             return;
         }
         if body_has("aim-open") {

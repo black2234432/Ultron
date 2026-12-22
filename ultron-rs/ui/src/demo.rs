@@ -38,6 +38,7 @@ pub struct Demo {
     prefs: Value,
     /// the designs, the last one is on
     skins: Vec<Value>,
+    learn: Value,
     rev: i64,
 }
 
@@ -120,8 +121,16 @@ impl Demo {
             gc_at: 0.0,
             ai: (false, false, false),
             prefs: json!({"speak": true, "sounds": true, "briefing": true, "phone_briefing": true, "brief_time": "07:30",
-                          "lock_on_start": false, "autostart": true, "use_pc": false}),
+                          "lock_on_start": false, "autostart": true, "use_pc": false,
+                          "local_only": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true}),
             skins: vec![no_skin()],
+            learn: json!({"bits": 214, "notes": 131, "now": {"on": false}, "last": {"stop": now - 30000.0, "pages": 21, "notes": 96},
+                "docs": [{"id": 3, "own": true, "title": "Projet Atlas.docx", "bits": 14, "notes": 14}, {"id": 2, "own": true, "title": "Blender donut course.pdf", "bits": 62, "notes": 41},
+                         {"id": 1, "own": true, "title": "main.rs", "bits": 9, "notes": 9}, {"id": 4, "own": false, "title": "Blender · bevel", "bits": 5, "notes": 5}],
+                "subjects": [{"id": "design", "name": "Design", "on": true}, {"id": "3d", "name": "3D modelling", "on": true}, {"id": "blender", "name": "Blender", "on": true},
+                             {"id": "vscode", "name": "VS Code", "on": true}, {"id": "coding", "name": "Coding", "on": false}, {"id": "Figma", "name": "Figma", "on": true, "own": true}],
+                "routines": [{"id": 1, "what": "set a 25 minute timer", "when": "4 min after you start your day", "state": "on", "times": 6},
+                             {"id": 2, "what": "Open VS Code", "when": "around 09:10", "weekdays": true, "state": "ask"}]}),
             rev: 1,
         }
     }
@@ -192,7 +201,7 @@ impl Demo {
                                          "device": "LAPTOP-ULTRON", "art": "", "duration": 337000, "progress": progress}) }
                      else { json!({"connected": false}) },
             "volume": {"level": self.vol, "muted": self.muted},
-            "skin": self.rev, "designing": false,
+            "skin": self.rev, "designing": false, "training": self.learn["now"],
             "hands": match param("hands").as_deref() {
                 Some("ask") => json!({"on": true, "asking": true, "step": "Sir, may I press \"Send\" in \"Mail\"?"}),
                 Some(_) => json!({"on": true, "asking": false, "step": "type \"Dear Karim\" in document \"Message\""}),
@@ -480,6 +489,32 @@ impl Demo {
                     self.rev += 1;
                 }
                 json!({"ok": had})
+            }
+            m if m.starts_with("learn_") => {
+                let id = arg(0);
+                let mut r = json!({"ok": true});
+                match m {
+                    "learn_start" => self.learn["now"] = json!({"on": true, "step": "Studying: Blender · extrude faces", "left": 2400}),
+                    "learn_stop" => self.learn["now"] = json!({"on": false}),
+                    "learn_add" => {
+                        let n = self.learn.list("docs").len() + 10;
+                        self.learn["docs"].as_array_mut().unwrap().insert(0, json!({"id": n, "own": true, "title": "<b>notes</b>.pdf", "bits": 12, "notes": 0}));
+                        r = json!({"ok": true, "added": 1, "bad": [{"name": "photo.png", "why": "no_text"}]});
+                    }
+                    "learn_forget" => self.learn["docs"].as_array_mut().unwrap().retain(|d| d["id"] != id),
+                    "learn_routine" | "learn_subject" => {
+                        let list = self.learn[if m == "learn_routine" { "routines" } else { "subjects" }].as_array_mut().unwrap();
+                        if arg(1).is_null() { list.retain(|d| d["id"] != id) }
+                        else if let Some(x) = list.iter_mut().find(|d| d["id"] == id) {
+                            if m == "learn_routine" { x["state"] = json!(if arg(1) == true { "on" } else { "off" }) } else { x["on"] = arg(1) }
+                        } else { list.push(json!({"id": id, "name": id, "on": true, "own": true})) }
+                    }
+                    "learn_wipe" => { self.learn["docs"] = json!([]); self.learn["routines"] = json!([]); self.learn["bits"] = json!(0); }
+                    _ => {}
+                }
+                r["learn"] = self.learn.clone();
+                r["learn"]["settings"] = self.settings();
+                r
             }
             "settings_get" => self.settings(),
             "settings_set" => {

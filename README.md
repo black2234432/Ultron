@@ -121,12 +121,39 @@ credit left, sir. Claude answers from now on."). The **Test** button checks a ke
 in `config\settings.yaml` (`ai.order`). The keys stay in `secrets\ai.json` on this laptop; with a key saved, your
 messages go to that company to get the answer.
 
+**"Local only" is on when you install Ultron** (Settings, first line): no online AI is asked anything, even with a key saved. Turn it off to use
+your keys. Questions about your own files are always answered on this laptop, whatever this setting says.
+
+## Training: Ultron learns from your files and your habits
+
+Click the **graduation cap** at the top of the dashboard.
+
+- **Add files / Folder:** PDF, Word, PowerPoint, Excel, OpenDocument, e-books, web pages, text and code (60 MB each at most). Ultron can answer from them at once
+  ("What is the budget in my Atlas file?"). Pictures, videos, scanned PDFs and `.blend` files have no text to read.
+- **What to study:** Design, 3D modelling, Coding, Blender, VS Code, and any subject you add. With *Read public guides on the internet* on, he reads about
+  55 pages (the Blender manual, Wikipedia, MDN, the VS Code, Rust and Python guides). For your own subjects he searches the web for the name you typed.
+- **When:** *Start training now*, or every day at a time you choose, for 30 minutes to 8 hours. Leave the PC on and plugged in: Ultron can't wake it, and
+  he stops under 40 % of battery. You can still talk to him: he pauses at once and goes on later.
+- **Your habits:** what you ask on this PC three days at about the same time (or at the start of your day) becomes a habit, and he does it by himself, for
+  example your morning timer. Say **"stop doing that"** and he never does it again. For an app you open every day, he asks first: switch it on in the list.
+- **Undo the last training**, remove one file, or **Forget everything**.
+
+In the chat: "start training mode", "train every night at 2 am", "learn about lighting in Blender", "what have you learned?", "forget your last training"
+(and in French: « lance le mode entraînement », « entraîne-toi chaque nuit à 2 h »…).
+
+**What training really is.** The AI's model file doesn't change: that needs a big graphics card. Ultron reads, writes his own notes, and looks them up when you ask
+something. He knows more, but he doesn't become a cleverer AI. Knowing Blender's manual also doesn't let him use Blender with the mouse; that is "use my PC", below.
+
+**What stays here.** Your files, his notes and your habits are only in `data\learn.db` on this laptop. For habits he notes what you ask and which program is in front: never
+what you type, what is on the screen or window titles. Turn it off with *Notice what I do every day*. The internet is only used to download public pages, and to
+search the names of subjects you add. If you ask from your phone, the answer goes through Telegram, like every message there.
+
 ## Ultron uses your PC when you ask
 
 Say or type **"use my PC to…"** ("utilise mon PC pour…"). Ultron shrinks to the bar and then, one step at a time, looks at the window in
 front, opens apps and pages, clicks and types. The bar shows each step. He tells you when it's done (on your phone if you asked from there).
 
-- **It needs an online AI** (ChatGPT, Claude or Grok, see above): the brain on this laptop is too small for it. Each step is one question to that AI, so
+- **It needs an online AI** and *Local only* turned off (ChatGPT, Claude or Grok, see above): the brain on this laptop is too small for it. Each step is one question to that AI, so
   a task costs more than a chat answer. At most 30 steps or 8 minutes.
 - **What the AI sees:** the names of buttons and fields and the text of the window in front, as Windows gives them to screen readers. No pictures, and
   never what is in a password field. Close what is private first.
@@ -141,7 +168,7 @@ Windows that run as administrator, and some games and apps that tell screen read
 ## Change the dashboard by asking
 
 - **Without any AI:** colours (red, blue, green, purple, pink, orange, yellow, gold, cyan, white, or `#12ab9f`), hiding and showing cards ("hide the calendar card"), "undo" and "reset the dashboard".
-- **With an online AI:** anything else, for example "make the dashboard look like a spaceship" or "add a widget with rings for CPU and RAM". It takes a minute or two.
+- **With an online AI** (*Local only* turned off): anything else, for example "make the dashboard look like a spaceship" or "add a widget with rings for CPU and RAM". It takes a minute or two.
 - **You can paste a component** (React Bits for example): "change the dashboard with this component:" and the code. Ultron never runs that code; the AI
   rebuilds its look with CSS, so some effects won't be exactly the same.
 - After each change: **Keep** or **Undo**. The last 20 designs can be undone. If a design hides the chat, the old one comes back by itself. *Settings → Reset the dashboard design* always works.

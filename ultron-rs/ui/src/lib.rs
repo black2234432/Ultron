@@ -6,6 +6,7 @@ mod bind;
 mod crystal;
 mod demo;
 mod hud;
+mod learn;
 mod lock;
 mod render;
 mod skin;

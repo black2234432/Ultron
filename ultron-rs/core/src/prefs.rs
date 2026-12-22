@@ -4,7 +4,8 @@ use serde_json::{Map, Value};
 use std::path::PathBuf;
 
 pub const KEYS: &[(&str, &str)] = &[("speak", "bool"), ("sounds", "bool"), ("briefing", "bool"),
-    ("phone_briefing", "bool"), ("brief_time", "str"), ("lock_on_start", "bool"), ("use_pc", "bool")];
+    ("phone_briefing", "bool"), ("brief_time", "str"), ("lock_on_start", "bool"), ("use_pc", "bool"),
+    ("local_only", "bool"), ("watch", "bool"), ("study_on", "bool"), ("study_time", "str"), ("study_minutes", "int"), ("study_web", "bool")];
 
 pub struct Prefs {
     path: PathBuf,
@@ -50,10 +51,11 @@ impl Prefs {
         let Some((_, kind)) = KEYS.iter().find(|(k, _)| *k == key) else { return false };
         let value = match (*kind, &value) {
             ("bool", Value::Bool(_)) => value,
-            ("str", Value::String(s)) if key == "brief_time" => match clean_time(s) {
+            ("str", Value::String(s)) if key == "brief_time" || key == "study_time" => match clean_time(s) {
                 Some(t) => Value::String(t),
                 None => return false,
             },
+            ("int", Value::Number(n)) if n.as_i64().is_some_and(|n| (10..=480).contains(&n)) => value,
             _ => return false,
         };
         self.mark(key, value);

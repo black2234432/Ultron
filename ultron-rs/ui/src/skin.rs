@@ -55,7 +55,7 @@ pub fn update(s: &Value) {
 
 /// A window is open over the dashboard: not the moment to look what is visible.
 fn busy_screen() -> bool {
-    ["locked", "setm-open", "aim-open", "spm-open", "tgm-open", "gcm-open", "vid-open"].iter().any(|c| body_has(c))
+    ["locked", "lrn-open", "setm-open", "aim-open", "spm-open", "tgm-open", "gcm-open", "vid-open"].iter().any(|c| body_has(c))
 }
 
 async fn load() {

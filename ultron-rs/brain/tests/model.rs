@@ -56,6 +56,38 @@ fn a_real_model_answers() {
     assert_eq!(brain.status(), "ready", "{:?}", brain.error());
 }
 
+/// Training mode with a real model: a note is written, a question interrupts the next one, and a file is used to answer.
+#[test]
+fn a_real_model_studies_and_gives_way() {
+    let Some(path) = model() else { return };
+    let brain = Brain::new(path, Some(4), 2048);
+    brain.load(Box::new(ultron_brain::load));
+    let text = "The Atlas project is run by Karim. Its budget is 1200 dirhams. The first meeting is on Monday at 10:00 in Rabat, \
+                in the library. Everyone brings a laptop and the signed form. The second meeting is online, two weeks later.";
+    let pages = ultron_core::learn::note_messages("atlas.txt", text);
+    let t = Instant::now();
+    let note = brain.study(&pages).expect("nobody is asking anything").expect("a note");
+    println!("[model] note in {:.1}s: {note:?}", t.elapsed().as_secs_f32());
+    assert!(note.len() > 40);
+
+    let long = ultron_core::learn::note_messages("long.txt", &text.repeat(8));
+    let (waited, answer) = std::thread::scope(|s| {
+        let studying = s.spawn(|| brain.study(&long));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let t = Instant::now();
+        let found = [ultron_core::learn::Found { title: "atlas.txt".into(), text: text.into(), own: true }];
+        let answer = brain.reply_with("What is the budget of the Atlas project?", "en", &[], &[], &found).unwrap();
+        let waited = t.elapsed().as_secs_f32();
+        assert!(studying.join().unwrap().is_none(), "the study didn't give way");
+        (waited, answer)
+    });
+    println!("[model] answered in {waited:.1}s while studying: {answer:?}");
+    // (the small model used on GitHub isn't asked to be right)
+    if std::env::var_os("ULTRON_TEST_SMART").is_some() {
+        assert!(answer.replace([',', ' '], "").contains("1200"), "{answer}");
+    }
+}
+
 #[test]
 fn a_missing_or_broken_file_is_a_clear_error() {
     let dir = std::env::temp_dir().join("ultron-brain-test");

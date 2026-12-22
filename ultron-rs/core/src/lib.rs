@@ -4,12 +4,14 @@ pub mod autostart;
 pub mod brain;
 pub mod briefing;
 pub mod cloud;
+pub mod docs;
 pub mod gcal;
 pub mod guard;
 pub mod hands;
 #[cfg(windows)]
 mod hands_win;
 pub mod i18n;
+pub mod learn;
 pub mod listen;
 pub mod net;
 pub mod oauth;

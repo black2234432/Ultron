@@ -451,6 +451,16 @@ fn main() {
                     let _ = if hide { w.hide() } else { w.show() };
                 }
             }));
+            // the training window: Windows' own dialog to choose files or a folder
+            #[cfg(windows)]
+            {
+                let handle = app.handle().clone();
+                core.set_picker(Box::new(move |folder| {
+                    let d = rfd::FileDialog::new().set_title("What should Ultron learn from?");
+                    let d = match window(&handle) { Some(w) => d.set_parent(&w), None => d };
+                    if folder { d.pick_folder().into_iter().collect() } else { d.pick_files().unwrap_or_default() }
+                }));
+            }
             core.start_background();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Ultron")

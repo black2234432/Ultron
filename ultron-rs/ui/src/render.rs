@@ -22,6 +22,7 @@ pub fn render_all(s: &Value) {
     render_links(s);
     crate::skin::update(s);
     crate::skin::hands(s);
+    crate::learn::update(s);
 }
 
 /// Redraw `sel` only when `sig` changed.

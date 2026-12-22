@@ -34,6 +34,8 @@
       <span class="chip clock" id="clock">--</span>
     </div>
     <div class="win-btns">
+      <button class="round glass" id="btnLearn" title="Training · Entraînement">
+        <svg viewBox="0 0 24 24"><path d="M12 5L2.5 9.5 12 14l9.5-4.5z"/><path d="M6.5 11.6v4.2c1.5 1.4 3.4 2.1 5.5 2.1s4-.7 5.5-2.1v-4.2M21.5 9.5v5.2"/></svg></button>
       <button class="round glass" id="btnSettings" title="Settings · Réglages">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg></button>
       <button class="round glass" id="btnLock" title="Lock">
@@ -307,6 +309,7 @@
     <h1>SETTINGS</h1>
     <p>RÉGLAGES · SAVED ON THIS PC</p>
     <div class="set-list">
+      <label class="set-row" data-key="local_only" for="set_local_only"><span><b>Local only</b><small>Only the brain on this PC answers: ChatGPT, Claude and Grok are never asked. “Use my PC to…” and free designs need this off.</small></span><input type="checkbox" id="set_local_only"><i class="switch"></i></label>
       <label class="set-row" data-key="autostart" for="set_autostart"><span><b>Start with Windows</b><small>Ultron waits in the top bar when you log in.</small></span><input type="checkbox" id="set_autostart"><i class="switch"></i></label>
       <label class="set-row" data-key="briefing" for="set_briefing"><span><b>Daily briefing</b><small>First time you open the dashboard each day: weather, agenda, objectives.</small></span><input type="checkbox" id="set_briefing"><i class="switch"></i></label>
       <label class="set-row" data-key="phone_briefing" for="set_phone_briefing"><span><b>Briefing on your phone</b><small>Sent by Telegram every morning at <input class="set-time" id="setTime" type="time" value="07:30">.</small></span><input type="checkbox" id="set_phone_briefing"><i class="switch"></i></label>
@@ -322,6 +325,44 @@
     </div>
     <div class="sp-more set-more"><button class="vid-forget" id="setmData" type="button">Open my data folder</button>
       <button class="vid-forget" id="setmSkin" type="button">Reset the dashboard design</button></div>
+  </div>
+</div>
+
+<!-- ============ TRAINING: the owner's files, what to study, when, and his habits ============ -->
+<div id="lrm" class="setup-modal">
+  <div class="glass lock-card lr-card" id="lrmCard">
+    <header><h1>TRAINING</h1><p>ENTRAÎNEMENT · EVERYTHING STAYS ON THIS PC</p></header>
+    <div class="lr-top">
+      <button class="vbtn primary" id="lrGo" type="button">Start training now</button>
+      <div class="lr-state"><b id="lrNow"></b><div id="lrBar"><i></i></div><small id="lrCount"></small></div>
+    </div>
+    <div class="lr-cols">
+      <section>
+        <h4>Your files</h4>
+        <div class="lr-add"><button class="vbtn" id="lrAdd" type="button">+ Add files</button><button class="vbtn" id="lrFolder" type="button">+ Folder</button></div>
+        <div class="lr-list" id="lrDocs"></div>
+        <small id="lrWeb"></small>
+      </section>
+      <section>
+        <h4>What to study</h4>
+        <div class="lr-chips" id="lrSubjects"></div>
+        <input class="sp-input" id="lrNew" maxlength="60" placeholder="Add a subject, then Enter" autocomplete="off" spellcheck="false">
+        <label class="lr-opt" for="lrInternet"><input type="checkbox" id="lrInternet" data-key="study_web"><i class="switch"></i><span>Read public guides on the internet</span></label>
+        <h4>When</h4>
+        <label class="lr-opt" for="lrDaily"><input type="checkbox" id="lrDaily" data-key="study_on"><i class="switch"></i><span>Every day at
+          <input class="set-time" type="time" data-key="study_time" aria-label="Start time"> for
+          <select data-key="study_minutes" aria-label="How long"><option value="30">30 min</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="480">8 hours</option></select></span></label>
+        <small>Leave the PC on and plugged in: he can't wake it up.</small>
+      </section>
+      <section>
+        <h4>Your habits</h4>
+        <label class="lr-opt" for="lrWatch"><input type="checkbox" id="lrWatch" data-key="watch"><i class="switch"></i><span>Notice what I do every day</span></label>
+        <div class="lr-list" id="lrHabits"></div>
+      </section>
+    </div>
+    <p class="err" id="lrErr"></p>
+    <div class="lr-foot"><button class="vid-forget" id="lrUndo" type="button">Undo the last training</button><button class="vid-forget" id="lrWipe" type="button">Forget everything</button>
+      <button class="vbtn" id="lrClose" type="button">Close</button></div>
   </div>
 </div>
 

@@ -86,6 +86,8 @@ fn kit(answers: &[&str]) -> Kit {
         }),
         esc: || false,
     });
+    u.prefs().set("local_only", json!(false));
+    u.brain().set_local_only(false);
     Kit { _dir: dir, u, gpt, log }
 }
 
