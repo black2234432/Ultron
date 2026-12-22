@@ -405,7 +405,7 @@ body.mode-bar #vid { display: none !important; }
 
 /* ---------- step 6: now playing + volume strip, Spotify connection ---------- */
 .np { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; margin-top: 12px; height: 52px;
-  padding: 0 16px 0 7px; width: min(560px, 100%); }
+  padding: 0 16px 0 7px; width: min(610px, 100%); }
 .np-art { width: 38px; height: 38px; flex: none; border-radius: 50%; display: grid; place-items: center; color: var(--red-hi);
   background: radial-gradient(circle at 50% 60%, rgba(255,40,40,.3), rgba(40,0,0,.6) 70%) center / cover no-repeat;
   box-shadow: inset 0 1px 1px rgba(255,255,255,.25), 0 0 16px rgba(255,0,0,.25); border: 1px solid rgba(255,90,90,.35); }
@@ -431,10 +431,17 @@ body.mode-bar #vid { display: none !important; }
 .np-sep { width: 1px; height: 22px; background: rgba(255,255,255,.12); flex: none; }
 .np-mute .x { display: none; }
 .np.muted .np-mute .x { display: block; } .np.muted .np-mute .w { display: none; } .np.muted .np-mute { color: var(--red-hi); }
-#npVol { -webkit-appearance: none; appearance: none; width: 92px; height: 4px; border-radius: 4px; flex: none; cursor: pointer; outline: none;
-  background: linear-gradient(90deg, var(--red) 0 var(--v, 50%), rgba(255,255,255,.14) var(--v, 50%) 100%); }
-#npVol::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px var(--red); }
-#npVol:disabled { opacity: .35; cursor: default; }
+/* the volume: bars that rise in a wake behind the finger (ui/src/wake.rs, after React Bits' WakeSlider) */
+.wake { display: flex; align-items: center; gap: 2px; width: 142px; height: 100%; flex: none; border-radius: 10px; outline: none;
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.wake:active { cursor: grabbing; }
+.wake:focus-visible { box-shadow: 0 0 0 1px rgba(255,90,90,.5); }
+.wake[aria-disabled="true"] { opacity: .35; pointer-events: none; }
+.wake-bar { flex: 1 1 0; min-width: 0; height: 8px; border-radius: 99px; background: rgba(255,255,255,.14); pointer-events: none;
+  transition: background-color .12s ease; }
+.wake-bar.on { background: var(--red); }
+.np.muted .wake-bar.on { background: rgba(255,40,40,.38); }
+@media (max-width: 1250px) { .wake { width: 96px; gap: 1px; } } /* leave room for the song's name */
 .np-pct { width: 34px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; flex: none; }
 .np-prog { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: linear-gradient(90deg, #7a0000, var(--red), #ff8080);
   box-shadow: 0 0 8px var(--red-glow); transition: width 1s linear; }

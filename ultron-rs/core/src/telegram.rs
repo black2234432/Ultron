@@ -11,7 +11,7 @@
 //! The token stays in secrets\telegram.json (the same file as the Python version).
 use crate::net::{Http, Req};
 use crate::storage::now;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Condvar, Mutex, RwLock};
 use regex::Regex;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -87,6 +87,9 @@ pub struct Telegram {
     pub autostart: AtomicBool,
     /// true in tests: notify() sends right away instead of in the background
     pub sync_notify: AtomicBool,
+    /// how many messages have been handled, their reply sent
+    turns: Mutex<u64>,
+    turn_done: Condvar,
 }
 
 impl Telegram {
@@ -101,6 +104,7 @@ impl Telegram {
             stop: Arc::new(AtomicBool::new(false)), running: AtomicBool::new(false),
             on_message: RwLock::new(Box::new(|_| None)), on_stranger: RwLock::new(Box::new(|_| {})),
             autostart: AtomicBool::new(true), sync_notify: AtomicBool::new(false),
+            turns: Mutex::new(0), turn_done: Condvar::new(),
         })
     }
 
@@ -348,8 +352,21 @@ impl Telegram {
             if self.handle(&u["message"]) {
                 n += 1;
             }
+            *self.turns.lock() += 1;
+            self.turn_done.notify_all();
         }
         Ok(n)
+    }
+
+    /// The message being handled now (asked while answering it).
+    pub fn this_turn(&self) -> u64 {
+        *self.turns.lock() + 1
+    }
+
+    /// Waits until that message got its reply, so a quick result never arrives before "One moment, sir".
+    pub fn wait_for_reply(&self, turn: u64) {
+        let mut turns = self.turns.lock();
+        self.turn_done.wait_while_for(&mut turns, |done| *done < turn, Duration::from_secs(20));
     }
 
     fn handle(&self, msg: &Value) -> bool {

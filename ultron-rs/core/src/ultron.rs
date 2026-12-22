@@ -713,7 +713,7 @@ impl Ultron {
 
     // ------------------------------------------------------------------ web search (step 7)
     /// Runs on its own thread: search, let the brain read the snippets, then say the answer.
-    fn run_search(&self, sid: i64, query: &str, lang: &str, phone: bool) {
+    fn run_search(&self, sid: i64, query: &str, lang: &str, phone: Option<u64>) {
         let t0 = now();
         let mut sources: Vec<Value> = Vec::new();
         let found = self.web.read().search(query, lang);
@@ -730,16 +730,17 @@ impl Ultron {
             }
             Err(e) => ("error", match e.code.as_str() {
                 "no_results" => ts(lang, format!("I found nothing about {query}, sir."), format!("Je n'ai rien trouvé sur « {query} », monsieur.")),
-                "missing" => t(lang, "Web search isn't installed yet, sir. Please run setup.bat again.",
-                               "La recherche web n'est pas encore installée, monsieur. Relancez setup.bat.").into(),
+                "missing" => t(lang, "Web search isn't installed yet, sir. Please run ultron.exe --setup.",
+                               "La recherche web n'est pas encore installée, monsieur. Lancez ultron.exe --setup.").into(),
                 _ => t(lang, "I can't reach the internet right now, sir.", "Je n'arrive pas à joindre Internet pour le moment, monsieur.").into(),
             }),
         };
         let action = if status == "done" { format!("web · {} sources", sources.len()) } else { "web search".into() };
         self.store.add_message("ultron", &answer, "system", Some(&action), lang);
         self.store.log("search", query);
-        if phone {
-            // asked from the phone: the answer goes back there, the laptop stays quiet
+        if let Some(turn) = phone {
+            // asked from the phone: the answer goes back there (after "One moment, sir"), the laptop stays quiet
+            self.phone.wait_for_reply(turn);
             self.phone.notify(&answer);
         } else {
             self.push_event(json!({"type": "search_done", "text": answer, "lang": lang, "id": sid,
@@ -1539,7 +1540,8 @@ impl Context for Ultron {
         }
         let Some(me) = self.me.upgrade() else { return err("disabled") };
         let sid = self.store.add_search(query, lang);
-        let (q, l, phone) = (query.to_string(), lang.to_string(), from_phone_now());
+        let (q, l) = (query.to_string(), lang.to_string());
+        let phone = from_phone_now().then(|| self.phone.this_turn());
         if std::thread::Builder::new().name("web-search".into()).spawn(move || me.run_search(sid, &q, &l, phone)).is_err() {
             return err("disabled");
         }

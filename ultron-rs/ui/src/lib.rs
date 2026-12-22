@@ -10,6 +10,7 @@ mod lock;
 mod render;
 mod talk;
 mod util;
+mod wake;
 
 use wasm_bindgen::prelude::*;
 

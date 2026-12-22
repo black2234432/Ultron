@@ -32,6 +32,8 @@ struct Tg {
     offline: bool,
     next_id: i64,
     valid: Vec<String>,
+    /// a slow connection for the "one moment" reply
+    slow_ack: bool,
 }
 
 /// Answers like api.telegram.org.
@@ -40,7 +42,7 @@ struct FakeTelegram(Arc<Mutex<Tg>>);
 
 impl Default for FakeTelegram {
     fn default() -> Self {
-        Self(Arc::new(Mutex::new(Tg { calls: vec![], updates: vec![], offline: false, next_id: 100, valid: vec![TOKEN.into()] })))
+        Self(Arc::new(Mutex::new(Tg { calls: vec![], updates: vec![], offline: false, next_id: 100, valid: vec![TOKEN.into()], slow_ack: false })))
     }
 }
 
@@ -63,6 +65,10 @@ impl FakeTelegram {
         self.0.lock().unwrap().offline = on;
     }
     fn answer(&self, req: &Req) -> Result<(u16, Value), Offline> {
+        let ack = req.body.as_ref().and_then(|b| b["text"].as_str()).is_some_and(|t| t.starts_with("Un instant"));
+        if ack && self.0.lock().unwrap().slow_ack {
+            std::thread::sleep(Duration::from_millis(400));
+        }
         let mut t = self.0.lock().unwrap();
         if t.offline {
             return Err(Offline("no internet".into()));
@@ -575,6 +581,7 @@ fn search_from_the_phone_answers_on_the_phone() {
     t.u.set_searcher(Box::new(Garde));
     t.u.brain().load(Box::new(|_, _, _| Ok(Box::new(FixedBrain))));
     wait_until(|| t.u.brain().status() == "ready");
+    t.tg.0.lock().unwrap().slow_ack = true; // the search is done before "one moment" is sent
     t.from_phone("cherche la pharmacie de garde à Rabat");
     wait_until(|| !t.tg.sent().is_empty());
     assert_eq!(t.tg.sent()[0], "Un instant, monsieur, je me renseigne.");

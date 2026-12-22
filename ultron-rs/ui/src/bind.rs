@@ -231,10 +231,7 @@ async fn media_button(cmd: String) {
     timeout(350, || spawn(tick()));
 }
 
-fn on_volume() {
-    let slider = input("#npVol");
-    let val = slider.value().parse::<f64>().unwrap_or(0.0);
-    let _ = slider.style().set_property("--v", &format!("{}%", js_num(val)));
+fn on_volume(val: f64) {
     set_text("#npPct", &format!("{}%", js_num(val)));
     let a = app();
     clear_timeout(a.vol_timer.get());
@@ -906,9 +903,7 @@ pub fn bind_ui() {
         call("volume_mute", vec![json!(!muted)]).await;
         tick().await;
     }));
-    on("#npVol", "input", |_| on_volume());
-    on("#npVol", "pointerdown", |_| app().vol_dragging.set(true));
-    listen_on(&doc(), "pointerup", |_| app().vol_dragging.set(false));
+    crate::wake::init("#npVol", on_volume);
     on("#spmGo", "click", |_| spawn(spm_go()));
     on("#spmCancel", "click", |_| close_spotify());
     on("#spmForget", "click", |_| spawn(spm_forget()));

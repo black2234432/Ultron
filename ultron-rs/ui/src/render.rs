@@ -3,6 +3,7 @@
 //! Cards that rarely change keep a signature of what they show and are only redrawn when it changes.
 use crate::app::{app, mode};
 use crate::util::*;
+use crate::wake;
 use serde_json::Value;
 
 pub fn render_all(s: &Value) {
@@ -388,20 +389,18 @@ fn render_music(s: &Value) {
     }
     let duration = m.num("duration");
     set_style("#npProg", "width", &if connected && duration > 0.0 { format!("{}%", (m.num("progress") / duration * 100.0).min(100.0)) } else { "0".into() });
-    let slider = input("#npVol");
     let level = v.opt_num("level");
-    slider.set_disabled(level.is_none());
+    wake::set_disabled(level.is_none());
     toggle(&np, "muted", v.on("muted"));
     let a = app();
     if let Some(l) = level {
-        if !a.vol_dragging.get() && a.vol_timer.get() == 0 {
-            slider.set_value(&js_num(l));
-            let _ = slider.style().set_property("--v", &format!("{}%", js_num(l)));
+        if !wake::dragging() && a.vol_timer.get() == 0 {
+            wake::set(l);
         }
     }
     set_text("#npPct", &match level {
         Some(_) if v.on("muted") => "mute".into(),
-        Some(l) => format!("{}%", if a.vol_dragging.get() { slider.value() } else { js_num(l) }),
+        Some(l) => format!("{}%", js_num(if wake::dragging() { wake::value() } else { l })),
         None => "--".into(),
     });
 }

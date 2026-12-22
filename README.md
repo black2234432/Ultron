@@ -182,7 +182,7 @@ No password or secret is stored: only a login token in `secrets\` on your laptop
 
 - If Spotify isn't open anywhere, Ultron starts it on your laptop and plays there. If it's playing on your phone, he controls the phone.
 - **Before you connect Spotify** (or with no internet): pause / next / previous still work with the keyboard media keys, and "play …" opens the search inside the Spotify app.
-- The **music bar** under the orb shows the song, play / pause / next buttons and a Windows volume slider.
+- The **music bar** under the orb shows the song, play / pause / next buttons and the Windows volume: drag the red bars (a wave rises behind your finger, higher when you go fast), or click them and use the arrow keys.
 - Apps Ultron can close are in `config\apps.yaml` (`process:` line). He won't close File Explorer: Windows needs it.
 
 ## Web search, read aloud

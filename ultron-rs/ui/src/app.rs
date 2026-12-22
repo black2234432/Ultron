@@ -55,7 +55,6 @@ pub struct App {
     pub gcm: RefCell<Setup>,
     pub ai_timer: Cell<i32>,
     pub vol_timer: Cell<i32>,
-    pub vol_dragging: Cell<bool>,
 }
 
 thread_local! {
@@ -125,7 +124,6 @@ pub fn start() {
         gcm: RefCell::new(Setup { stage: "setup", timer: 0 }),
         ai_timer: Cell::new(0),
         vol_timer: Cell::new(0),
-        vol_dragging: Cell::new(false),
     }));
     APP.with(|a| a.set(Some(me)));
     expose_hooks();
