@@ -147,6 +147,8 @@ pub struct Ultron {
     /// the dashboard's own look (skin.rs)
     skin: Skin,
     designing: AtomicBool,
+    /// "I'm drawing it, sir" is in the chat (the result comes after it, even from a very quick AI)
+    design_said: AtomicBool,
     /// training mode, what he studied and the owner's habits (teacher.rs, learn.rs)
     teacher: Teacher,
 }
@@ -260,7 +262,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
-            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), teacher,
+            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), teacher,
         }}))
     }
 
@@ -952,8 +954,11 @@ impl Ultron {
                 (reply, from.map(String::from), false)
             }
         };
-        self.noticed(&bare, action.as_deref(), lang);
         let id = self.store.add_message("ultron", &reply, "typed", action.as_deref(), lang);
+        if action.as_deref() == Some("designing") {
+            self.design_said.store(true, Ordering::SeqCst);
+        }
+        self.noticed(&bare, action.as_deref(), lang);
         json!({"ok": true, "id": id, "reply": reply, "lang": lang, "action": action, "silent": silent})
     }
 
@@ -1096,6 +1101,7 @@ impl Ultron {
                 if self.designing.swap(true, Ordering::SeqCst) {
                     return Some((say("I'm still working on the last design, sir.", "Je travaille encore sur le dernier design, monsieur."), "dashboard"));
                 }
+                self.design_said.store(false, Ordering::SeqCst);
                 let (text, phone) = (text.to_string(), from_phone_now().then(|| self.phone.this_turn()));
                 let _ = std::thread::Builder::new().name("design".into()).spawn(move || me.design(&text, lang, phone));
                 (say("I'm drawing it, sir. It takes a minute or two.", "Je le dessine, monsieur. Cela prend une minute ou deux."), "designing")
@@ -1133,6 +1139,10 @@ impl Ultron {
         }
         let (msg, action) = msg.unwrap_or_else(|| (t(lang, "My AI's design wasn't safe or complete, sir, so I changed nothing. Try asking for something simpler.",
             "Le design de mon IA n'était pas sûr ou complet, monsieur ; je n'ai rien changé. Essayez quelque chose de plus simple.").into(), "dashboard"));
+        for _ in 0..500 {
+            if self.design_said.load(Ordering::SeqCst) { break }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         self.store.add_message("ultron", &msg, "system", Some(action), lang);
         self.store.log("system", "Dashboard design");
         self.designing.store(false, Ordering::SeqCst);
