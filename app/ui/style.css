@@ -690,3 +690,5 @@ body.lrn-open #lrm { display: grid; }
 .lr-foot .vid-forget { display: block; margin: 0; }
 .lr-foot .vbtn { margin-left: auto; }
 .lr-opt { gap: 10px; }
+/* four round buttons at the top: on a laptop screen the clock needs the subtitle's place */
+@media (max-width: 1500px) { .win-btns { gap: 7px; } .logo small { display: none; } }
