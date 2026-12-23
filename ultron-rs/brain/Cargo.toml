@@ -23,5 +23,6 @@ minijinja-contrib = { version = "2", features = ["pycompat"] }
 llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["openmp"] }
 
 [dev-dependencies]
+tempfile = "3"
 regex = "1.13.2"
 serde_json = "1.0.157"

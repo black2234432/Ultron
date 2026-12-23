@@ -773,7 +773,8 @@ fn bind_ai() {
 
 // ------------------------------------------------------------------------------------------------- settings (gear button)
 
-const SET_ERRORS: [(&str, &str); 6] = [
+const SET_ERRORS: [(&str, &str); 7] = [
+    ("too_small", "GEMMA NEEDS A PC WITH 8 GB OF MEMORY"),
     ("windows_only", "STARTING WITH WINDOWS ONLY WORKS ON WINDOWS"),
     ("no_pin", "SET A PIN FIRST (LOCK BUTTON) · CRÉEZ D'ABORD UN CODE PIN"),
     ("no_phone", "CONNECT YOUR PHONE FIRST (PHONE, AT THE TOP)"),
@@ -800,9 +801,26 @@ fn render_settings(st: &Value) {
         toggle(&row, "off", bx.disabled());
         let _ = row.set_attribute("title", if bx.disabled() { off(&k).unwrap_or("") } else { "" });
     }
+    gemma_info(st.at("gemma_state"));
     if !is_focused("#setTime") {
         input("#setTime").set_value(&if st.on("brief_time") { st.str("brief_time") } else { "07:30".into() });
     }
+}
+
+/// Under "Gemma brain": where it is.
+pub fn gemma_info(g: &Value) {
+    let on = g.on("on");
+    let bx = input("#set_gemma");
+    if g.is_object() && bx.checked() != on {
+        bx.set_checked(on); // Ultron turned it off himself: it didn't start
+    }
+    set_text("#gemmaInfo", &match g.opt_num("percent") {
+        Some(p) => format!("Downloading: {}% of 3.1 GB. The usual brain answers meanwhile.", js_num(p)),
+        None if on && g.on("using") => "Awake, on this PC. Turn it off to go back to the usual brain.".into(),
+        None if on => "Waking up…".into(),
+        None if g.on("downloaded") => "Downloaded. A smarter brain on this PC, with 0.8 GB more memory.".into(),
+        None => "A smarter brain on this PC. 3.1 GB to download once, and 0.8 GB more memory.".into(),
+    });
 }
 
 async fn open_settings() {

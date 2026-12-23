@@ -126,6 +126,19 @@ messages go to that company to get the answer.
 **"Local only" is on when you install Ultron** (Settings, first line): no online AI is asked anything, even with a key saved. Turn it off to use
 your keys. Questions about your own files are always answered on this laptop, whatever this setting says.
 
+## A second brain: Gemma (optional)
+
+Settings → **Gemma brain**. Turn it on and Ultron downloads it once (3.1 GB from Hugging Face), then uses it. Turn it off and his usual brain is back in a few seconds.
+Both run only on this laptop: nothing you say leaves it.
+
+| | Usual brain (Qwen2.5 3B) | Gemma 4 E2B |
+|---|---|---|
+| Ultron's own exam (136 questions) | about 86% | about 94% |
+| Memory while awake | about 3.6 GB | about 4.4 GB |
+
+Gemma translates, sums up and reads your files better. It needs 8 GB of memory: if the PC gets slow, close the browser or go back to the usual brain.
+To get the space back, turn it off and delete `models\gemma-4-E2B-it-Q4_K_M.gguf`.
+
 ## Training: Ultron learns from your files and your habits
 
 Click the **graduation cap** at the top of the dashboard.

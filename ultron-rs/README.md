@@ -260,6 +260,8 @@ summaries follow the same order. The dashboard's AI window shows each AI's state
   picks for that kind of question.
 - Privacy: with a key saved, your messages, the conversation so far and your memories go to that company to get
   the answer (OpenAI, Anthropic or xAI; OpenAI is asked not to store it: `store: false`). Remove the keys to keep everything on this PC.
+- The optional brain (`core/src/gemma.rs`, `gemma` in `data\prefs.json`, off by default): Gemma 4 E2B, Apache 2.0. A fixed file whose SHA-256 is checked;
+  if it doesn't start, or Ultron stops while it wakes up, the usual brain is used again.
 - "Local only" (`local_only`, on by default): no cloud is asked anything, whatever keys are saved.
 - Not tested live: the real OpenAI, Anthropic and xAI servers (unreachable from where this was built). The requests and
   every error are tested against copies of their replies (`core/tests/ai_chain.rs`); the first real answer on your
@@ -307,8 +309,8 @@ The program is `ultron-rs\target\release\ultron.exe`. `ultron.exe --full` opens 
 The first build takes a few minutes longer than R1: it compiles llama.cpp.
 
 **The brain's exam** (`brain/tests/exam.jsonl`): questions of Ultron's real jobs, marked by rules, to compare brains or instructions.
-`ULTRON_EXAM=<model.gguf> cargo test --release -p ultron-brain --test exam -- --nocapture` (add `ULTRON_EXAM_PROMPT=brain/tests/clearer.txt`
-with its full path to try the clearer instructions). Never train a model on these questions: it would only learn the answers by heart.
+`ULTRON_EXAM=<model.gguf> cargo test --release -p ultron-brain --test exam -- --nocapture` (add `ULTRON_EXAM_PROMPT=<file>`
+to try other instructions, written like `SYSTEM_PROMPT` in `core/src/brain.rs`). Never train a model on these questions: it would only learn the answers by heart.
 
 **Is the brain fast enough?** `ultron.exe --check-brain` loads your model, times a short answer and writes the
 result to `data\brain-check.txt` (also `ultron.exe --check-brain D:\other-model.gguf`). GitHub runs this on every push

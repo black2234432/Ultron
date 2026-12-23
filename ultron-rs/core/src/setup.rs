@@ -117,6 +117,8 @@ pub fn missing(root: &Path, settings: &crate::settings::Settings, plan: &Plan) -
     parts(root, settings, plan).into_iter().filter(|p| !p.done() && !(p.group == "brain" && have_brain)).collect()
 }
 
+pub const STOPPED: &str = "stopped";
+
 type Hook = Box<dyn Fn(&Value) + Send + Sync>;
 
 /// Progress, for the dashboard and the chat.
@@ -147,8 +149,9 @@ fn client() -> Result<reqwest::blocking::Client, String> {
         .build().map_err(|e| e.to_string())
 }
 
-/// Download one part, resuming a `.part` file if there is one. `tick(bytes so far, total bytes)`.
-pub fn fetch(part: &Part, tick: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
+/// Download one part, resuming a `.part` file if there is one. `tick(bytes so far, total bytes)`: false stops there
+/// (Err is then STOPPED), and the next time goes on from there.
+pub fn fetch(part: &Part, tick: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), String> {
     let name = part.dest.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let tmp = match part.kind {
         Kind::File => part.dest.with_file_name(format!("{name}.part")),
@@ -181,7 +184,9 @@ pub fn fetch(part: &Part, tick: &mut dyn FnMut(u64, u64)) -> Result<(), String> 
         }
         file.write_all(&buf[..n]).map_err(|e| format!("couldn't save (disk full?): {e}"))?;
         done += n as u64;
-        tick(done, total.max(done));
+        if !tick(done, total.max(done)) {
+            return Err(STOPPED.into());
+        }
     }
     drop(file);
     if total > done {
@@ -246,6 +251,7 @@ pub fn run(todo: &[Part], progress: &Progress) -> Result<Vec<&'static str>, Stri
                 progress.set(json!({"stage": "downloading", "label": part.label, "group": part.group, "step": i + 1,
                                     "steps": todo.len(), "percent": pct, "group_percent": group, "total_mb": total_mb}));
             }
+            true
         });
         if let Err(e) = res {
             progress.set(json!({"stage": "error", "label": part.label, "group": part.group, "error": e}));

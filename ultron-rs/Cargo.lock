@@ -5538,6 +5538,7 @@ dependencies = [
  "minijinja-contrib",
  "regex",
  "serde_json",
+ "tempfile",
  "ultron-core",
 ]
 

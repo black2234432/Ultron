@@ -45,6 +45,8 @@ pub use crate::router::{is_briefing, strip_wake};
 
 #[path = "modeler.rs"]
 mod modeler;
+#[path = "gemma.rs"]
+pub mod gemma;
 #[path = "carver.rs"]
 mod carver;
 #[path = "teacher.rs"]
@@ -105,6 +107,8 @@ pub struct Ultron {
     /// R6: what ultron.exe is downloading by itself
     setup: Arc<Progress>,
     setup_busy: AtomicBool,
+    /// the optional brain's download (gemma.rs)
+    gemma: gemma::Gemma,
     /// when Ultron started, and when the dashboard first asked for its state (ms after the start)
     born: std::time::Instant,
     ui_ready: std::sync::OnceLock<f64>,
@@ -191,7 +195,7 @@ impl Ultron {
         let defaults: Map<String, Value> = json!({
             "speak": settings.bool("ui.speak_replies", true), "sounds": true, "briefing": true,
             "phone_briefing": false, "brief_time": "07:30", "use_pc": false,
-            "local_only": true, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
+            "local_only": true, "gemma": false, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
         }).as_object().unwrap().clone();
         let prefs = Prefs::new(root.join("data").join("prefs.json"), defaults);
         let store = Storage::open(&root.join("data").join("ultron.db"))?;
@@ -215,6 +219,10 @@ impl Ultron {
             (model, note) = specs::pick_model(&root.join("models"), &configured, &plan);
             threads = Some(plan.threads);
             context = plan.context;
+        }
+        // the optional brain, if the owner turned it on and it is there (gemma.rs)
+        if gemma::at_start(root, &prefs) {
+            (model, note) = (gemma::FILE.into(), None);
         }
         let brain = Brain::new(root.join("models").join(&model), threads, context);
         // the deep voice: models\voices\*.onnx, settings under voice: in settings.yaml
@@ -261,7 +269,7 @@ impl Ultron {
             Self {
             root: root.to_path_buf(), exe: exe.to_path_buf(), settings, store, prefs, weather,
             specs: json!({"pc": specs.to_json(), "best": plan.to_json(), "using": model, "note": note}),
-            plan, setup: Arc::new(Progress::default()), setup_busy: AtomicBool::new(false),
+            plan, setup: Arc::new(Progress::default()), setup_busy: AtomicBool::new(false), gemma: Default::default(),
             born: std::time::Instant::now(), ui_ready: std::sync::OnceLock::new(), ui_seen: std::sync::atomic::AtomicU64::new(0),
             born_epoch: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0),
             ui_timing: std::sync::OnceLock::new(),
@@ -287,6 +295,7 @@ impl Ultron {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             me.brain.load_async();
+            me.gemma_start();
             me.voice.start();
             me.start_ears();
         }).ok();
@@ -716,7 +725,7 @@ impl Ultron {
             },
             "volume": self.volume_snapshot(),
             "brain": {"status": self.brain.status(), "model": self.brain.model_name(), "note": self.specs["note"],
-                      "source": self.brain.last_source(), "next": self.brain.next_source()},
+                      "source": self.brain.last_source(), "next": self.brain.next_source(), "gemma": self.gemma_state()},
             "setup": self.setup.get(),
             "voice": self.voice.snapshot(),
             "listen": self.listener.snapshot(),
@@ -1242,6 +1251,7 @@ impl Ultron {
         m.insert("has_pin".into(), json!(self.has_pin()));
         m.insert("phone".into(), json!(self.phone.connected()));
         m.insert("specs".into(), self.specs.clone());
+        m.insert("gemma_state".into(), self.gemma_state());
         m.insert("data_dir".into(), json!(self.root.join("data").to_string_lossy()));
         Value::Object(m)
     }
@@ -1268,8 +1278,14 @@ impl Ultron {
         if key == "phone_briefing" && value == json!(true) && !self.phone.connected() {
             return with(err("no_phone"));
         }
+        if key == "gemma" && value == json!(true) && !gemma::fits(&Specs::detect()) {
+            return with(err("too_small"));
+        }
         if !self.prefs.set(key, value) {
             return with(err("bad_value"));
+        }
+        if key == "gemma" {
+            self.gemma_changed();
         }
         if key == "local_only" {
             self.brain.set_local_only(self.prefs.get_bool("local_only"));

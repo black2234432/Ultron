@@ -126,3 +126,35 @@ fn builds_in_blender() {
     }
     assert!(good * 4 >= asks.len() * 3, "only {good} of {}", asks.len());
 }
+
+/// The optional brain, for real: the switch in Settings downloads Gemma (3.1 GB), it answers, and the usual brain comes back.
+/// ULTRON_TEST_MODEL=<usual.gguf> ULTRON_TEST_GEMMA=1 cargo test --release -p ultron-brain --test model gemma -- --nocapture
+#[test]
+fn gemma_on_and_off() {
+    let (Some(usual), Some(_)) = (std::env::var_os("ULTRON_TEST_MODEL"), std::env::var_os("ULTRON_TEST_GEMMA")) else { return };
+    let dir = tempfile::tempdir().unwrap();
+    for d in ["models", "config"] { std::fs::create_dir_all(dir.path().join(d)).unwrap(); }
+    std::fs::write(dir.path().join("config/settings.yaml"), "brain:\n  auto: false\n  threads: 4\n  model_file: usual.gguf\n").unwrap();
+    std::fs::hard_link(&usual, dir.path().join("models/usual.gguf")).or_else(|_| std::fs::copy(&usual, dir.path().join("models/usual.gguf")).map(|_| ())).unwrap();
+    let u = ultron_core::Ultron::new(dir.path(), &dir.path().join("ultron.exe")).unwrap();
+    u.brain().set_loader(Box::new(ultron_brain::load));
+    u.brain().set_waker(ultron_brain::load);
+    u.brain().load_async();
+    let memory = || std::fs::read_to_string("/proc/self/status").ok()
+        .and_then(|s| s.lines().find(|l| l.starts_with("VmRSS")).map(|l| l.split_whitespace().nth(1).unwrap().parse::<u64>().unwrap() / 1024));
+    let wait = |name: &str| {
+        let t = std::time::Instant::now();
+        while !(u.brain().status() == "ready" && u.brain().model_name().to_lowercase().starts_with(name)) {
+            assert!(t.elapsed().as_secs() < 900, "{:?} {:?}", u.gemma_state(), u.brain().error());
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let said = u.brain().reply("What is the capital of Japan?", "en", &[], &[]).unwrap();
+        println!("{name}: {said} ({:.0} s, {:?} MB)", t.elapsed().as_secs_f32(), memory());
+        assert!(said.contains("Tokyo"), "{said}");
+    };
+    wait("usual");
+    assert_eq!(u.settings_set("gemma", serde_json::json!(true))["ok"], true);
+    wait("gemma");
+    u.settings_set("gemma", serde_json::json!(false));
+    wait("usual");
+}

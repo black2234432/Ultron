@@ -126,7 +126,7 @@ impl Demo {
             ai: (false, false, false),
             prefs: json!({"speak": true, "sounds": true, "briefing": true, "phone_briefing": true, "brief_time": "07:30",
                           "lock_on_start": false, "autostart": true, "use_pc": false,
-                          "local_only": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true}),
+                          "local_only": true, "gemma": false, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true}),
             skins: vec![no_skin()],
             made: json!({"models": 3, "photos": 1, "liked": 1, "drawn": 15, "works": [
                 {"id": 4, "name": "IMG_2031", "liked": 0, "photo": true, "look": "", "small": ""}, {"id": 3, "name": "<i>castle</i>", "liked": 0, "photo": false, "look": "sculpture", "small": ""},
@@ -195,7 +195,8 @@ impl Demo {
                          {"text": "Unknown voice → ignored", "ts": now - 6000.0}, {"text": "Started with Windows", "ts": now - 9800.0}],
             "phone": {"connected": self.phone, "problem": null},
             "calendar": {"connected": self.gcal, "problem": null, "events": if self.gcal { self.events.clone() } else { vec![] }},
-            "brain": {"status": "ready", "model": "qwen2.5-3b-instruct-q4_k_m", "source": next, "next": next},
+            "brain": {"status": "ready", "model": "qwen2.5-3b-instruct-q4_k_m", "source": next, "next": next,
+                      "gemma": {"on": self.prefs["gemma"], "downloaded": true, "percent": null, "using": self.prefs["gemma"]}},
             "memory_count": 12,
             "voice": {"status": "ready", "voices": {"en": "en_GB-alan-medium", "fr": "fr_FR-tom-medium"}},
             "listen": {"status": "ready", "state": "idle", "model": "small"},

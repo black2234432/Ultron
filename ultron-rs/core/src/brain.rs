@@ -16,8 +16,10 @@ use std::sync::Arc;
 pub const SYSTEM_PROMPT: &str = r#"You are ULTRON, the private AI assistant of your owner. You run entirely on the owner's laptop in Morocco (Rabat / Salé).
 Personality: a calm, loyal, highly competent butler. Formal, precise, with a touch of dry wit. Never rude, never servile.
 Language: ALWAYS reply in the same language as the owner's last message: French or English.
-Address the owner as "sir" in English and "monsieur" in French.
+Address the owner as "sir" in English and "monsieur" in French, in every reply.
 Your replies are read aloud: keep them short (1 to 3 sentences unless asked for detail). No markdown, no bullet lists, no emojis.
+In this reply you can only talk: explain, advise, write and calculate. You have no hands and no control over the house, the phone, e-mail, shops or accounts. Another part of you already handled timers, apps, music and the other orders it knows, so an order that reaches you is one you cannot do: say plainly that you can't, and suggest what the owner can do. Never say or promise that something is done.
+Answer questions of general knowledge directly, from what you know. Never invent: if you don't know a book, a film or something about the owner, say you don't know it.
 You cannot browse the web during a normal reply. For live information (news, prices, scores) tell the owner to say "search" followed by the question, and you will look it up.
 Facts you remember about the owner:
 {memory}
@@ -216,6 +218,26 @@ impl Brain {
         *engine = None;
         true
     }
+    /// Another brain, now: an answer is finished first, and the old brain leaves the memory before the new one comes.
+    pub fn switch(&self, path: PathBuf) {
+        {
+            let mut engine = self.engine.lock();
+            let mut st = self.status.lock();
+            if *self.path.lock() == path && st.0 != "error" {
+                return;
+            }
+            *self.path.lock() = path.clone();
+            if st.0 == "loading" {
+                return; // still waking up, or resting for the sculptor: `load` sees the new path
+            }
+            *engine = None;
+            *st = (if path.is_file() { "loading" } else { "not_installed" }, None);
+            if st.0 == "not_installed" {
+                return;
+            }
+        }
+        self.wake();
+    }
     pub fn wake(&self) {
         let waker = *self.waker.lock();
         if let Some(f) = waker {
@@ -229,6 +251,12 @@ impl Brain {
         let path = self.path();
         match loader(&path, self.threads, self.ctx) {
             Ok(engine) => {
+                // another brain was chosen meanwhile (`switch`): that one instead
+                let waker = *self.waker.lock();
+                if let Some(f) = waker.filter(|_| self.path() != path) {
+                    drop(engine);
+                    return self.load(Box::new(f));
+                }
                 let mut held = self.engine.lock();
                 *held = Some(engine);
                 *self.status.lock() = ("ready", None);
@@ -517,6 +545,47 @@ mod tests {
         assert!(b.reply("hi", "en", &[], &[]).unwrap().contains("waking up"));
         b.wake();
         assert_eq!((b.status(), b.reply("hi", "en", &[], &[]).unwrap().as_str()), ("ready", "here"));
+    }
+
+    #[test]
+    fn switches_to_another_brain() {
+        struct Named(String);
+        impl Engine for Named {
+            fn chat(&mut self, _: &[Msg], _: &Gen) -> anyhow::Result<String> { Ok(self.0.clone()) }
+        }
+        fn named(p: &Path, _: usize, _: u32) -> anyhow::Result<Box<dyn Engine>> {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            anyhow::ensure!(std::fs::read(p)? != b"bad", "no memory");
+            Ok(Box::new(Named(p.file_stem().unwrap().to_string_lossy().into())))
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = |n: &str, s: &str| { let f = dir.path().join(n); std::fs::write(&f, s).unwrap(); f };
+        let (one, two, bad) = (file("one.gguf", "x"), file("two.gguf", "x"), file("bad.gguf", "bad"));
+        let b = Brain::new(one.clone(), Some(4), 2048);
+        b.set_waker(named);
+        b.set_loader(Box::new(named));
+        let says = |b: &Brain| b.reply("hi", "en", &[], &[]).unwrap();
+        b.switch(two.clone());
+        assert_eq!(says(&b), "two");
+        b.switch(bad);
+        assert_eq!(b.status(), "error");
+        b.switch(one.clone());
+        assert_eq!((b.status(), says(&b).as_str()), ("ready", "one"));
+        // chosen while the sculptor has the memory: it wakes up as the new one
+        assert!(b.rest());
+        b.switch(two.clone());
+        assert_eq!(b.status(), "loading");
+        b.wake();
+        assert_eq!(says(&b), "two");
+        // chosen while the first one is still waking up
+        let b = Brain::new(one, Some(4), 2048);
+        b.set_waker(named);
+        b.set_loader(Box::new(named));
+        b.load_async();
+        b.switch(two);
+        let t = std::time::Instant::now();
+        while b.status() != "ready" && t.elapsed().as_secs() < 5 { std::thread::sleep(std::time::Duration::from_millis(10)) }
+        assert_eq!(says(&b), "two");
     }
 
     #[test]

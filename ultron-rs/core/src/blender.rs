@@ -748,8 +748,42 @@ pub fn from_answer(answer: &str, task: &str) -> Result<Result<Vec<Value>, String
     if let Some(why) = v["cannot"].as_str().filter(|s| !s.is_empty()) {
         return Ok(Err(why.chars().take(300).collect()));
     }
-    let list = v["actions"].as_array().cloned().unwrap_or_else(|| if v["do"].is_string() { vec![v.clone()] } else { vec![] });
+    let mut list = v["actions"].as_array().cloned().unwrap_or_else(|| if v["do"].is_string() { vec![v.clone()] } else { vec![] });
+    meant(&mut list, task);
     check(&list, task).map(Ok)
+}
+
+/// What small brains mean when they write it a little wrong: "side":"right" (or "on", or "place") without saying of
+/// what is of the first thing they made; a ready-made "cube" is the shape; the brown of the instructions' example,
+/// copied onto a model, isn't what the owner asked for.
+pub fn meant(list: &mut [Value], task: &str) {
+    let brown = ["brown", "marron", "brun", "wood", "bois"].iter().any(|w| task.to_lowercase().contains(w));
+    let mut first: Option<String> = None;
+    for a in list.iter_mut().filter(|a| a["do"] == "build" || a["do"] == "add") {
+        if let Some(shape) = a["thing"].as_str().filter(|t| things::named(t).is_none()).and_then(|t| field("shape", &json!(t))) {
+            let a = a.as_object_mut().unwrap();
+            a.remove("thing");
+            a.insert("do".into(), json!("add"));
+            a.insert("shape".into(), shape);
+        }
+        if !a["thing"].is_null() && a["color"] == "#884422" && !brown {
+            a.as_object_mut().unwrap().remove("color");
+        }
+        for k in ["on", "place"] {
+            if let Some(s) = field("side", &a[k]) {
+                let a = a.as_object_mut().unwrap();
+                a.remove(k);
+                a.insert("side".into(), s);
+            }
+        }
+        if let Some(f) = first.as_ref().filter(|_| !a["side"].is_null() && ["by", "on", "at"].iter().all(|k| a[*k].is_null())) {
+            a["by"] = json!(f);
+        }
+        if first.is_none() {
+            // (Blender finds names whatever their capitals)
+            first = a["name"].as_str().or(a["thing"].as_str()).map(String::from);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -758,6 +792,21 @@ mod tests {
 
     fn does(s: &str) -> Vec<Value> {
         match ask(s, true, &["roof".into(), "leg 1".into()]) { Some(Ask::Do(a)) => a, x => panic!("{s}: {x:?}") }
+    }
+
+    #[test]
+    fn half_said() {
+        let read = |s: &str| from_answer(s, "x").unwrap().unwrap();
+        let a = read(r#"{"actions":[{"do":"build","thing":"bed"},{"do":"build","thing":"lamp","on":"right"},{"do":"build","thing":"chair","side":"left"},{"do":"add","shape":"sphere","name":"Ball","on":"Chair"}]}"#);
+        assert_eq!((&a[1]["by"], &a[1]["side"], &a[1]["on"]), (&json!("bed"), &json!("right"), &Value::Null));
+        assert_eq!((&a[2]["by"], &a[2]["side"]), (&json!("bed"), &json!("left")));
+        assert_eq!((&a[3]["on"], &a[3]["by"]), (&json!("Chair"), &Value::Null));
+        let a = read(r##"{"actions":[{"do":"build","thing":"tree","color":"#884422"},{"do":"build","thing":"cube","color":"#ff0000","place":"left"}]}"##);
+        assert_eq!((&a[1]["do"], &a[1]["shape"], &a[1]["side"], &a[1]["by"]), (&json!("add"), &json!("cube"), &json!("left"), &json!("tree")));
+        assert_eq!(a[0]["parts"], read(r#"{"actions":[{"do":"build","thing":"tree"}]}"#)[0]["parts"]); // green leaves
+        // what is already said stays
+        let a = read(r#"{"actions":[{"do":"build","thing":"house"},{"do":"build","thing":"tree","by":"Barn","side":"left"}]}"#);
+        assert_eq!(a[1]["by"], "Barn");
     }
 
     #[test]

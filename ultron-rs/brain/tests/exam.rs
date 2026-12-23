@@ -78,7 +78,7 @@ fn chat(brain: &mut dyn Engine, c: &Value) -> String {
             for _ in 0..2 {
                 out = say(brain, &blender::messages(ask, &scene, true, wrong.as_ref().map(|(a, w)| (a.as_str(), w.as_str()))), &WORK);
                 match blender::from_answer(&out, ask) {
-                    Ok(Ok(_)) => return said_actions(&out), // as it was written: ready-made models are still named
+                    Ok(Ok(_)) => return said_actions(&out, ask), // as it was written: ready-made models are still named
                     Ok(Err(why)) => return format!("CANNOT {why}"),
                     Err(why) => wrong = Some((out.clone(), why)),
                 }
@@ -90,9 +90,13 @@ fn chat(brain: &mut dyn Engine, c: &Value) -> String {
 }
 
 /// The actions of an answer that can be used, one a line.
-fn said_actions(answer: &str) -> String {
+fn said_actions(answer: &str, task: &str) -> String {
     let json = ultron_core::skin::json_in(answer).unwrap_or_default();
-    json["actions"].as_array().map_or(json.to_string(), |l| l.iter().map(Value::to_string).collect::<Vec<_>>().join("\n"))
+    json["actions"].as_array().map_or(json.to_string(), |l| {
+        let mut l = l.clone();
+        blender::meant(&mut l, task); // as the app does
+        l.iter().map(Value::to_string).collect::<Vec<_>>().join("\n")
+    })
 }
 
 /// Is the answer right? What is wrong, or None.

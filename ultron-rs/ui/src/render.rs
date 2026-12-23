@@ -291,6 +291,13 @@ fn render_footer(s: &Value) {
         "idle" => "brain idle".into(),
         _ => status.clone(),
     };
+    let label = match b.at("gemma").opt_num("percent") {
+        Some(p) => format!("{label} · Gemma {}%", js_num(p)),
+        None => label,
+    };
+    if body_has("setm-open") {
+        crate::bind::gemma_info(b.at("gemma"));
+    }
     let source = b.str("source");
     let said = if !source.is_empty() && source != "local" { format!(" · last answer {}", ai_label(&source)) } else { String::new() };
     let next = b.str("next");
