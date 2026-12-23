@@ -10,14 +10,14 @@ pub(super) struct Modeler {
     pub link: Link,
     /// the last time something was said about Blender; 0: something else came after
     last: Mutex<f64>,
-    busy: AtomicBool,
-    cancel: AtomicBool,
+    pub(super) busy: AtomicBool,
+    pub(super) cancel: crate::sculptor::Stop,
     /// the first answer is in the chat: the result may follow
     pub said: AtomicBool,
 }
 impl Modeler {
     pub fn new(root: &Path) -> Self {
-        Self { link: Link::new(root.join("data").join("blender")), last: Mutex::new(0.0), busy: AtomicBool::new(false), cancel: AtomicBool::new(false), said: AtomicBool::new(true) }
+        Self { link: Link::new(root.join("data").join("blender")), last: Mutex::new(0.0), busy: AtomicBool::new(false), cancel: Default::default(), said: AtomicBool::new(true) }
     }
     /// What an answer was about, for the next sentence.
     pub fn follows(&self, action: Option<&str>) {
@@ -47,13 +47,18 @@ impl Ultron {
         let m = &self.modeler;
         let busy = m.busy.load(Ordering::SeqCst);
         if busy && hands::is_stop(text) {
-            m.cancel.store(true, Ordering::SeqCst);
+            m.cancel.0.store(true, Ordering::SeqCst);
             return Some((t(lang, "I stop there, sir.", "Je m'arrête là, monsieur.").into(), "blender"));
         }
         let recent = now() - *m.last.lock() < TALK;
         let ask = blender::ask(text, recent, &m.link.names.lock())?;
         if busy {
             return Some((t(lang, "I'm still working in Blender, sir. Say stop to cancel.", "Je travaille encore dans Blender, monsieur. Dites stop pour annuler.").into(), "blender"));
+        }
+        if let Ask::Think(task) = &ask {
+            if let Some(x) = self.sculpt_instead(task) {
+                return Some(self.sculpt_start(x, lang));
+            }
         }
         // quick things in an open Blender are answered at once
         if let Ask::Do(a) = &ask {
@@ -68,20 +73,28 @@ impl Ultron {
             }
         }
         let me = self.me.upgrade()?;
-        let turn = from_phone_now().then(|| self.phone.this_turn());
-        m.busy.store(true, Ordering::SeqCst);
-        m.cancel.store(false, Ordering::SeqCst);
-        m.said.store(false, Ordering::SeqCst);
         let first = match &ask {
             Ask::Open => t(lang, "Opening Blender, sir.", "J'ouvre Blender, monsieur."),
             Ask::Think(_) if self.brain.next_cloud().is_none() => t(lang, "I'm working on it with the brain on this PC, sir. It can take a few minutes.", "J'y travaille avec le cerveau de ce PC, monsieur. Cela peut prendre quelques minutes."),
             Ask::Do(a) if a.iter().any(|a| a["do"] == "render") => t(lang, "Rendering, sir. I'll show you the picture.", "Je lance le rendu, monsieur. Je vous montrerai l'image."),
             _ => t(lang, "Right away, sir.", "Tout de suite, monsieur."),
         };
+        self.in_background(lang, move || me.blender_work(ask, lang).unwrap_or_else(|e| fail(&e, lang)));
+        Some((first.into(), "blender"))
+    }
+
+    /// One long job at a time: "stop" cancels it, and its result comes in the chat, by voice or on the phone.
+    pub(super) fn in_background(&self, lang: &'static str, work: impl FnOnce() -> String + Send + 'static) {
+        let Some(me) = self.me.upgrade() else { return };
+        let turn = from_phone_now().then(|| self.phone.this_turn());
+        let m = &self.modeler;
+        m.busy.store(true, Ordering::SeqCst);
+        m.cancel.0.store(false, Ordering::SeqCst);
+        m.said.store(false, Ordering::SeqCst);
         let spawned = std::thread::Builder::new().name("blender".into()).spawn(move || {
             let msg = {
                 let _busy = Busy(&me.modeler);
-                me.blender_work(ask, lang).unwrap_or_else(|e| fail(&e, lang))
+                work()
             };
             for _ in 0..500 {
                 if me.modeler.said.load(Ordering::SeqCst) { break }
@@ -99,18 +112,21 @@ impl Ultron {
         if spawned.is_err() {
             m.busy.store(false, Ordering::SeqCst);
         }
-        Some((first.into(), "blender"))
     }
 
-    fn stopped(&self) -> bool {
-        self.modeler.cancel.load(Ordering::SeqCst) || self.live.lock().locked
+    pub(super) fn stopped(&self) -> bool {
+        self.modeler.cancel.now() || self.live.lock().locked
+    }
+
+    /// Where Blender is: config\apps.yaml, else the Start menu's shortcut, else the usual folders.
+    pub(super) fn blender_where(&self) {
+        *self.modeler.link.path.lock() = self.find_app("blender").and_then(|(a, _)| a.get("open")?.as_str().map(PathBuf::from)).filter(|p| p.is_file())
+            .or_else(|| blender::exe_in_shortcut(&std::fs::read(start_menu("blender")?.1).ok()?));
     }
 
     fn blender_work(&self, ask: Ask, lang: &'static str) -> Result<String, Fail> {
         let link = &self.modeler.link;
-        // where it is: config\apps.yaml, else the Start menu's shortcut, else the usual folders
-        *link.path.lock() = self.find_app("blender").and_then(|(a, _)| a.get("open")?.as_str().map(PathBuf::from)).filter(|p| p.is_file())
-            .or_else(|| blender::exe_in_shortcut(&std::fs::read(start_menu("blender")?.1).ok()?));
+        self.blender_where();
         let fresh = match link.start() {
             Err(Fail::NotLinked) if ask == Ask::Open => return Ok(t(lang, "Blender is already open, sir, but I didn't open it, so I can't work in it. Save, close it, and ask me again to open it.",
                 "Blender est déjà ouvert, monsieur, mais pas par moi : je ne peux pas y travailler. Enregistrez, fermez-le, puis redemandez-moi de l'ouvrir.").into()),
@@ -209,7 +225,7 @@ impl Ultron {
     }
 }
 
-fn fail(e: &Fail, lang: &str) -> String {
+pub(super) fn fail(e: &Fail, lang: &str) -> String {
     match e {
         Fail::NotFound => t(lang, "I can't find Blender on this PC, sir. Install it from blender.org, or write where it is in config/apps.yaml.",
             "Je ne trouve pas Blender sur ce PC, monsieur. Installez-le depuis blender.org, ou indiquez son emplacement dans config/apps.yaml.").into(),

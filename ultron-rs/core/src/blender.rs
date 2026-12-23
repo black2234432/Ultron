@@ -24,6 +24,12 @@ macro_rules! rx {
     };
 }
 
+macro_rules! pub_rx {
+    ($name:ident, $re:expr) => {
+        pub(crate) static $name: LazyLock<Regex> = LazyLock::new(|| Regex::new($re).unwrap());
+    };
+}
+
 // ------------------------------------------------------------------------------------------------- the connection
 
 #[derive(Debug, Clone, PartialEq)]
@@ -340,8 +346,8 @@ rx!(STRIP_RE, r"(?i)^(?:open|launch|start|ouvre|lance|démarre)\s+blender\s*(?:,
 rx!(SCENE_RE, r"(?i)\bblender\s+(scene|file|project)\b|\b(scène|projet|fichier)\s+blender\b");
 rx!(OPEN_RE, r"(?i)^(?:open|launch|start|run|ouvre|ouvrir|lance|lancer|démarre)(?:-moi)?\s+blender[ .!]*$");
 rx!(THEN_RE, r"(?i)^(?:open|launch|start|ouvre|lance|démarre)\s+blender\s*(?:,|and\b|et\b|then\b|puis\b)");
-rx!(POLITE_RE, r"(?i)^(?:(?:please|now|then|ok|okay|and|alors|maintenant|ensuite|s'il te pla[iî]t|can you|could you|would you|i want you to|peux[- ]tu|tu peux|pourrais[- ]tu|je veux que tu)[,\s]+)+|[,\s]*(?:please|for me|s'il (?:te|vous) pla[iî]t|pour moi|sir)?[\s.!?]*$");
-rx!(QUESTION_RE, r"(?i)^(?:how|what|why|when|where|which|who|explain|tell|teach|is|are|does|do|did|comment|pourquoi|quand|où|quel|quelle|qu|c'est|est|explique|dis|apprends|learn|study|search|look up|find|cherche|remind|rappelle|play|use|utilise)\b");
+pub_rx!(POLITE_RE, r"(?i)^(?:(?:please|now|then|ok|okay|and|alors|maintenant|ensuite|s'il te pla[iî]t|can you|could you|would you|i want you to|peux[- ]tu|tu peux|pourrais[- ]tu|je veux que tu)[,\s]+)+|[,\s]*(?:please|for me|s'il (?:te|vous) pla[iî]t|pour moi|sir)?[\s.!?]*$");
+pub_rx!(QUESTION_RE, r"(?i)^(?:how|what|why|when|where|which|who|explain|tell|teach|is|are|does|do|did|comment|pourquoi|quand|où|quel|quelle|qu|c'est|est|explique|dis|apprends|learn|study|search|look up|find|cherche|remind|rappelle|play|use|utilise)\b");
 rx!(VERB_RE, r"(?i)^(?:add|create|make|build|model|design|draw|put|place|insert|generate|sculpt|set|give|delete|remove|erase|clear|move|rotate|turn|spin|scale|resize|paint|colou?r|change|animate|smooth|bevel|round|cut|join|mirror|duplicate|copy|render|save|export|undo|redo|replace|stack|arrange|light|ajoute|crée|cree|fais|fabrique|construis|modélise|modelise|dessine|mets|pose|place|supprime|efface|enlève|enleve|retire|vide|déplace|deplace|bouge|tourne|pivote|agrandis|réduis|rétrécis|peins|colorie|change|rends|anime|lisse|coupe|duplique|copie|enregistre|sauvegarde|exporte|annule|refais|rétablis|remplace|génère|donne)\b");
 rx!(NOT_3D_RE, r"(?i)\b(?:dashboard|reminder|objective|timer|alarm|calendar|agenda|rappel|objectif|minuteur|playlist|song|musique|tableau de bord|volume|training|habit)s?\b");
 
@@ -371,6 +377,14 @@ pub fn ask(text: &str, recent: bool, names: &[String]) -> Option<Ask> {
         return Some(Ask::Do(a));
     }
     (VERB_RE.is_match(&task) && !QUESTION_RE.is_match(&task) && (named || about(&task, names))).then_some(Ask::Think(task))
+}
+
+/// "make a dragon in Blender" -> "make a dragon". The same text if Blender isn't named.
+pub fn without_blender(text: &str) -> String {
+    if !IN_RE.is_match(text) && !THEN_RE.is_match(text) {
+        return text.into();
+    }
+    STRIP_RE.replace_all(text, " ").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Without "in Blender": the sentence must speak of an object, a shape or a colour.

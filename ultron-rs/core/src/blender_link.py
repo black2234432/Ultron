@@ -221,6 +221,41 @@ def do_add(a):
     pick([o])
 
 
+def do_sculpt(a):
+    """The sculptor's model (core/src/sculptor.rs, raw): points, colours, triangles."""
+    import numpy as np
+    with open(a["path"], "rb") as f:
+        b = f.read()
+    n, t = (int(x) for x in np.frombuffer(b, "<u4", 2, 4))
+    if b[:4] != b"ULT3" or len(b) != 12 + n * 15 + t * 12:
+        raise Problem("the model is damaged")
+    me = bpy.data.meshes.new(a["name"])
+    me.vertices.add(n)
+    me.vertices.foreach_set("co", np.frombuffer(b, "<f4", n * 3, 12))
+    me.loops.add(t * 3)
+    me.loops.foreach_set("vertex_index", np.frombuffer(b, "<u4", t * 3, 12 + n * 15).astype("i4"))
+    me.polygons.add(t)
+    me.polygons.foreach_set("loop_start", np.arange(0, t * 3, 3, dtype="i4"))
+    me.polygons.foreach_set("use_smooth", np.ones(t, dtype=bool))
+    c = np.ones((n, 4), dtype="f4")
+    c[:, :3] = np.frombuffer(b, "u1", n * 3, 12 + n * 12).reshape(n, 3) / 255
+    me.color_attributes.new("Color", "BYTE_COLOR", "POINT").data.foreach_set("color_srgb", c.ravel())
+    me.update(calc_edges=True)
+    me.validate()
+    o = put_in(me, a["name"])
+    o["ultron_shape"] = "model"
+    paint([o], {"rough": 0.8})
+    tree = o.active_material.node_tree
+    paints = tree.nodes.new("ShaderNodeVertexColor")
+    paints.layer_name = "Color"
+    paints.location = (-300, 300)
+    b = next((x for x in tree.nodes if x.type == "BSDF_PRINCIPLED"), None)
+    if b:
+        tree.links.new(paints.outputs["Color"], b.inputs["Base Color"])
+    free_place(o)
+    pick([o])
+
+
 def do_build(a):
     """A model made of parts, under one handle with its name: it moves, grows and goes away as one."""
     top = put_in(None, a["name"])
@@ -538,7 +573,7 @@ def scene():
                          **({"part_of": o.parent.name} if o.parent else {})} for o in objs[-40:]]}
 
 
-ACTIONS = {"add": do_add, "build": do_build, "paint": do_paint, "change": do_change, "copy": do_copy, "delete": do_delete, "smooth": do_smooth,
+ACTIONS = {"add": do_add, "build": do_build, "sculpt": do_sculpt, "paint": do_paint, "change": do_change, "copy": do_copy, "delete": do_delete, "smooth": do_smooth,
            "modify": do_modify, "animate": do_animate, "scene": do_scene, "view": do_view, "fresh": do_fresh, "render": do_render,
            "save": do_save, "export": do_export, "undo": do_undo, "redo": do_redo, "info": lambda a: None}
 QUIET = {"info", "undo", "redo", "save", "export", "view", "render"}  # no undo step of their own

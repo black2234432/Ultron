@@ -251,6 +251,19 @@ jobs:
           if ($alive) { Stop-Process -Id $p.Id -Force }
           if (-not $alive) { Write-Output "Ultron closed by himself"; exit 1 }
           if (-not (Select-String -Quiet -Path $fresh\data\ultron.log -Pattern 'dashboard ready after')) { exit 1 }
+      # the real sculptor in the real .exe: download its models, then words -> picture -> 3D model
+      - name: A 3D model from words (release)
+        timeout-minutes: 12
+        working-directory: ${{ github.workspace }}
+        run: |
+          $p = Start-Process -PassThru -NoNewWindow -FilePath ultron-rs\target\release\ultron.exe -ArgumentList '--sculpt', '"red dragon"'
+          $done = $p.WaitForExit(600000)
+          Get-Content data\sculpt-check.txt
+          if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 10 minutes: stopped"; exit 1 }
+          if (-not (Select-String -Quiet -Path data\sculpt-check.txt -Pattern '^saved: ')) { exit 1 }
+          New-Item -ItemType Directory -Force window-shots | Out-Null
+          Copy-Item data\blender\models\sculpt.* window-shots
+          Write-Output "most memory used: $([math]::Round($p.PeakWorkingSet64 / 1MB)) MB"
       - name: Never a silent failure (release)
         timeout-minutes: 4
         working-directory: ${{ github.workspace }}

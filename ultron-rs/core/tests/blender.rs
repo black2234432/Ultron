@@ -248,3 +248,89 @@ fn what_the_ai_wrote() {
     }
     k.close();
 }
+
+// ------------------------------------------------------------------------------------------------- the sculptor
+
+/// A small pyramid, whatever is asked. What it was asked is kept.
+fn sculptor(k: &Kit) -> Log {
+    use ultron_core::sculptor::{Mesh, Want};
+    let made: Log = Default::default();
+    let l = made.clone();
+    k.u.set_sculptor(Arc::new(move |_, want, picture, _, stop| {
+        l.lock().push(match want { Want::Words(w) => w.clone(), Want::Photo(p) => p.file_name().unwrap().to_string_lossy().into_owned() });
+        if let Want::Words(w) = want {
+            if w == "nothing" { anyhow::bail!("no shape came out of the picture") }
+            if w == "crash" { panic!("on purpose") }
+            while w == "mountain" && !stop.now() { std::thread::sleep(Duration::from_millis(5)) }
+        }
+        std::fs::write(picture, "png")?;
+        Ok(Mesh { points: vec![[-1., -1., 0.], [1., -1., 0.], [0., 1., 0.], [0., 0., 2.]], colors: vec![[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]],
+                  faces: vec![[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]] })
+    }));
+    made
+}
+/// Its models are "downloaded".
+fn installed(k: &Kit) {
+    for p in ultron_core::sculptor::missing(k._dir.path(), true) {
+        std::fs::create_dir_all(p.dest.parent().unwrap()).unwrap();
+        std::fs::write(&p.dest, "x").unwrap();
+    }
+}
+
+#[test]
+fn models_from_words_and_photos() {
+    let k = kit();
+    let b = pretend(&k);
+    let made = sculptor(&k);
+    // nothing is downloaded without a yes
+    let (r, _) = k.say("make a 3D model of a red dragon");
+    assert!(r.contains("1.3 GB") && r.contains("yes or no"), "{r}");
+    assert!(k.say("no").0.contains("won't download") && made.lock().is_empty());
+    assert!(k.say("sculpte un dragon").0.contains("1,3 Go"));
+    installed(&k);
+    let r = k.work("make a 3D model of a red dragon");
+    assert!(r.contains("in Blender") && r.contains(".glb"), "{r}");
+    let job = b.jobs.lock().last().unwrap().clone();
+    assert_eq!((&job[0]["do"], &job[1]["do"], &job[1]["name"], &job[2]["show"]), (&json!("fresh"), &json!("sculpt"), &json!("Red dragon"), &json!("material")));
+    let glb = std::fs::read_dir(k.u.blender().dir().join("models")).unwrap().flatten().find(|f| f.path().extension().is_some_and(|e| e == "glb")).unwrap();
+    assert!(std::fs::read(glb.path()).unwrap().starts_with(b"glTF"));
+    // French words are translated by the brain on this PC
+    k.answers.lock().push("Blue whale.".into());
+    assert!(k.work("fais un modèle 3D de baleine bleue").contains("dans Blender"));
+    // in Blender, a thing it has no ready-made model for; a ready-made one stays with Blender
+    assert!(k.work("make a pirate ship in Blender").contains("in Blender"));
+    assert_eq!(*made.lock(), ["red dragon", "Blue whale", "pirate ship"]);
+    // a photo, by its place or chosen
+    let photo = k._dir.path().join("My cat.jpg");
+    std::fs::write(&photo, "jpg").unwrap();
+    assert!(k.work(&format!("turn {} into 3D", photo.display())).contains("in Blender"));
+    assert!(k.work("turn /nowhere/cat.jpg into 3D").contains("can't find that photo"));
+    k.u.set_photo_picker(Box::new(move || Some(photo.clone())));
+    assert!(k.work("turn a photo into 3D").contains("in Blender"));
+    assert_eq!(made.lock()[3..], ["My cat.jpg", "My cat.jpg"]);
+    // what goes wrong is said, and nothing stays stuck
+    assert!(k.work("make a 3D model of nothing").contains("no shape came out"));
+    assert!(k.work("make a 3D model of a crash").contains("couldn't make"));
+    assert!(k.say("make a 3D model of a naked woman").0.contains("won't make that"));
+    let (first, _) = k.say("make a 3D model of a mountain");
+    assert!(k.say("make a 3D model of a cat").0.contains("still working"));
+    assert!(k.say("stop").0.contains("I stop there"));
+    let end = Instant::now() + Duration::from_secs(10);
+    while !k.last().contains("Cancelled") { assert!(Instant::now() < end, "{first} {}", k.last()); std::thread::sleep(Duration::from_millis(5)) }
+    // the rules aren't sure: the brain chooses who gets it
+    k.answers.lock().extend(["MAKER: knight on a horse".into(), "TALKER".into()]);
+    assert!(k.work("I would love a little figurine of a knight on his horse").contains("in Blender"));
+    assert_eq!(made.lock().last().unwrap(), "knight on a horse");
+    assert_eq!(k.say("who made the statue of David").0, "Just talking, sir.");
+}
+
+#[test]
+fn without_blender_the_model_is_opened() {
+    let k = kit();
+    let made = sculptor(&k);
+    installed(&k);
+    k.u.blender().set_starter(Box::new(|_| Err(Fail::NotFound)));
+    assert!(k.work("make a 3D model of a dragon").contains("ready"));
+    assert!(k.opened.lock()[0].ends_with(".glb") && made.lock().len() == 1);
+    assert!(k.work("sculpt a dragon in Blender").contains("couldn't put it in Blender"));
+}

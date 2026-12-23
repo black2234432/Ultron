@@ -21,6 +21,7 @@ pub mod oauth;
 pub mod pc;
 pub mod prefs;
 pub mod router;
+pub mod sculptor;
 pub mod settings;
 pub mod setup;
 pub mod skin;

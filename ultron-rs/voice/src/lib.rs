@@ -6,6 +6,7 @@ pub mod fbank;
 pub mod kws;
 pub mod mic;
 pub mod onnx;
+pub mod sculptor;
 pub mod speaker_id;
 pub mod whisper;
 pub mod piper;

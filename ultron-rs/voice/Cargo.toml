@@ -17,6 +17,8 @@ unicode-normalization = "0.1"
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-rustls"] }
 # the speakers
 cpal = "0.18.2"
+# the sculptor reads photos and writes the picture it worked from
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp"] }
 # FFTs for the ears' features
 rustfft = "6"
 

@@ -187,6 +187,30 @@ Say what you want. Ultron opens Blender himself, connected to him, and works in 
 - An AI can only choose from Ultron's list of actions, each one checked. It can't run code, delete files or choose where files go, and it saves or exports only if you said so.
 - If Ultron doesn't find Blender, add this to `config/apps.yaml` with your own path: `blender: {name: "Blender", aliases: [blender], open: 'D:\Blender\blender.exe'}`
 
+## 3D models from words and photos
+
+| Say | What happens |
+|---|---|
+| "Make a 3D model of a red dragon", "sculpt an old lighthouse", "fais un modèle 3D de chevalier" | Ultron draws it, works out its shape and puts the coloured 3D model in Blender |
+| "Turn a photo into 3D" | you choose a photo, and the thing in it becomes a 3D model |
+| "Make a dragon in Blender" | the same, for things Blender has no ready-made model for |
+| "Stop" | cancels it |
+
+- **Once, 1.3 GB to download** from Hugging Face (0.4 GB for photos only). Ultron asks first. After that everything happens on your PC: your words and photos never leave it.
+- **It takes a minute or two** on a laptop, on the processor alone. With less than 12 GB of memory the brain sleeps meanwhile and wakes up afterwards; ready orders (timers, music, apps) still work.
+- **Every model is also saved** in `data\blender\models` as a `.glb`, which Windows' 3D Viewer, game engines and other 3D programs open. Without Blender, that file opens by itself.
+  For a 3D printer, say "export it as STL".
+- **What works well:** one solid thing (animals, creatures, statues, shoes, furniture, vehicles). Thin or tangled things (a ship's ropes, a bicycle, hair) come out lumpy, and the back is a guess.
+  For photos, choose one where the thing is whole and nothing is in front of it.
+- **Who does what:** simple rules and the brain on this PC decide who gets a request. In a test of 38 requests that brain chose better than the smaller models made for speed,
+  so there is no extra model just for choosing. It also translates French names for the painter.
+
+| Model | Job | Licence |
+|---|---|---|
+| [SDXS-512 DreamShaper](https://huggingface.co/skillsafeai/sdxs-512-dreamshaper-onnx-webgpu) | draws the thing from words | OpenRAIL++ (forbids harmful uses) |
+| [U2-Net small](https://huggingface.co/nfa04/u2netp-onnx) | cuts it out of its background | Apache 2.0 |
+| [TripoSR](https://huggingface.co/fernandotonon/QtMeshEditor-triposr-onnx) | works out the 3D shape and colours | MIT |
+
 ## Change the dashboard by asking
 
 - **Without any AI:** colours (red, blue, green, purple, pink, orange, yellow, gold, cyan, white, or `#12ab9f`), hiding and showing cards ("hide the calendar card"), "undo" and "reset the dashboard".

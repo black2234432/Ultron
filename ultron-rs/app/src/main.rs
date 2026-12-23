@@ -211,6 +211,27 @@ fn laptop() -> ultron_core::specs::Specs {
                                 avx2: true, ram_gb: 7.9, free_ram_gb: 4.0, os: "Windows 10".into() }
 }
 
+/// `--sculpt`: one 3D model, timed.
+fn sculpt(root: &Path, what: &str, threads: usize, say: &mut dyn FnMut(&str)) -> Result<(), String> {
+    use ultron_core::sculptor::{self, Stop, Want};
+    let want = if Path::new(what).is_file() { Want::Photo(what.into()) } else { Want::Words(what.into()) };
+    if sculptor::refused(what) {
+        return Err("I won't make that".into());
+    }
+    let t = std::time::Instant::now();
+    let todo = sculptor::missing(root, matches!(want, Want::Words(_)));
+    ultron_core::setup::run(&todo, &Default::default())?;
+    say(&format!("downloaded: {} files in {:.0} s", todo.len(), t.elapsed().as_secs_f32()));
+    let t = std::time::Instant::now();
+    let dir = root.join("data").join("blender").join("models");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mesh = ultron_voice::sculptor::make(&sculptor::dir(root), &want, &dir.join("sculpt.png"), threads, &Stop::default()).map_err(|e| format!("{e:#}"))?;
+    std::fs::write(dir.join("sculpt.glb"), mesh.glb()).map_err(|e| e.to_string())?;
+    say(&format!("model: {} points, {} faces in {:.0} s, {threads} threads", mesh.points.len(), mesh.faces.len(), t.elapsed().as_secs_f32()));
+    say(&format!("saved: {}", dir.join("sculpt.glb").display()));
+    Ok(())
+}
+
 fn speed_check(root: &Path, core: &Ultron, started: std::time::Instant, say: &mut dyn FnMut(&str)) {
     use ultron_core::specs;
     let here = specs::Specs::detect();
@@ -418,6 +439,23 @@ fn main() {
         }
         return;
     }
+    // `Ultron.exe --sculpt "red dragon"` (or a photo): makes one 3D model without the dashboard, after downloading what is
+    // missing -> data\blender\models, and data\sculpt-check.txt
+    if let Some(i) = args.iter().position(|a| a == "--sculpt") {
+        let what = args.get(i + 1).cloned().unwrap_or_else(|| "red dragon".into());
+        let file = root.join("data").join("sculpt-check.txt");
+        let _ = std::fs::write(&file, "");
+        let mut say = |line: &str| {
+            println!("{line}");
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&file) {
+                let _ = writeln!(f, "{line}");
+            }
+        };
+        if let Err(e) = sculpt(&root, &what, core.brain().threads(), &mut say) {
+            say(&format!("no model: {e}"));
+        }
+        return;
+    }
     // `Ultron.exe --voice-test [--pitch 0.78] [--metal 0.5] [--lang fr] [--text "..."] [--clean] [--compare] [--no-play]`:
     // hear the voice with other settings without starting Ultron (samples in data\voice_samples)
     if args.iter().any(|a| a == "--voice-test") {
@@ -474,6 +512,9 @@ fn main() {
     }
     // the local model (models\*.gguf), run by llama.cpp; it loads in the background once the window is up
     core.brain().set_loader(Box::new(ultron_brain::load));
+    core.brain().set_waker(ultron_brain::load);
+    // 3D models from words and photos (models\sculptor, downloaded the first time, when the owner says yes)
+    core.set_sculptor(Arc::new(ultron_voice::sculptor::make));
     // the deep voice (models\voices\*.onnx: Piper, espeak-ng and ONNX Runtime inside the program)
     core.voice().set_loader(Box::new(ultron_voice::load));
     // the ears: the microphone (listen.device), Whisper (models\whisper), "Ultron" (models\wake), voice ID (models\voiceid)
@@ -567,6 +608,12 @@ fn main() {
                     let d = rfd::FileDialog::new().set_title("What should Ultron learn from?");
                     let d = match window(&handle) { Some(w) => d.set_parent(&w), None => d };
                     if folder { d.pick_folder().into_iter().collect() } else { d.pick_files().unwrap_or_default() }
+                }));
+                let handle = app.handle().clone();
+                core.set_photo_picker(Box::new(move || {
+                    let d = rfd::FileDialog::new().set_title("Which photo shall I make in 3D?").add_filter("Photos", &["png", "jpg", "jpeg", "webp", "bmp"]);
+                    let d = match window(&handle) { Some(w) => d.set_parent(&w), None => d };
+                    d.pick_file()
                 }));
             }
             core.start_background();

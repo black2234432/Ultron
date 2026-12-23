@@ -79,6 +79,9 @@ pub trait Engine: Send {
 /// Loads the model file: (path, threads, context size) -> engine.
 pub type Loader = Box<dyn FnOnce(&Path, usize, u32) -> anyhow::Result<Box<dyn Engine>> + Send>;
 
+/// The same, as often as needed.
+pub type Waker = fn(&Path, usize, u32) -> anyhow::Result<Box<dyn Engine>>;
+
 pub struct Brain {
     path: Mutex<PathBuf>,
     /// while ultron.exe downloads the brain: how far it is (percent)
@@ -87,6 +90,8 @@ pub struct Brain {
     ctx: u32,
     status: Mutex<(&'static str, Option<String>)>, // not_installed | idle | loading | ready | error, and the error
     loader: Mutex<Option<Loader>>,
+    /// loads it again after a rest
+    waker: Mutex<Option<Waker>>,
     engine: Mutex<Option<Box<dyn Engine>>>, // the lock = one generation at a time on a 4-core laptop
     /// ChatGPT and Claude, asked in the order of settings.yaml (`ai.order`) around the brain on this PC
     clouds: Mutex<Option<Arc<Clouds>>>,
@@ -106,7 +111,7 @@ impl Brain {
         let status = if path.exists() { "idle" } else { "not_installed" };
         Arc::new(Self {
             path: Mutex::new(path), download: Mutex::new(None), threads: threads.unwrap_or((cpus / 2).max(2)), ctx,
-            status: Mutex::new((status, None)), loader: Mutex::new(None), engine: Mutex::new(None),
+            status: Mutex::new((status, None)), loader: Mutex::new(None), waker: Mutex::new(None), engine: Mutex::new(None),
             clouds: Mutex::new(None), last: Mutex::new(String::new()), local_only: AtomicBool::new(false),
         })
     }
@@ -192,6 +197,30 @@ impl Brain {
         };
         let me = self.clone();
         std::thread::Builder::new().name("brain-load".into()).spawn(move || me.load(loader)).ok();
+    }
+
+    pub fn set_waker(&self, f: Waker) {
+        *self.waker.lock() = Some(f);
+    }
+    /// Leaves the memory to something bigger (the sculptor, on a small PC) until `wake`. false: it wasn't awake.
+    pub fn rest(&self) -> bool {
+        if self.waker.lock().is_none() {
+            return false;
+        }
+        let mut engine = self.engine.lock(); // an answer is finished first
+        let mut st = self.status.lock();
+        if st.0 != "ready" {
+            return false;
+        }
+        *st = ("loading", None);
+        *engine = None;
+        true
+    }
+    pub fn wake(&self) {
+        let waker = *self.waker.lock();
+        if let Some(f) = waker {
+            self.load(Box::new(f));
+        }
     }
 
     /// Loads now, on this thread (load_async runs it in the background).
@@ -468,6 +497,26 @@ mod tests {
             }
             Ok("fine".into())
         }
+    }
+
+    #[test]
+    fn rests_and_wakes_up() {
+        struct One;
+        impl Engine for One {
+            fn chat(&mut self, _: &[Msg], _: &Gen) -> anyhow::Result<String> { Ok("here".into()) }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("model.gguf");
+        std::fs::write(&file, "x").unwrap();
+        let b = Brain::new(file, Some(4), 2048);
+        assert!(!b.rest());
+        b.load(Box::new(|_, _, _| Ok(Box::new(One))));
+        assert!(!b.rest() && b.status() == "ready"); // nobody could wake it up again
+        b.set_waker(|_, _, _| Ok(Box::new(One)));
+        assert!(b.rest() && b.status() == "loading" && !b.rest());
+        assert!(b.reply("hi", "en", &[], &[]).unwrap().contains("waking up"));
+        b.wake();
+        assert_eq!((b.status(), b.reply("hi", "en", &[], &[]).unwrap().as_str()), ("ready", "here"));
     }
 
     #[test]
