@@ -201,7 +201,8 @@ Say what you want. Ultron opens Blender himself, connected to him, and works in 
 - **Every model is also saved** in `data\blender\models` as a `.glb`, which Windows' 3D Viewer, game engines and other 3D programs open. Without Blender, that file opens by itself.
   For a 3D printer, say "export it as STL".
 - **What works well:** one solid thing (animals, creatures, statues, shoes, furniture, vehicles). Thin or tangled things (a ship's ropes, a bicycle, hair) come out lumpy, and the back is a guess.
-  For photos, choose one where the thing is whole and nothing is in front of it.
+  Words are more reliable than photos. In a photo the thing must be whole, seen a little from the side, with nothing in front of it: a coffee cup came out well, a cat cut off by the edge
+  of the picture came out as a flat slab, and a tall thin rocket got a part it doesn't have.
 - **Who does what:** simple rules and the brain on this PC decide who gets a request. In a test of 38 requests that brain chose better than the smaller models made for speed,
   so there is no extra model just for choosing. It also translates French names for the painter.
 
