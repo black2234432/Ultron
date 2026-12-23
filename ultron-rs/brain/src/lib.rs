@@ -48,6 +48,38 @@ impl Drop for Llama {
     }
 }
 
+/// Written for models that think before they answer, or with marks of their own: llama.cpp's simple reader gets these wrong.
+fn newer(template: &str) -> bool {
+    ["enable_thinking", "<|turn>", "[SYSTEM_PROMPT]", "raise_exception"].iter().any(|m| template.contains(m)) && !template.contains("You are Qwen, created by Alibaba Cloud")
+}
+
+/// The model's own template, without thinking (too slow on a laptop).
+fn render(template: &str, messages: &[Msg]) -> Option<String> {
+    let mut env = minijinja::Environment::new();
+    env.set_unknown_method_callback(minijinja_contrib::pycompat::unknown_method_callback);
+    env.add_function("raise_exception", |why: String| -> Result<String, minijinja::Error> { Err(minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, why)) });
+    env.add_function("strftime_now", |f: String| chrono::Local::now().format(&f).to_string());
+    env.set_trim_blocks(true);
+    env.set_lstrip_blocks(true);
+    env.add_template("chat", template).ok()?;
+    let chat: Vec<_> = messages.iter().map(|m| minijinja::context! { role => m.role, content => m.content }).collect();
+    env.get_template("chat").ok()?.render(minijinja::context! { messages => chat, add_generation_prompt => true, enable_thinking => false, bos_token => "", eos_token => "" }).ok()
+}
+
+/// Some templates want one system message, the first: the later ones go with the owner's words.
+fn simpler(messages: &[Msg]) -> Vec<Msg> {
+    let (mut out, mut held): (Vec<Msg>, String) = (vec![], String::new());
+    for (i, m) in messages.iter().enumerate() {
+        if m.role == "system" && i > 0 {
+            held += &m.content;
+            held += "\n\n";
+        } else {
+            out.push(Msg { role: m.role, content: std::mem::take(&mut held) + &m.content });
+        }
+    }
+    out
+}
+
 /// How many tokens at the start of `a` and `b` are the same.
 pub fn shared(a: &[LlamaToken], b: &[LlamaToken]) -> usize {
     a.iter().zip(b).take_while(|(x, y)| x == y).count()
@@ -69,6 +101,12 @@ pub fn load(path: &Path, threads: usize, ctx: u32) -> anyhow::Result<Box<dyn Eng
 impl Llama {
     /// The prompt in the model's own chat format (Qwen: ChatML), ending where the assistant speaks.
     pub fn prompt(&self, messages: &[Msg]) -> String {
+        let source = self.template.as_ref().and_then(|t| t.to_str().ok()).unwrap_or("");
+        if newer(source) {
+            if let Some(p) = render(source, messages).or_else(|| render(source, &simpler(messages))) {
+                return p;
+            }
+        }
         let built = self.template.as_ref().and_then(|tmpl| {
             let chat: Vec<LlamaChatMessage> = messages.iter()
                 .filter_map(|m| LlamaChatMessage::new(m.role.into(), m.content.clone()).ok()).collect();
@@ -202,4 +240,28 @@ pub fn check(path: &Path, threads: usize, ctx: u32, say: &mut dyn FnMut(&str)) -
     say(&format!("writes {speed:.1} tokens/s (a full answer is up to {} tokens)", CHAT.max_tokens));
     say(&format!("reply:   {reply}"));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn talk() -> Vec<Msg> {
+        [("system", "You are Ultron."), ("user", "Hi"), ("assistant", "Good evening, sir."), ("system", "It is 18:05."), ("user", "And now?")]
+            .into_iter().map(|(role, c)| Msg { role, content: c.into() }).collect()
+    }
+
+    #[test]
+    fn newer_templates() {
+        // thinking is switched off, and nothing is escaped
+        let t = "{% for m in messages %}<{{ m.role }}>{{ m.content.strip() }}{% endfor %}{% if enable_thinking is defined and enable_thinking is false %}<no thinking>{% endif %}";
+        assert!(newer(t));
+        assert!(render(t, &talk()).unwrap().ends_with("<user>And now?<no thinking>"));
+        // one that refuses a second system message gets it with the owner's words
+        let strict = "{% for m in messages %}{% if m.role == 'system' and not loop.first %}{{ raise_exception('only first') }}{% endif %}<{{ m.role }}>{{ m.content }}{% endfor %}";
+        assert!(render(strict, &talk()).is_none());
+        assert!(render(strict, &simpler(&talk())).unwrap().ends_with("<user>It is 18:05.\n\nAnd now?"));
+        // the brain Ultron has now is read as before
+        assert!(!newer("{{ 'You are Qwen, created by Alibaba Cloud' }}{{ raise_exception('x') }}"));
+    }
 }

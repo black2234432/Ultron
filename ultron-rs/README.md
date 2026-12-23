@@ -306,6 +306,10 @@ The first line is needed once: the dashboard is built for WebAssembly (the brows
 The program is `ultron-rs\target\release\ultron.exe`. `ultron.exe --full` opens straight on the dashboard.
 The first build takes a few minutes longer than R1: it compiles llama.cpp.
 
+**The brain's exam** (`brain/tests/exam.jsonl`): questions of Ultron's real jobs, marked by rules, to compare brains or instructions.
+`ULTRON_EXAM=<model.gguf> cargo test --release -p ultron-brain --test exam -- --nocapture` (add `ULTRON_EXAM_PROMPT=brain/tests/clearer.txt`
+with its full path to try the clearer instructions). Never train a model on these questions: it would only learn the answers by heart.
+
 **Is the brain fast enough?** `ultron.exe --check-brain` loads your model, times a short answer and writes the
 result to `data\brain-check.txt` (also `ultron.exe --check-brain D:\other-model.gguf`). GitHub runs this on every push
 with the small Qwen2.5-0.5B model (on GitHub's 4-core Windows machine: prompt read in 2.7 s, 34 tokens/s).

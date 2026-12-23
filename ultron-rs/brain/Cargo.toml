@@ -12,6 +12,9 @@ anyhow = "1.0.105"
 llama-cpp-2 = { version = "0.1.161", default-features = false }
 llama-cpp-sys-2 = "0.1.161" # same build llama-cpp-2 uses: only for llama.cpp's own CPU report
 ultron-core = { version = "0.1.0", path = "../core" }
+# newer models describe their chat format with a template that llama.cpp's simple reader doesn't know
+minijinja = "2"
+minijinja-contrib = { version = "2", features = ["pycompat"] }
 
 
 # On Windows llama.cpp's own thread pool collapses with several threads (4 threads: 49 s to read a prompt that
@@ -20,4 +23,5 @@ ultron-core = { version = "0.1.0", path = "../core" }
 llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["openmp"] }
 
 [dev-dependencies]
+regex = "1.13.2"
 serde_json = "1.0.157"
