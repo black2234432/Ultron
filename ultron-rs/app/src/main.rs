@@ -515,6 +515,7 @@ fn main() {
     core.brain().set_waker(ultron_brain::load);
     // 3D models from words and photos (models\sculptor, downloaded the first time, when the owner says yes)
     core.set_sculptor(Arc::new(ultron_voice::sculptor::make));
+    core.set_artist(Arc::new(ultron_voice::sculptor::Painter));
     // the deep voice (models\voices\*.onnx: Piper, espeak-ng and ONNX Runtime inside the program)
     core.voice().set_loader(Box::new(ultron_voice::load));
     // the ears: the microphone (listen.device), Whisper (models\whisper), "Ultron" (models\wake), voice ID (models\voiceid)

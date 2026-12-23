@@ -8,7 +8,8 @@ use ort::session::Session;
 use ort::value::Tensor;
 use std::collections::HashMap;
 use std::path::Path;
-use ultron_core::sculptor::{Want, Mesh, Stop, CUT, DECODER, ENCODER, MERGES, PAINTER, TEXT, VAE, VOCAB};
+use ultron_core::sculptor::{Want, Mesh, Stop, CUT, DECODER, ENCODER, MERGES, PAINTER, READ, SEE, TEXT, VAE, VOCAB};
+use ultron_core::studio::{Artist, Sketch, Try, LOOKS};
 
 /// Points on each side of the grid the shape is read on.
 const GRID: usize = 144;
@@ -20,7 +21,7 @@ const SURFACE: f32 = 25.0;
 pub fn make(dir: &Path, from: &Want, picture: &Path, threads: usize, stop: &Stop) -> anyhow::Result<Mesh> {
     let check = || if stop.now() { bail!("cancelled") } else { Ok(()) };
     let image = match from {
-        Want::Words(w) => paint(dir, w, threads)?,
+        Want::Words(w) => paint(dir, w, &[Try { look: 0, seed: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64) }], threads, stop)?.remove(0),
         Want::Photo(p) => open(p)?,
     };
     check()?;
@@ -96,31 +97,112 @@ fn open(p: &Path) -> anyhow::Result<RgbaImage> {
 }
 
 /// SDXS: one step from noise to a 512x512 picture.
-fn paint(dir: &Path, words: &str, threads: usize) -> anyhow::Result<RgbaImage> {
-    let text = format!("a {words}, full object, centered, 3d render, isolated on a plain light gray background, studio light");
-    let ids = tokens(&std::fs::read_to_string(dir.join(VOCAB))?, &std::fs::read_to_string(dir.join(MERGES))?, &text)?;
-    let words = {
+fn paint(dir: &Path, words: &str, tries: &[Try], threads: usize, stop: &Stop) -> anyhow::Result<Vec<RgbaImage>> {
+    let (vocab, merges) = (std::fs::read_to_string(dir.join(VOCAB))?, std::fs::read_to_string(dir.join(MERGES))?);
+    let mut read: HashMap<usize, Vec<f32>> = HashMap::new();
+    {
         let mut s = session(&dir.join(TEXT), threads)?;
-        run(&mut s, vec![("input_ids", Tensor::from_array(([1usize, 77], ids)).map_err(e)?.into_dyn())], "last_hidden_state")?
-    };
+        for t in tries {
+            if read.contains_key(&t.look) { continue }
+            let ids = tokens(&vocab, &merges, &LOOKS[t.look % LOOKS.len()].1.replace("{}", words))?;
+            read.insert(t.look, run(&mut s, vec![("input_ids", Tensor::from_array(([1usize, 77], ids)).map_err(e)?.into_dyn())], "last_hidden_state")?);
+        }
+    }
     const SIGMA: f32 = 14.614_647;
-    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7);
-    let x: Vec<f32> = noise(seed, 4 * 64 * 64).into_iter().map(|n| n * SIGMA).collect();
-    let small: Vec<f32> = x.iter().map(|v| v / (SIGMA * SIGMA + 1.0).sqrt()).collect();
-    let eps = {
+    let mut clean = vec![];
+    {
         let mut s = session(&dir.join(PAINTER), threads)?;
-        let float = s.inputs().iter().any(|i| i.name() == "timestep" && i.dtype().tensor_type() == Some(ort::value::TensorElementType::Float32));
-        let when = if float { Tensor::from_array(([1usize], vec![999f32])).map_err(e)?.into_dyn() } else { Tensor::from_array(([1usize], vec![999i64])).map_err(e)?.into_dyn() };
-        run(&mut s, vec![("sample", Tensor::from_array(([1usize, 4, 64, 64], small)).map_err(e)?.into_dyn()), ("timestep", when),
-                         ("encoder_hidden_states", Tensor::from_array(([1usize, 77, 768], words)).map_err(e)?.into_dyn())], "out_sample")?
-    };
-    let clean: Vec<f32> = x.iter().zip(&eps).map(|(x, n)| x - SIGMA * n).collect();
+        for t in tries {
+            if stop.now() { bail!("cancelled") }
+            let x: Vec<f32> = noise(t.seed, 4 * 64 * 64).into_iter().map(|n| n * SIGMA).collect();
+            let small: Vec<f32> = x.iter().map(|v| v / (SIGMA * SIGMA + 1.0).sqrt()).collect();
+            let words = read[&t.look].clone();
+            let float = s.inputs().iter().any(|i| i.name() == "timestep" && i.dtype().tensor_type() == Some(ort::value::TensorElementType::Float32));
+            let when = if float { Tensor::from_array(([1usize], vec![999f32])).map_err(e)?.into_dyn() } else { Tensor::from_array(([1usize], vec![999i64])).map_err(e)?.into_dyn() };
+            let eps = run(&mut s, vec![("sample", Tensor::from_array(([1usize, 4, 64, 64], small)).map_err(e)?.into_dyn()), ("timestep", when),
+                             ("encoder_hidden_states", Tensor::from_array(([1usize, 77, 768], words)).map_err(e)?.into_dyn())], "out_sample")?;
+            clean.push(x.iter().zip(&eps).map(|(x, n)| x - SIGMA * n).collect::<Vec<f32>>());
+        }
+    }
     let mut s = session(&dir.join(VAE), threads)?;
-    let p = run(&mut s, vec![("latent", Tensor::from_array(([1usize, 4, 64, 64], clean)).map_err(e)?.into_dyn())], "image")?;
-    Ok(RgbaImage::from_fn(512, 512, |x, y| {
-        let at = |c: usize| ((p[c * 512 * 512 + (y * 512 + x) as usize] / 2.0 + 0.5).clamp(0.0, 1.0) * 255.0) as u8;
-        image::Rgba([at(0), at(1), at(2), 255])
-    }))
+    clean.into_iter().map(|c| {
+        if stop.now() { bail!("cancelled") }
+        let p = run(&mut s, vec![("latent", Tensor::from_array(([1usize, 4, 64, 64], c)).map_err(e)?.into_dyn())], "image")?;
+        Ok(RgbaImage::from_fn(512, 512, |x, y| {
+            let at = |c: usize| ((p[c * 512 * 512 + (y * 512 + x) as usize] / 2.0 + 0.5).clamp(0.0, 1.0) * 255.0) as u8;
+            image::Rgba([at(0), at(1), at(2), 255])
+        }))
+    }).collect()
+}
+
+/// The painter and its judge, for ultron_core::studio.
+pub struct Painter;
+
+impl Artist for Painter {
+    fn draw(&self, dir: &Path, words: &str, tries: &[Try], out: &Path, threads: usize, stop: &Stop) -> anyhow::Result<Vec<Sketch>> {
+        let mut made = vec![];
+        for (i, im) in paint(dir, words, tries, threads, stop)?.iter().enumerate() {
+            let cut = cut_out(dir, im, threads)?;
+            let file = out.join(format!("{i}.png"));
+            cut.save(&file)?;
+            made.push((Sketch { file, shows: 0.0, edge: edge(&cut) }, cut));
+        }
+        if tries.len() > 1 {
+            let read = self.read(dir, words, threads)?;
+            let mut s = session(&dir.join(SEE), threads)?;
+            for (m, cut) in &mut made {
+                // nothing left of it: the worst one
+                m.shows = frame(cut).map_or(Ok(0.0), |f| look(&mut s, &f).map(|v| v.iter().zip(&read).map(|(a, b)| a * b).sum()))?;
+            }
+        }
+        Ok(made.into_iter().map(|m| m.0).collect())
+    }
+
+    fn see(&self, dir: &Path, picture: &Path, small: &Path, threads: usize) -> anyhow::Result<Vec<f32>> {
+        let im = open(picture)?;
+        DynamicImage::ImageRgba8(im.clone()).thumbnail(112, 112).save(small)?;
+        // a photo is looked at whole: what is around a thing helps to recognise it
+        let seen = if im.pixels().any(|p| p.0[3] < 128) { frame(&im)? } else {
+            let sq = imageops::resize(&im, 512, 512, imageops::FilterType::CatmullRom);
+            (0..3).flat_map(|c| sq.pixels().map(move |p| p.0[c] as f32 / 255.0)).collect()
+        };
+        look(&mut session(&dir.join(SEE), threads)?, &seen)
+    }
+
+    fn read(&self, dir: &Path, words: &str, threads: usize) -> anyhow::Result<Vec<f32>> {
+        let mut ids = tokens(&std::fs::read_to_string(dir.join(VOCAB))?, &std::fs::read_to_string(dir.join(MERGES))?, &format!("a photo of a {words}"))?;
+        // this model doesn't want the empty places
+        let end = ids.iter().position(|i| *i == 49407).map_or(77, |i| i + 1);
+        ids.truncate(end);
+        let mut s = session(&dir.join(READ), threads)?;
+        Ok(unit(run(&mut s, vec![("input_ids", Tensor::from_array(([1usize, end], ids)).map_err(e)?.into_dyn())], "text_embeds")?))
+    }
+}
+
+fn unit(v: Vec<f32>) -> Vec<f32> {
+    let n = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-9);
+    v.into_iter().map(|x| x / n).collect()
+}
+
+/// CLIP looks at a framed 512x512 picture.
+fn look(s: &mut Session, framed: &[f32]) -> anyhow::Result<Vec<f32>> {
+    const N: usize = 512 * 512;
+    let im = Rgb32FImage::from_fn(512, 512, |x, y| { let i = (y * 512 + x) as usize; image::Rgb([framed[i], framed[N + i], framed[2 * N + i]]) });
+    let im = imageops::resize(&im, 224, 224, imageops::FilterType::CatmullRom);
+    let mut x = vec![0f32; 3 * 224 * 224];
+    for (i, p) in im.pixels().enumerate() {
+        for c in 0..3 {
+            x[c * 224 * 224 + i] = (p.0[c].clamp(0.0, 1.0) - [0.481_454_66, 0.457_827_5, 0.408_210_73][c]) / [0.268_629_54, 0.261_302_6, 0.275_777_1][c];
+        }
+    }
+    Ok(unit(run(s, vec![("pixel_values", Tensor::from_array(([1usize, 3, 224, 224], x)).map_err(e)?.into_dyn())], "image_embeds")?))
+}
+
+/// The part of the picture's edge that the thing touches: it is cut off there.
+fn edge(im: &RgbaImage) -> f32 {
+    let (w, h) = im.dimensions();
+    let on = (0..w).flat_map(|x| [(x, 0), (x, h - 1)]).chain((0..h).flat_map(|y| [(0, y), (w - 1, y)])).filter(|(x, y)| im.get_pixel(*x, *y).0[3] > 127).count();
+    on as f32 / (2 * (w + h)) as f32
 }
 
 /// Normal noise (splitmix64 and Box-Muller).
@@ -347,6 +429,33 @@ mod tests {
         for x in 10..30 { for y in 10..50 { im.put_pixel(x, y, image::Rgba([255, 0, 0, 255])) } }
         let f = frame(&im).unwrap();
         assert!((f[0] - 0.5).abs() < 0.01 && f[256 * 512 + 256] > 0.95);
+    }
+
+    /// The painter and its judge, for real. ULTRON_TEST_PHOTOS=<a photo of a cat>,<of a cup>,<of a rocket>
+    #[test]
+    fn the_real_judge() {
+        let (Some(dir), Some(photos)) = (std::env::var_os("ULTRON_TEST_SCULPTOR").map(std::path::PathBuf::from), std::env::var("ULTRON_TEST_PHOTOS").ok()) else { return };
+        let out = tempfile::tempdir().unwrap();
+        let studio = ultron_core::studio::Studio::open(out.path()).unwrap();
+        for p in photos.split(',') {
+            let id = studio.add("IMG_1", "", 0, Path::new(p), None, Some(p)).unwrap();
+            studio.seen(id, &Painter.see(&dir, Path::new(p), &studio.small(id), 4).unwrap());
+        }
+        let find = |w: &str| studio.shown(&Painter.read(&dir, w, 4).unwrap()).map(|w| w.id);
+        for w in ["cat", "coffee cup", "rocket", "horse", "car", "dragon", "dog", "tiger", "plane", "house"] {
+            let r = Painter.read(&dir, w, 4).unwrap();
+            println!("{w}: {:?}", photos.split(',').map(|p| Painter.see(&dir, Path::new(p), &studio.small(99), 4).unwrap().iter().zip(&r).map(|(a, b)| a * b).sum::<f32>()).collect::<Vec<_>>());
+        }
+        println!("cat {:?}, coffee cup {:?}, rocket {:?}, horse {:?}, car {:?}, dragon {:?}", find("cat"), find("coffee cup"), find("rocket"), find("horse"), find("car"), find("dragon"));
+        assert_eq!([find("cat"), find("coffee cup"), find("rocket"), find("horse"), find("car"), find("dragon")], [Some(1), Some(2), Some(3), None, None, None]);
+        studio.add("car", "sports car", 0, Path::new(photos.split(',').next().unwrap()), None, None);
+        let (words, tries) = studio.to_practise().unwrap();
+        let t = std::time::Instant::now();
+        let made = Painter.draw(&dir, &words, &tries, &studio.desk(), 4, &Stop::default()).unwrap();
+        println!("{} pictures in {:.1} s: {:?}", made.len(), t.elapsed().as_secs_f32(), made.iter().map(|m| (m.shows, m.edge)).collect::<Vec<_>>());
+        assert!(made.iter().all(|m| m.shows > 0.2 && m.shows < 0.45));
+        studio.practised(&words, &tries, &made, 1);
+        assert!(studio.best(&words).is_some());
     }
 
     /// With the real models: ULTRON_TEST_SCULPTOR=<their folder> ULTRON_TEST_OUT=<where the .glb and pictures go>

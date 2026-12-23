@@ -82,6 +82,30 @@ fn render(r: &Value) {
     }
 }
 
+const THUMB: &str = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M7 11v9H4v-9zM7 11l4-8c2 0 3 1 2.6 3L13 9h5.5c1.3 0 2.2 1.2 1.9 2.4l-1.7 7c-.2 1-1.1 1.6-2.1 1.6H7\"/></svg>";
+
+fn many(n: f64, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1.0 { "" } else { "s" })
+}
+
+/// The models he made and the photos he was given. Only some answers bring them (their pictures are heavy).
+fn render_made(m: &Value) {
+    if !m.is_object() {
+        return;
+    }
+    let works = m.list("works");
+    el("#lrMade").unchecked_ref::<web_sys::HtmlElement>().set_hidden(works.is_empty());
+    set_text("#lrMadeCount", &format!("{}, {}, {} liked{}", many(m.num("models"), "model"), many(m.num("photos"), "photo"), m.num("liked"), if m.num("drawn") > 0.0 { format!(", {} pictures drawn to practise", m.num("drawn")) } else { String::new() }));
+    put("#lrWorks", works.iter().map(|w| {
+        let (liked, photo) = (w.num("liked"), w.on("photo"));
+        let vote = |to: f64, title: &str| format!("<button type=\"button\" class=\"lr-x{}\" data-act=\"like\" data-to=\"{to}\" aria-pressed=\"{}\" title=\"{title}\" aria-label=\"{title}\">{THUMB}</button>", if liked == to { " on" } else { "" }, liked == to);
+        let (small, name) = (w.str("small"), esc(&w.str("name")));
+        format!("<div class=\"lr-work\" data-id=\"{}\">{}<b title=\"{name}\">{name}</b><small>{}</small><div>{}<button type=\"button\" class=\"lr-x\" data-act=\"drop\" title=\"Forget it\" aria-label=\"Forget it\">✕</button></div></div>",
+            js_string(w.at("id")), if small.is_empty() { "<i></i>".into() } else { format!("<img alt=\"\" src=\"data:image/png;base64,{}\">", esc(&small)) },
+            if photo { "your photo".into() } else { esc(&w.str("look")) }, if photo { String::new() } else { vote(1.0, "I like it") + &vote(-1.0, "I don't like it") })
+    }).collect());
+}
+
 async fn refresh() {
     if !body_has("lrn-open") {
         return;
@@ -110,6 +134,7 @@ async fn act(method: &'static str, args: Vec<Value>) -> Value {
     let r = call(method, args).await;
     error(&r);
     render(&r);
+    render_made(r.at("learn").at("made"));
     r
 }
 
@@ -122,7 +147,10 @@ async fn add(folder: bool) {
     off(false);
     let bad = r.list("bad");
     let n = r.num("added");
-    if n > 0.0 {
+    let photos = r.num("photos");
+    if photos > 0.0 {
+        toast(&format!("{photos} photo{} kept, sir. Say \"make a 3D model of my...\" and what is on it.", if photos > 1.0 { "s" } else { "" }));
+    } else if n > 0.0 {
         toast(&format!("{n} file{} added, sir. Ask me about {} now.", if n > 1.0 { "s" } else { "" }, if n > 1.0 { "them" } else { "it" }));
     }
     if let Some(b) = bad.first() {
@@ -156,7 +184,21 @@ pub fn bind() {
         if !state().on("locked") {
             set_text("#lrErr", "");
             body_add(&["lrn-open"]);
-            spawn(refresh());
+            spawn(async {
+                act("learn_made", vec![]).await;
+                refresh().await;
+            });
+        }
+    });
+    on("#lrWorks", "click", |e| {
+        let Some(b) = closest(&e, "[data-act]") else { return };
+        let Some(id) = closest(&e, ".lr-work").and_then(|w| data(&w, "id")).and_then(|i| i.parse::<i64>().ok()) else { return };
+        if data(&b, "act").as_deref() == Some("like") {
+            // a second click takes it back
+            let to = if has(&b, "on") { 0 } else { data(&b, "to").and_then(|t| t.parse::<i64>().ok()).unwrap_or(0) };
+            spawn(async move { act("learn_like", vec![json!(id), json!(to)]).await; });
+        } else if sure(&b, "Sure?") {
+            spawn(async move { act("learn_drop", vec![json!(id)]).await; });
         }
     });
     on("#lrClose", "click", |_| close());

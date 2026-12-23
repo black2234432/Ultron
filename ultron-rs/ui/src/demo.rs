@@ -4,6 +4,9 @@
 use crate::util::{hhmm, now_ms, param, Js};
 use serde_json::{json, Value};
 
+/// A red dot, as a picture.
+const DOT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg==";
+
 pub struct Demo {
     mode: String,
     locked: bool,
@@ -39,6 +42,7 @@ pub struct Demo {
     /// the designs, the last one is on
     skins: Vec<Value>,
     learn: Value,
+    made: Value,
     rev: i64,
 }
 
@@ -124,6 +128,9 @@ impl Demo {
                           "lock_on_start": false, "autostart": true, "use_pc": false,
                           "local_only": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true}),
             skins: vec![no_skin()],
+            made: json!({"models": 3, "photos": 1, "liked": 1, "drawn": 15, "works": [
+                {"id": 4, "name": "IMG_2031", "liked": 0, "photo": true, "look": "", "small": ""}, {"id": 3, "name": "<i>castle</i>", "liked": 0, "photo": false, "look": "sculpture", "small": ""},
+                {"id": 2, "name": "toy robot", "liked": -1, "photo": false, "look": "clay", "small": ""}, {"id": 1, "name": "red dragon", "liked": 1, "photo": false, "look": "render", "small": DOT}]}),
             learn: json!({"bits": 214, "notes": 131, "now": {"on": false}, "last": {"stop": now - 30000.0, "pages": 21, "notes": 96},
                 "docs": [{"id": 3, "own": true, "title": "Projet Atlas.docx", "bits": 14, "notes": 14}, {"id": 2, "own": true, "title": "Blender donut course.pdf", "bits": 62, "notes": 41},
                          {"id": 1, "own": true, "title": "main.rs", "bits": 9, "notes": 9}, {"id": 4, "own": false, "title": "Blender · bevel", "bits": 5, "notes": 5}],
@@ -514,6 +521,13 @@ impl Demo {
                 }
                 r["learn"] = self.learn.clone();
                 r["learn"]["settings"] = self.settings();
+                match m {
+                    "learn_like" => for w in self.made["works"].as_array_mut().unwrap().iter_mut().filter(|w| w["id"] == id) { w["liked"] = arg(1) },
+                    "learn_drop" => self.made["works"].as_array_mut().unwrap().retain(|w| w["id"] != id),
+                    "learn_wipe" => self.made["works"] = json!([]),
+                    _ => {}
+                }
+                if m != "learn_get" { r["learn"]["made"] = self.made.clone() }
                 r
             }
             "settings_get" => self.settings(),

@@ -19,14 +19,19 @@ pub const MERGES: &str = "merges.txt";
 pub const CUT: &str = "u2netp.onnx";
 pub const ENCODER: &str = "triposr_encoder_int8.onnx";
 pub const DECODER: &str = "triposr_decoder.onnx";
+/// CLIP: says how well a picture shows some words
+pub const SEE: &str = "vision_model_quantized.onnx";
+pub const READ: &str = "text_model_quantized.onnx";
 
 /// Where each comes from, at the version that was tested, and its size in MB.
 const SDXS: &str = "skillsafeai/sdxs-512-dreamshaper-onnx-webgpu/resolve/b23bf8f4f809a0beb6d095bf52b5854e0b66caef";
 const TRIPO: &str = "fernandotonon/QtMeshEditor-triposr-onnx/resolve/01b2f1add36601f964a89fd8a3159919ced4aa40";
 const U2NET: &str = "nfa04/u2netp-onnx/resolve/8e72726f035efc3d1918c96b020d536f2b69ba0c";
-const FILES: [(&str, &str, u64); 8] = [
+const CLIP: &str = "Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523/onnx";
+const FILES: [(&str, &str, u64); 10] = [
     (TRIPO, ENCODER, 416), (TRIPO, DECODER, 1), (U2NET, CUT, 5), (SDXS, PAINTER, 603), (SDXS, TEXT, 235), (SDXS, VAE, 3),
     (SDXS, "tokenizer/vocab.json", 1), (SDXS, "tokenizer/merges.txt", 1),
+    (CLIP, SEE, 90), (CLIP, READ, 65),
 ];
 
 pub fn dir(root: &Path) -> PathBuf {
@@ -120,6 +125,19 @@ impl Mesh {
         for p in &mut self.points {
             *p = [(p[0] - (lo[0] + hi[0]) / 2.0) * k, (p[1] - (lo[1] + hi[1]) / 2.0) * k, (p[2] - lo[2]) * k];
         }
+    }
+    /// What `raw` wrote.
+    pub fn from_raw(b: &[u8]) -> Option<Self> {
+        let u = |i: usize| Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?));
+        let (n, f) = (u(4)? as usize, u(8)? as usize);
+        if b.get(..4)? != b"ULT3" || b.len() != 12 + n.checked_mul(15)? + f.checked_mul(12)? { return None }
+        let (c, t) = (12 + n * 12, 12 + n * 15);
+        let point = |i: usize| Some(f32::from_bits(u(i)?));
+        Some(Self {
+            points: (0..n).map(|i| Some([point(12 + i * 12)?, point(16 + i * 12)?, point(20 + i * 12)?])).collect::<Option<_>>()?,
+            colors: (0..n).map(|i| [b[c + i * 3], b[c + i * 3 + 1], b[c + i * 3 + 2]]).collect(),
+            faces: (0..f).map(|i| Some([u(t + i * 12)?, u(t + i * 12 + 4)?, u(t + i * 12 + 8)?])).collect::<Option<_>>()?,
+        })
     }
 
     /// For Blender (blender_link.py, do_sculpt): "ULT3", two counts, then points, colours and faces.
@@ -223,6 +241,8 @@ pub struct Order {
     pub blender: bool,
     /// "... that flies"
     pub motion: Option<Motion>,
+    /// not like the ones before
+    pub another: bool,
 }
 
 fn thing(x: &str) -> Option<String> {
@@ -241,10 +261,10 @@ pub fn ask(text: &str) -> Option<Order> {
     }
     let (task, motion) = motion::split(&task);
     if let Some(p) = PATH_RE.captures(&task).filter(|_| THREE_RE.is_match(&task)) {
-        return Some(Order { want: Want::Photo(p[1].into()), blender, motion });
+        return Some(Order { want: Want::Photo(p[1].into()), blender, motion, another: false });
     }
     if TURN_RE.is_match(&task) || FROM_RE.is_match(&task) {
-        return Some(Order { want: Want::Photo(PathBuf::new()), blender, motion });
+        return Some(Order { want: Want::Photo(PathBuf::new()), blender, motion, another: false });
     }
     // "animate a dragon", "make a dragon that flies": it can only be a model
     let moving = motion.and_then(|_| ONE_RE.captures(&task)).and_then(|c| thing(&c[1])).filter(|x| !JOINED_RE.is_match(x));
@@ -253,7 +273,7 @@ pub fn ask(text: &str) -> Option<Order> {
     if blender && (things::named(&x).is_some() || blender::parse(&format!("add a {x}"), &[]).is_some()) {
         return None;
     }
-    Some(Order { want: Want::Words(x), blender, motion })
+    Some(Order { want: Want::Words(x), blender, motion, another: false })
 }
 
 /// "make a dragon", said about Blender: one thing it has no ready-made model for.
@@ -313,6 +333,8 @@ mod tests {
         assert_eq!((j["accessors"][0]["count"].as_u64(), j["accessors"][3]["count"].as_u64()), (Some(4), Some(12)));
         assert_eq!(j["buffers"][0]["byteLength"].as_u64().unwrap() as usize, u(20 + u(12)));
         assert_eq!(pyramid().raw().len(), 12 + 4 * 12 + 4 * 3 + 4 * 12);
+        let again = Mesh::from_raw(&pyramid().raw()).unwrap();
+        assert_eq!((again.glb(), Mesh::from_raw(b"ULT3").is_none()), (g, true));
     }
 
     #[test]
@@ -358,10 +380,10 @@ mod tests {
     fn what_is_downloaded() {
         let d = tempfile::tempdir().unwrap();
         let mb = |w| missing(d.path(), w).iter().map(|p| p.mb).sum::<u64>();
-        assert_eq!((mb(true), mb(false)), (1265, 422));
+        assert_eq!((mb(true), mb(false)), (1420, 577));
         std::fs::create_dir_all(dir(d.path())).unwrap();
         std::fs::write(dir(d.path()).join(ENCODER), "x").unwrap();
-        assert_eq!(mb(false), 6);
+        assert_eq!(mb(false), 161);
         assert!(missing(d.path(), true).iter().all(|p| p.url.starts_with("https://huggingface.co/")));
     }
 

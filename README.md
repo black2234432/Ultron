@@ -131,7 +131,7 @@ your keys. Questions about your own files are always answered on this laptop, wh
 Click the **graduation cap** at the top of the dashboard.
 
 - **Add files / Folder:** PDF, Word, PowerPoint, Excel, OpenDocument, e-books, web pages, text and code (60 MB each at most). Ultron can answer from them at once
-  ("What is the budget in my Atlas file?"). Pictures, videos, scanned PDFs and `.blend` files have no text to read.
+  ("What is the budget in my Atlas file?"). Videos, scanned PDFs and `.blend` files have no text to read. Photos are kept for 3D models (below).
 - **What to study:** Design, 3D modelling, Coding, Blender, VS Code, and any subject you add. With *Read public guides on the internet* on, he reads about
   55 pages (the Blender manual, Wikipedia, MDN, the VS Code, Rust and Python guides). For your own subjects he searches the web for the name you typed.
 - **When:** *Start training now*, or every day at a time you choose, for 30 minutes to 8 hours. Leave the PC on and plugged in: Ultron can't wake it, and
@@ -196,8 +196,8 @@ Say what you want. Ultron opens Blender himself, connected to him, and works in 
 | "Make a dragon in Blender" | the same, for things Blender has no ready-made model for |
 | "Stop" | cancels it |
 
-- **Once, 1.3 GB to download** from Hugging Face (0.4 GB for photos only). Ultron asks first. After that everything happens on your PC: your words and photos never leave it.
-- **It takes a minute or two** on a laptop, on the processor alone. With less than 12 GB of memory the brain sleeps meanwhile and wakes up afterwards; ready orders (timers, music, apps) still work.
+- **Once, 1.4 GB to download** from Hugging Face (0.6 GB for photos only). Ultron asks first. After that everything happens on your PC: your words and photos never leave it.
+- **It should take half a minute to a minute** on an 8th generation i5, on the processor alone (an estimate from tests with that kind of processor imitated). With less than 12 GB of memory the brain sleeps meanwhile and wakes up afterwards; ready orders (timers, music, apps) still work.
 - **Every model is also saved** in `data\blender\models` as a `.glb`, which Windows' 3D Viewer, game engines and other 3D programs open. Without Blender, that file opens by itself.
   For a 3D printer, say "export it as STL".
 - **What works well:** one solid thing (animals, creatures, statues, shoes, furniture, vehicles). Thin or tangled things (a ship's ropes, a bicycle, hair) come out lumpy, and the back is a guess.
@@ -216,6 +216,19 @@ well, and the .glb file that is saved doesn't move (the .blend file does). Movin
 | [SDXS-512 DreamShaper](https://huggingface.co/skillsafeai/sdxs-512-dreamshaper-onnx-webgpu) | draws the thing from words | OpenRAIL++ (forbids harmful uses) |
 | [U2-Net small](https://huggingface.co/nfa04/u2netp-onnx) | cuts it out of its background | Apache 2.0 |
 | [TripoSR](https://huggingface.co/fernandotonon/QtMeshEditor-triposr-onnx) | works out the 3D shape and colours | MIT |
+| [CLIP ViT-B/32](https://huggingface.co/Xenova/clip-vit-base-patch32) | says how well a picture shows some words: judges the practice, finds your photos | MIT |
+
+### He remembers what he makes, and learns from it
+
+Every model with the words you used, and every photo you give him (for a model, or with *Add files* in the Training window), is kept on this PC in `data\studio` and `data\studio.db`.
+
+- **Your taste.** After a model, say "I like it", "I don't like it" or "another one" (or use the thumbs in the Training window). He has five looks (render, figurine, clay, sculpture, low poly),
+  and the one you like most is used for the next things you ask.
+- **Practice.** In training mode, for up to a third of the time, he draws what you asked for before again, about 15 pictures for each, and keeps the one that shows it best.
+  The next time you ask for the same thing he starts from that picture. "Forget your last training" takes the practice back.
+- **Memory.** "Make the same dragon again that flies" brings the same model back without making it again. "Make a 3D model of my cat" finds the photo of a cat among yours, whatever the file is called.
+- **What it is not:** the AI models themselves aren't retrained (that needs a big graphics card). In a test of 10 things the practised pictures were a little better, mostly by fixing things cut off
+  by the edge; your "I like it" matters more. *Forget everything* erases all of it, except the saved `.glb` files.
 
 ## Change the dashboard by asking
 

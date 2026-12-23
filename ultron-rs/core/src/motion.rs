@@ -90,7 +90,9 @@ pub fn existing(text: &str) -> Option<(String, Option<Motion>)> {
     if STILL_RE.is_match(text) {
         return Some(("last".into(), None));
     }
-    let new = |w: &str| ["a ", "an ", "un ", "une ", "me "].iter().any(|a| w.to_lowercase().starts_with(a));
+    let new = |w: &str| ["a ", "an ", "un ", "une ", "me "].iter().any(|a| w.to_lowercase().starts_with(a))
+        // "the same dragon again that flies"
+        || [" that", " which", " who", " and", " again"].iter().any(|a| w.to_lowercase().ends_with(a));
     if let Some(c) = IT_RE.captures(text).filter(|c| !new(&c[1])) {
         return Some((c[1].into(), Some(motion(&c[2], c.get(3).map(|m| m.as_str()))?)));
     }
@@ -154,7 +156,7 @@ mod tests {
             let (w, m) = existing(say).expect(say);
             assert_eq!((w.as_str(), m.map_or("", |m| m.kind)), (what, kind), "{say}");
         }
-        for say in ["make it bigger", "make a dragon fly", "make the roof green", "animate a cat", "add a cube", "rotate it 45 degrees"] {
+        for say in ["make it bigger", "make a dragon fly", "make the roof green", "animate a cat", "add a cube", "rotate it 45 degrees", "make the same dragon again that flies"] {
             assert_eq!(existing(say), None, "{say}");
         }
     }

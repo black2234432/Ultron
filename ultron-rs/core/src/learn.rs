@@ -363,18 +363,22 @@ impl Learn {
     }
     /// Takes back the last training: its pages and its notes. The owner's files stay.
     pub fn undo(&self) -> bool {
+        self.undo_with(None).is_some()
+    }
+    /// `also`: a training that improved something else (studio.rs). Returns the training that was taken back.
+    pub fn undo_with(&self, also: Option<i64>) -> Option<i64> {
         let done = self.run(|db| {
             let tx = db.transaction()?;
-            let Some(id) = tx.query_row("SELECT id FROM sessions WHERE pages + notes > 0 ORDER BY id DESC LIMIT 1", [], |r| r.get::<_, i64>(0)).optional()? else { return Ok(false) };
+            let Some(id) = tx.query_row("SELECT id FROM sessions WHERE pages + notes > 0 ORDER BY id DESC LIMIT 1", [], |r| r.get::<_, i64>(0)).optional()? .max(also) else { return Ok(None) };
             tx.execute("UPDATE words SET note = '' WHERE rowid IN (SELECT id FROM bits WHERE session = ?1)", [id])?;
             tx.execute("UPDATE bits SET note = NULL, session = 0 WHERE session = ?1", [id])?;
             let pages: Vec<i64> = tx.prepare("SELECT id FROM docs WHERE session = ?1")?.query_map([id], |r| r.get(0))?.collect::<Res<_>>()?;
             for p in pages { Self::drop_doc(&tx, p)?; }
             tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
             tx.commit()?;
-            Ok(true)
+            Ok(Some(id))
         });
-        if done { self.shrink(); }
+        if done.is_some() { self.shrink(); }
         done
     }
     /// Forgets everything: files, pages, notes, habits, apps.

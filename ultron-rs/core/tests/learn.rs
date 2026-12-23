@@ -81,7 +81,10 @@ fn the_owners_files_stay_on_this_pc() {
     let k = kit();
     let r = k.give("atlas.txt", "The Atlas project has a budget of 1200 dirhams and starts on Monday in Rabat.");
     assert_eq!((r["added"].as_i64(), r["learn"]["docs"][0]["title"].as_str()), (Some(1), Some("atlas.txt")));
-    assert_eq!(k.give("photo.png", "\0\0\0")["bad"][0]["why"], "no_text");
+    // a photo has no text, but it is kept for 3D models
+    let r = k.give("photo.png", "\0\0\0");
+    assert_eq!((r["photos"].as_i64(), r["bad"].as_array().map(Vec::len), r["added"].as_i64()), (Some(1), Some(0), Some(0)));
+    assert_eq!(k.give("clip.mp4", "\0\0\0")["bad"][0]["why"], "no_text");
 
     // "Local only" is on from the start: a key alone sends nothing
     assert_eq!(k.say("tell me a joke about cats").0, "From this PC.");

@@ -102,7 +102,7 @@ impl Kit {
     fn work(&self, t: &str) -> String {
         let (first, action) = self.say(t);
         assert_eq!(action, "blender", "{t}: {first}");
-        let end = Instant::now() + Duration::from_secs(100);
+        let end = Instant::now() + Duration::from_secs(10);
         while self.last() == first {
             assert!(Instant::now() < end, "{t}: nothing after \"{first}\"");
             std::thread::sleep(Duration::from_millis(5));
@@ -280,6 +280,102 @@ fn installed(k: &Kit) {
     }
 }
 
+/// A pretend painter: what it was told is written in the picture; the "clay" look shows things best.
+struct Painter(Log, Arc<AtomicBool>);
+impl ultron_core::studio::Artist for Painter {
+    fn draw(&self, _: &Path, words: &str, tries: &[ultron_core::studio::Try], out: &Path, _: usize, stop: &ultron_core::sculptor::Stop) -> anyhow::Result<Vec<ultron_core::studio::Sketch>> {
+        while self.1.load(Ordering::SeqCst) { if stop.now() { anyhow::bail!("cancelled") } std::thread::sleep(Duration::from_millis(5)) }
+        tries.iter().enumerate().map(|(i, t)| {
+            let said = format!("{words}/{}", ultron_core::studio::LOOKS[t.look].0);
+            self.0.lock().push(said.clone());
+            let file = out.join(format!("{i}.png"));
+            std::fs::write(&file, &said)?;
+            Ok(ultron_core::studio::Sketch { file, shows: if t.look == 2 { 0.4 } else { 0.28 }, edge: if words == "car" && t.look == 0 { 0.2 } else { 0.0 } })
+        }).collect()
+    }
+    fn see(&self, _: &Path, picture: &Path, small: &Path, _: usize) -> anyhow::Result<Vec<f32>> {
+        let cat = std::fs::read(picture)? == b"a cat";
+        std::fs::write(small, "small")?;
+        Ok(vec![if cat { 1.0 } else { 0.0 }, 0.0])
+    }
+    fn read(&self, _: &Path, words: &str, _: usize) -> anyhow::Result<Vec<f32>> {
+        Ok(vec![if words == "cat" { 0.3 } else { 0.1 }, 0.0])
+    }
+}
+
+#[test]
+fn learns_from_what_was_made() {
+    let k = kit();
+    let b = pretend(&k);
+    sculptor(&k);
+    installed(&k);
+    let (drawn, slow): (Log, Arc<AtomicBool>) = Default::default();
+    k.u.set_artist(Arc::new(Painter(drawn.clone(), slow.clone())));
+    let last = || drawn.lock().last().unwrap().clone();
+    assert!(k.work("make a 3D model of a red dragon").contains("Do you like it?"));
+    assert_eq!(last(), "red dragon/render");
+    // not liked: another look is offered, and that one isn't the first choice any more
+    assert!(k.say("I don't like it").0.contains("another one"));
+    assert!(k.work("yes").contains("in Blender"));
+    assert_eq!(last(), "red dragon/figurine");
+    assert!(k.say("I love it!").0.contains("remember"));
+    k.work("make a 3D model of a castle");
+    assert_eq!(last(), "castle/figurine");
+    assert!(k.work("another one").contains("in Blender"));
+    assert_ne!(last(), "castle/figurine");
+    // cut off by the edge: drawn again (with the usual look, liked again)
+    for w in k.u.studio().view()["works"].as_array().unwrap() { k.u.studio().like(w["id"].as_i64().unwrap(), 0); }
+    k.work("make a 3D model of a car");
+    let all = drawn.lock().clone();
+    assert_eq!(all[all.len() - 4..], ["car/render", "car/render", "car/figurine", "car/clay"]);
+    // the same one again: nothing is drawn, the model itself comes back, and it can move
+    let n = drawn.lock().len();
+    assert!(k.work("make the same dragon again that flies").contains("it moves"));
+    let job = b.jobs.lock().last().unwrap().clone();
+    assert_eq!((drawn.lock().len(), &job[0]["do"], &job[1]["kind"]), (n, &json!("sculpt"), &json!("fly")));
+    // a photo that was given is found by what is on it, whatever its name
+    let photo = k._dir.path().join("IMG_2031.jpg");
+    std::fs::write(&photo, "a cat").unwrap();
+    k.u.set_picker(Box::new(move |_| vec![photo.clone()]));
+    let r = k.u.call("learn_add", &[json!(false)]).unwrap();
+    assert_eq!((&r["photos"], &r["added"], r["bad"].as_array().unwrap().len(), &r["learn"]["made"]["photos"]), (&json!(1), &json!(0), 0, &json!(1)), "{r}");
+    assert!(k.work("make a 3D model of my cat").contains("in Blender") && drawn.lock().len() == n);
+    assert!(k.work("make a 3D model of my horse").contains("in Blender") && last().starts_with("horse/"));
+    assert!(k.say("what have you learned").0.contains("photos"));
+}
+
+#[test]
+fn practises_in_training_mode() {
+    let k = kit();
+    let _b = pretend(&k);
+    sculptor(&k);
+    installed(&k);
+    let (drawn, slow): (Log, Arc<AtomicBool>) = Default::default();
+    k.u.set_artist(Arc::new(Painter(drawn.clone(), slow.clone())));
+    k.u.set_fetcher(Box::new(|_| Err("no internet".into())));
+    k.work("make a 3D model of a red dragon");
+    let wait = |f: &dyn Fn() -> bool| { let end = Instant::now() + Duration::from_secs(20); while !f() { assert!(Instant::now() < end, "{:?} {}", drawn.lock(), k.last()); std::thread::sleep(Duration::from_millis(5)) } };
+    // "stop" stops the painter at once
+    *k.u.teacher().spoke.lock() = 0.0;
+    slow.store(true, Ordering::SeqCst);
+    assert!(k.u.train(10));
+    std::thread::sleep(Duration::from_millis(300));
+    k.u.call("learn_stop", &[]).unwrap();
+    wait(&|| k.last().contains("training is over"));
+    assert_eq!((drawn.lock().len(), k.u.studio().counts()[3]), (1, 0));
+    slow.store(false, Ordering::SeqCst);
+    assert!(k.u.train(10));
+    wait(&|| k.last().contains("15 pictures drawn"));
+    // the best one is used the next time, without drawing
+    let n = drawn.lock().len();
+    k.work("make a 3D model of a red dragon");
+    assert_eq!((drawn.lock().len(), &k.u.studio().view()["works"][0]["look"]), (n, &json!("clay")));
+    // and it can be taken back
+    assert_eq!(k.u.call("learn_undo", &[]).unwrap()["ok"], json!(true));
+    k.work("make a 3D model of a red dragon");
+    assert_eq!(drawn.lock().last().unwrap(), "red dragon/render");
+}
+
 #[test]
 fn models_from_words_and_photos() {
     let k = kit();
@@ -287,9 +383,9 @@ fn models_from_words_and_photos() {
     let made = sculptor(&k);
     // nothing is downloaded without a yes
     let (r, _) = k.say("make a 3D model of a red dragon");
-    assert!(r.contains("1.3 GB") && r.contains("yes or no"), "{r}");
+    assert!(r.contains("1.4 GB") && r.contains("yes or no"), "{r}");
     assert!(k.say("no").0.contains("won't download") && made.lock().is_empty());
-    assert!(k.say("sculpte un dragon").0.contains("1,3 Go"));
+    assert!(k.say("sculpte un dragon").0.contains("1,4 Go"));
     installed(&k);
     let r = k.work("make a 3D model of a red dragon");
     assert!(r.contains("in Blender") && r.contains(".glb"), "{r}");

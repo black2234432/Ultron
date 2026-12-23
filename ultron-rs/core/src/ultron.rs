@@ -240,6 +240,7 @@ impl Ultron {
         brain.set_clouds(clouds.clone());
         brain.set_local_only(prefs.get_bool("local_only"));
         let teacher = Teacher::new(root)?;
+        let carver = carver::Carver::new(root)?;
         Ok(Arc::new_cyclic(|me: &Weak<Ultron>| {
             let w0 = me.clone();
             clouds.on_notice(Box::new(move |_, sentence| if let Some(u) = w0.upgrade() {
@@ -271,7 +272,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
-            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), modeler: modeler::Modeler::new(root), carver: Default::default(), teacher,
+            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), modeler: modeler::Modeler::new(root), carver, teacher,
         }}))
     }
 
@@ -952,6 +953,7 @@ impl Ultron {
         let mut lang = detect_lang(if bare.is_empty() { text } else { &bare });
         self.store.add_message("user", text, source, None, lang);
         *self.teacher.spoke.lock() = now();
+        self.carver.pause.0.store(true, Ordering::SeqCst); // no practice while the owner is here
         let own = self.hands_reply(&bare, lang).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang));
         let routed = if own.is_some() { None } else { router::route(text, self) };
         let own = if routed.is_none() { own.or_else(|| self.sculpt_guess(&bare, lang)) } else { own };

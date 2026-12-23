@@ -29,6 +29,7 @@ pub mod skin;
 pub mod specs;
 pub mod spotify;
 pub mod storage;
+pub mod studio;
 pub mod telegram;
 pub mod ultron;
 pub mod voice;

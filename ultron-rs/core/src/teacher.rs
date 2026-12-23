@@ -25,6 +25,7 @@ struct Now {
     step: String,
     pages: usize,
     notes: usize,
+    drawn: usize,
     until: f64,
 }
 
@@ -57,6 +58,10 @@ impl Teacher {
 pub struct Seen {
     pub idle: f64,
     pub app: Option<(String, String)>,
+}
+
+fn made_after(said: String, made: &str) -> String {
+    said + made
 }
 
 /// The program files Ultron can offer to open: not Windows itself, not Store apps (they can't be opened by their file).
@@ -98,18 +103,21 @@ impl Ultron {
             r["learn"] = l.view();
             r["learn"]["now"] = self.learn_state();
             r["learn"]["settings"] = Value::Object(self.prefs.all());
+            if matches!(method, "learn_made" | "learn_like" | "learn_drop" | "learn_add" | "learn_wipe" | "learn_undo") { r["learn"]["made"] = self.studio().view(); }
             r
         };
         Some(view(match method {
-            "learn_get" => ok(),
+            "learn_get" | "learn_made" => ok(),
+            "learn_like" => { self.studio().like(id, args.get(1).and_then(Value::as_i64).unwrap_or(0)); ok() }
+            "learn_drop" => { self.studio().forget(id); ok() }
             "learn_start" => if self.train(self.study_minutes()) { ok() } else { err("busy") },
             "learn_stop" => { self.teacher.stop.store(true, Ordering::SeqCst); ok() }
             "learn_add" => self.learn_add(args.first().and_then(Value::as_bool).unwrap_or(false)),
             "learn_forget" => { l.forget_doc(id); ok() }
             // (not while a training is writing)
             "learn_undo" | "learn_wipe" if self.teacher.on.load(Ordering::SeqCst) => err("busy"),
-            "learn_undo" => json!({"ok": l.undo()}),
-            "learn_wipe" => { l.wipe(); ok() }
+            "learn_undo" => json!({"ok": self.undo_training()}),
+            "learn_wipe" => { l.wipe(); self.studio().wipe(); ok() }
             "learn_subject" => {
                 let name: String = text(0).chars().take(60).collect();
                 if !name.is_empty() { l.set_subject(&name, args.get(1).and_then(Value::as_bool)); }
@@ -120,11 +128,18 @@ impl Ultron {
         }))
     }
 
+    fn undo_training(&self) -> bool {
+        let id = self.teacher.learn.undo_with(self.studio().last_session());
+        if let Some(id) = id { self.studio().undo(id) }
+        id.is_some()
+    }
+
     /// The owner chooses files, or a folder, and Ultron reads them. They can be used at once; training makes notes about them.
     fn learn_add(&self, folder: bool) -> Value {
         let Some(paths) = self.teacher.picker.lock().as_ref().map(|p| p(folder)) else { return err("windows_only") };
         let (mut added, mut bad) = (0, vec![]);
-        for p in docs::expand(&paths) {
+        let photos = self.studio_photos(&crate::studio::photos(&paths));
+        for p in docs::expand(&paths).into_iter().filter(|p| !crate::studio::is_photo(p)) {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             match docs::read(&p) {
                 Ok(text) => { self.teacher.learn.add("file", "", &name, &p.to_string_lossy(), &text, 0); added += 1; }
@@ -134,7 +149,7 @@ impl Ultron {
         if added > 0 {
             self.store.log("learn", &format!("{added} file{} added to learn from", if added > 1 { "s" } else { "" }));
         }
-        json!({"ok": true, "added": added, "bad": bad})
+        json!({"ok": true, "added": added, "photos": photos, "bad": bad})
     }
 
     fn study_minutes(&self) -> i64 {
@@ -172,6 +187,10 @@ impl Ultron {
         let session = self.teacher.learn.start();
         // whatever happens, training mode ends and says so
         let why = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // a third of the time for the pictures at most
+            let end = now() + (self.teacher.now.lock().until - now()) / 3.0;
+            let drawn = self.practise(session, end, &|| self.enough().is_some(), &|s| self.step(s));
+            self.teacher.now.lock().drawn = drawn;
             if self.prefs.get_bool("study_web") { self.read_pages(session); }
             self.write_notes(session)
         })).unwrap_or("error");
@@ -180,6 +199,7 @@ impl Ultron {
         let n = self.teacher.now.lock().clone();
         self.teacher.learn.stop(session, n.pages, n.notes, why);
         let what = format!("{} new page{} read, {} note{} written", n.pages, if n.pages == 1 { "" } else { "s" }, n.notes, if n.notes == 1 { "" } else { "s" });
+        let what = if n.drawn > 0 { format!("{what}, {} pictures drawn to practise", n.drawn) } else { what };
         self.store.log("learn", &format!("Training: {what}"));
         self.store.add_message("ultron", &format!("My training is over, sir: {what}.{}", match why {
             "stopped" | "time" => "",
@@ -419,11 +439,16 @@ impl Ultron {
                 let own = docs.iter().filter(|d| d["own"] == true).count();
                 let habits: Vec<String> = v["routines"].as_array().into_iter().flatten().filter(|r| r["state"] == "on")
                     .map(|r| format!("\"{}\"", r["what"].as_str().unwrap_or(""))).take(4).collect();
+                let c = self.studio().counts();
+                let made = if c[0] + c[1] == 0 { String::new() } else {
+                    ts(lang, format!(" I have made {} 3D models and kept {} of your photos; you liked {}, and I drew {} pictures to practise.", c[0], c[1], c[2], c[3]),
+                       format!(" J'ai fait {} modèles 3D et gardé {} de vos photos ; vous en avez aimé {}, et j'ai dessiné {} images pour m'entraîner.", c[0], c[1], c[2], c[3]))
+                };
                 let (web, notes, n) = (docs.len() - own, v["notes"].as_i64().unwrap_or(0), habits.len());
-                ts(lang, format!("I know {own} of your files and {web} guides, sir, with {notes} notes of my own. {}",
+                made_after(ts(lang, format!("I know {own} of your files and {web} guides, sir, with {notes} notes of my own. {}",
                                  if n == 0 { "I haven't found a daily habit yet: I need to see it three days.".into() } else { format!("I do this for you every day: {}.", habits.join(", ")) }),
                    format!("Je connais {own} de vos fichiers et {web} guides, monsieur, avec {notes} notes personnelles. {}",
-                           if n == 0 { "Je n'ai pas encore trouvé d'habitude : il me faut la voir trois jours.".into() } else { format!("Je fais ceci pour vous chaque jour : {}.", habits.join(", ")) }))
+                           if n == 0 { "Je n'ai pas encore trouvé d'habitude : il me faut la voir trois jours.".into() } else { format!("Je fais ceci pour vous chaque jour : {}.", habits.join(", ")) })), &made)
             }
             learn::Ask::NotAgain => {
                 // only about something he did by himself in the last 12 hours; otherwise it's about something else
@@ -433,7 +458,7 @@ impl Ultron {
             }
             learn::Ask::Undo => {
                 if on { return Some((say("Stop my training first, sir.", "Arrêtez d'abord mon entraînement, monsieur."), "training")) }
-                if l.undo() { say("My last training is forgotten, sir. Your files are still here.", "Mon dernier entraînement est oublié, monsieur. Vos fichiers sont toujours là.") }
+                if self.undo_training() { say("My last training is forgotten, sir. Your files are still here.", "Mon dernier entraînement est oublié, monsieur. Vos fichiers sont toujours là.") }
                 else { say("There is no training to take back, sir.", "Il n'y a aucun entraînement à annuler, monsieur.") }
             }
         }, "training"))
