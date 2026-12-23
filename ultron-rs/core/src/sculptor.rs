@@ -3,6 +3,7 @@
 use crate::blender::{self, POLITE_RE, QUESTION_RE};
 use crate::blender_things as things;
 use crate::brain::Msg;
+use crate::motion::{self, Motion};
 use crate::setup::{Kind, Part};
 use regex::Regex;
 use serde_json::Value;
@@ -89,7 +90,7 @@ impl Mesh {
         for f in &self.faces {
             size[top(&mut up, f[0]) as usize] += 1;
         }
-        let least = size.iter().max().copied().unwrap_or(0) / 50;
+        let least = size.iter().max().copied().unwrap_or(0) / 20;
         let mut new = vec![u32::MAX; self.points.len()];
         let mut points = vec![];
         for (i, p) in self.points.iter().enumerate() {
@@ -204,7 +205,7 @@ rx!(MODEL_RE, r"(?i)^(?:(?:make|create|generate|build|design|model|sculpt|give|d
 rx!(IN_3D_RE, r"(?i)^(?:make|create|generate|build|design|model|sculpt|draw|fais|crée|cree|génère|genere|modélise|modelise|construis|fabrique|dessine)(?:[- ](?:me|moi))?\s+(.+?)\s+(?:in|en)\s+3[- ]?d$");
 rx!(SCULPT_RE, r"(?i)^(?:sculpt|sculpte|sculpter)(?:[- ](?:me|moi))?\s+(.+)$");
 rx!(ARTICLE_RE, r"(?i)^(?:(?:a|an|the|some|un|une|des|le|la|les|de|du)\s+|[ld]'\s*)+");
-rx!(OTHER_RE, r"(?i)\b(?:games?|charts?|graphs?|websites?|pages?|dashboard|animations?|effects?|videos?|movies?|films?|software|programs?|apps?|jeux?|graphiques?|vidéos?|tableau de bord|scenes?|scènes?|code|script)\b");
+rx!(OTHER_RE, r"(?i)\b(?:games?|charts?|graphs?|websites?|pages?|dashboard|animations?|effects?|videos?|movies?|films?|software|programs?|apps?|jeux?|graphiques?|vidéos?|tableau de bord|scenes?|scènes?|code|script|lists?|plans?|business|story|stories|poems?|songs?|excuses?|listes?|histoires?|poèmes?|chansons?|tables? of)\b");
 rx!(ONE_RE, r"(?i)^(?:make|create|generate|build|design|model|add|put|fais|crée|cree|génère|genere|modélise|modelise|construis|fabrique|ajoute|mets)(?:[- ](?:me|moi))?\s+(?:a|an|un|une)\s+(.+)$");
 rx!(JOINED_RE, r"(?i)[,;:\d]|\b(?:with|and|on|in|for|next|under|beside|near|from|to|avec|et|sur|dans|pour|sous|près|de chaque|text|texte|camera|caméra|light|lumière|scene|scène|room|pièce|village|city|ville|material|matériau)\b");
 rx!(HINT_RE, r"(?i)\b(?:3[- ]?d|figurines?|statues?|statuettes?|sculptures?)\b");
@@ -220,6 +221,8 @@ pub struct Order {
     pub want: Want,
     /// they said "in Blender"
     pub blender: bool,
+    /// "... that flies"
+    pub motion: Option<Motion>,
 }
 
 fn thing(x: &str) -> Option<String> {
@@ -236,18 +239,21 @@ pub fn ask(text: &str) -> Option<Order> {
     if QUESTION_RE.is_match(&task) {
         return None;
     }
+    let (task, motion) = motion::split(&task);
     if let Some(p) = PATH_RE.captures(&task).filter(|_| THREE_RE.is_match(&task)) {
-        return Some(Order { want: Want::Photo(p[1].into()), blender });
+        return Some(Order { want: Want::Photo(p[1].into()), blender, motion });
     }
     if TURN_RE.is_match(&task) || FROM_RE.is_match(&task) {
-        return Some(Order { want: Want::Photo(PathBuf::new()), blender });
+        return Some(Order { want: Want::Photo(PathBuf::new()), blender, motion });
     }
-    let x = [&*MODEL_RE, &IN_3D_RE, &SCULPT_RE].iter().find_map(|r| thing(&r.captures(&task)?[1]))?;
+    // "animate a dragon", "make a dragon that flies": it can only be a model
+    let moving = motion.and_then(|_| ONE_RE.captures(&task)).and_then(|c| thing(&c[1])).filter(|x| !JOINED_RE.is_match(x));
+    let x = [&*MODEL_RE, &IN_3D_RE, &SCULPT_RE].iter().find_map(|r| thing(&r.captures(&task)?[1])).or(moving)?;
     // Blender has its own cubes and ready-made tables
     if blender && (things::named(&x).is_some() || blender::parse(&format!("add a {x}"), &[]).is_some()) {
         return None;
     }
-    Some(Order { want: Want::Words(x), blender })
+    Some(Order { want: Want::Words(x), blender, motion })
 }
 
 /// "make a dragon", said about Blender: one thing it has no ready-made model for.
@@ -323,7 +329,7 @@ mod tests {
 
     #[test]
     fn what_the_owner_says() {
-        let words = |t: &str| match ask(t) { Some(Order { want: Want::Words(w), blender }) => format!("{w}{}", if blender { " +blender" } else { "" }), Some(_) => "photo".into(), None => "-".into() };
+        let words = |t: &str| match ask(t) { Some(Order { want: Want::Words(w), blender, .. }) => format!("{w}{}", if blender { " +blender" } else { "" }), Some(_) => "photo".into(), None => "-".into() };
         for (say, want) in [
             ("make a 3D model of a red dragon", "red dragon"), ("Can you make me a 3d dragon please?", "dragon"), ("make a dragon in 3D", "dragon"),
             ("sculpt an old lighthouse", "old lighthouse"), ("create a 3D model of a guitar in Blender", "guitar +blender"), ("3D model of a spaceship", "spaceship"),
@@ -331,7 +337,10 @@ mod tests {
             ("dans Blender, sculpte un dragon", "dragon +blender"), ("turn this photo into 3D", "photo"), ("make a 3D model from a picture", "photo"),
             ("transforme cette photo en 3D", "photo"), ("fais un modèle 3D à partir d'une photo", "photo"),
             ("make a 3D model of a picture frame", "picture frame"),
+            ("make a red dragon that flies", "red dragon"), ("animate a 3D cat", "cat"), ("make a 3D animation of an eagle flying in Blender", "eagle +blender"),
+            ("fais un modèle 3D de dragon qui vole", "dragon"), ("make a dancing robot in 3D", "robot"),
             // not for the sculptor
+            ("make a list that grows", "-"), ("make a robot that dances in Blender", "-"),
             ("what is a 3D model of a dragon?", "-"), ("make a 3D game", "-"), ("make a 3D model of a table in Blender", "-"), ("make a 3D cube in Blender", "-"),
             ("make a table in Blender", "-"), ("what's 3D printing", "-"), ("play sculpture by the xx", "-"), ("make the dashboard 3D", "-"), ("open blender", "-"),
         ] {

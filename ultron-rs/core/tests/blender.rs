@@ -198,6 +198,9 @@ fn the_real_blender() {
     let png = k.opened.lock().last().cloned().unwrap_or_default();
     assert!(said.contains("ready") && std::fs::metadata(&png).unwrap().len() > 50_000, "{said}");
     assert!(k.work("export it as glb").contains(".glb"));
+    // things move, and it can be filmed
+    assert!(k.say("make the seat bounce").0.contains("Done"));
+    assert!(k.say("stop the animation").0.contains("Done"));
     // a ready-made model is one thing: it is copied, moved and deleted whole
     let n = count(&k);
     assert_eq!(k.say("add a table").0, "Done in Blender, sir.");
@@ -300,6 +303,14 @@ fn models_from_words_and_photos() {
     // in Blender, a thing it has no ready-made model for; a ready-made one stays with Blender
     assert!(k.work("make a pirate ship in Blender").contains("in Blender"));
     assert_eq!(*made.lock(), ["red dragon", "Blue whale", "pirate ship"]);
+    // modelled and animated from one sentence; the painter is told to show the wings
+    assert!(k.work("make a red dragon that flies").contains("it moves"));
+    let job = b.jobs.lock().last().unwrap().clone();
+    assert_eq!((&job[0]["name"], &job[1]), (&json!("Red dragon"), &json!({"do": "motion", "what": "last", "kind": "fly", "seconds": 4.0})));
+    assert_eq!(made.lock().pop().unwrap(), "red dragon flying with wings spread wide");
+    assert!(k.say("make it dance slowly").0.contains("Done"));
+    assert_eq!(b.jobs.lock().last().unwrap()[0], json!({"do": "motion", "what": "last", "kind": "dance", "seconds": 8.0}));
+    assert!(k.work("make a video of it").contains(".mp4"));
     // a photo, by its place or chosen
     let photo = k._dir.path().join("My cat.jpg");
     std::fs::write(&photo, "jpg").unwrap();

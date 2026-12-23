@@ -62,7 +62,7 @@ impl Ultron {
         }
         // quick things in an open Blender are answered at once
         if let Ask::Do(a) = &ask {
-            if m.link.alive() && !a.iter().any(|a| matches!(a["do"].as_str(), Some("render" | "export"))) {
+            if m.link.alive() && !a.iter().any(|a| matches!(a["do"].as_str(), Some("render" | "film" | "export"))) {
                 return Some((self.blender_do(a.clone(), false, lang, Duration::from_secs(12)).unwrap_or_else(|e| fail(&e, lang)), "blender"));
             }
         }
@@ -76,6 +76,7 @@ impl Ultron {
         let first = match &ask {
             Ask::Open => t(lang, "Opening Blender, sir.", "J'ouvre Blender, monsieur."),
             Ask::Think(_) if self.brain.next_cloud().is_none() => t(lang, "I'm working on it with the brain on this PC, sir. It can take a few minutes.", "J'y travaille avec le cerveau de ce PC, monsieur. Cela peut prendre quelques minutes."),
+            Ask::Do(a) if a.iter().any(|a| a["do"] == "film") => t(lang, "Filming it, sir. It takes a few minutes.", "Je le filme, monsieur. Cela prend quelques minutes."),
             Ask::Do(a) if a.iter().any(|a| a["do"] == "render") => t(lang, "Rendering, sir. I'll show you the picture.", "Je lance le rendu, monsieur. Je vous montrerai l'image."),
             _ => t(lang, "Right away, sir.", "Tout de suite, monsieur."),
         };
@@ -181,11 +182,12 @@ impl Ultron {
     /// Sends the actions, and says what came of them.
     fn blender_do(&self, mut actions: Vec<Value>, built: bool, lang: &str, wait: Duration) -> Result<String, Fail> {
         let link = &self.modeler.link;
-        let (mut picture, mut export) = (None, None);
+        let (mut picture, mut film, mut export) = (None, None, None);
         for a in &mut actions {
             let what = a["do"].as_str().unwrap_or("").to_string();
             let path = match what.as_str() {
                 "render" => picture.insert(link.file("renders", "png")).clone(),
+                "film" => film.insert(link.file("renders", "mp4")).clone(),
                 "export" => export.insert(link.file("exports", a["as"].as_str().unwrap_or("glb"))).clone(),
                 "save" => link.file("scenes", "blend"),
                 _ => continue,
@@ -202,6 +204,10 @@ impl Ultron {
         if let Some(p) = &picture {
             self.open(&p.to_string_lossy());
             said.push(t(lang, "The picture is ready, sir.", "L'image est prête, monsieur.").into());
+        }
+        if let Some(p) = &film {
+            self.open(&p.to_string_lossy());
+            said.push(ts(lang, format!("The video is ready, sir: {}", p.display()), format!("La vidéo est prête, monsieur : {}", p.display())));
         }
         if let Some(p) = &export {
             said.push(ts(lang, format!("Exported to {}, sir.", p.display()), format!("Exporté dans {}, monsieur.", p.display())));

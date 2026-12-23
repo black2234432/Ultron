@@ -41,10 +41,12 @@ fn from_the_chat_to_blender() {
     println!("{}", info["scene"]);
     let names: Vec<&str> = info["scene"]["objects"].as_array().unwrap().iter().filter_map(|o| o["name"].as_str()).collect();
     assert!(names.contains(&"Red dragon") && names.contains(&"Pirate ship") && !names.contains(&"Cube"), "{names:?}");
+    assert!(work("make a flying eagle in Blender").contains("it moves"));
     assert!(work("render").contains("ready"));
+    assert!(work("make a video of it").contains(".mp4"));
     assert!(work("export it as stl").contains(".stl"));
     let out = PathBuf::from(std::env::var_os("ULTRON_TEST_OUT").expect("ULTRON_TEST_OUT"));
-    for f in std::fs::read_dir(p.join("data/blender/renders")).unwrap().flatten() { std::fs::copy(f.path(), out.join("chat-render.png")).unwrap(); }
+    for f in std::fs::read_dir(p.join("data/blender/renders")).unwrap().flatten() { std::fs::copy(f.path(), out.join(format!("chat.{}", f.path().extension().unwrap().to_string_lossy()))).unwrap(); }
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(u.blender().dir().join("alive.json")).unwrap()).unwrap();
     std::process::Command::new("kill").arg(v["pid"].to_string()).status().unwrap();
 }

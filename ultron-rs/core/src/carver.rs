@@ -2,6 +2,7 @@
 //! the 3D files: sculptor.rs. The models themselves: voice/src/sculptor.rs.
 use super::*;
 use crate::blender;
+use crate::motion;
 use crate::sculptor::{self, Maker, Order, Want};
 use std::time::Duration;
 
@@ -49,14 +50,15 @@ impl Ultron {
         let answer = self.brain.work(&sculptor::choose(text));
         let me = self.me.upgrade()?;
         std::thread::Builder::new().name("brain-warm".into()).spawn(move || me.brain.warm()).ok();
-        Some(self.sculpt_start(Order { want: Want::Words(sculptor::chosen(&answer?)?), blender: false }, lang))
+        Some(self.sculpt_start(Order { want: Want::Words(sculptor::chosen(&answer?)?), blender: false, motion: motion::split(text).1 }, lang))
     }
 
     /// "make a dragon in Blender": better than an AI putting cubes together, once the sculptor is downloaded.
     pub(super) fn sculpt_instead(&self, task: &str) -> Option<Order> {
         self.carver.maker.lock().as_ref()?;
-        let x = sculptor::one_thing(task)?;
-        sculptor::missing(&self.root, true).is_empty().then_some(Order { want: Want::Words(x), blender: true })
+        let (task, motion) = motion::split(task);
+        let x = sculptor::one_thing(&task)?;
+        sculptor::missing(&self.root, true).is_empty().then_some(Order { want: Want::Words(x), blender: true, motion })
     }
 
     pub(super) fn sculpt_start(&self, order: Order, lang: &'static str) -> (String, &'static str) {
@@ -134,6 +136,7 @@ impl Ultron {
                 if sculptor::refused(w) {
                     return Err(say("I won't make that, sir.", "Je ne ferai pas cela, monsieur."));
                 }
+                *w = motion::pose(w, order.motion);
                 name
             }
         };
@@ -162,16 +165,24 @@ impl Ultron {
         self.blender_where();
         let sent = std::fs::write(&raw, mesh.raw()).map_err(|e| blender::Fail::Said(e.to_string())).and_then(|_| {
             let mut actions = if link.start()? { vec![json!({"do": "fresh"})] } else { vec![] };
-            actions.extend([sculptor::action(&raw, &name), json!({"do": "view", "show": "material", "frame": true})]);
+            actions.push(sculptor::action(&raw, &name));
+            actions.extend(order.motion.map(|m| motion::action("last", Some(m))));
+            actions.push(json!({"do": "view", "show": "material", "frame": true}));
             link.run(&actions, Duration::from_secs(90))
         });
         let _ = std::fs::remove_file(&raw);
         let at = file.display();
         Ok(match sent {
+            Ok(_) if order.motion.is_some() => ts(lang, format!("Your model is in Blender and it moves, sir. Say \"make a video of it\" to film it. The model is saved: {at}"),
+                format!("Votre modèle est dans Blender et il bouge, monsieur. Dites « fais une vidéo » pour le filmer. Le modèle est enregistré : {at}")),
             Ok(_) => ts(lang, format!("Your model is in Blender, sir. I also saved it: {at}"), format!("Votre modèle est dans Blender, monsieur. Je l'ai aussi enregistré : {at}")),
             Err(blender::Fail::NotFound) if !order.blender => {
                 self.open(&file.to_string_lossy());
-                ts(lang, format!("Your model is ready, sir: {at}"), format!("Votre modèle est prêt, monsieur : {at}"))
+                if order.motion.is_some() {
+                    ts(lang, format!("Your model is ready, sir, but I need Blender to make it move: {at}"), format!("Votre modèle est prêt, monsieur, mais il me faut Blender pour le faire bouger : {at}"))
+                } else {
+                    ts(lang, format!("Your model is ready, sir: {at}"), format!("Votre modèle est prêt, monsieur : {at}"))
+                }
             }
             Err(e) => {
                 println!("[sculptor] not in Blender: {e:?}");

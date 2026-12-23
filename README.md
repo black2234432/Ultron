@@ -203,6 +203,11 @@ Say what you want. Ultron opens Blender himself, connected to him, and works in 
 - **What works well:** one solid thing (animals, creatures, statues, shoes, furniture, vehicles). Thin or tangled things (a ship's ropes, a bicycle, hair) come out lumpy, and the back is a guess.
   Words are more reliable than photos. In a photo the thing must be whole, seen a little from the side, with nothing in front of it: a coffee cup came out well, a cat cut off by the edge
   of the picture came out as a flat slab, and a tall thin rocket got a part it doesn't have.
+
+**They can move too.** One sentence is enough: "make a red dragon that flies", "make a dancing robot in 3D", "fais un modèle 3D de dragon qui vole". Or afterwards: "make it dance slowly", "animate the
+robot", "stop the animation". The motions are fly, swim, walk, dance, sway, breathe, bounce, spin, float, shake and grow. "Make a video of it" films the loop into a small .mp4.
+The motion is worked out from the shape in Blender (no extra model to download): wings flap, legs step, a fish bends. It is a simple loop, not a character with bones: one that stands on a base can't walk
+well, and the .glb file that is saved doesn't move (the .blend file does). Moving needs Blender.
 - **Who does what:** simple rules and the brain on this PC decide who gets a request. In a test of 38 requests that brain chose better than the smaller models made for speed,
   so there is no extra model just for choosing. It also translates French names for the painter.
 

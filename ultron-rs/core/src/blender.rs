@@ -5,6 +5,7 @@
 //! Everyday requests are understood here (`parse`); the others become actions with an AI (`messages`, `from_answer`).
 use crate::blender_things as things;
 use crate::brain::Msg;
+use crate::motion;
 use crate::skin::json_in;
 use crate::storage::now;
 use parking_lot::Mutex;
@@ -205,7 +206,9 @@ const ACTIONS: &[(&str, &[&str], &[&str])] = &[
     ("animate", &["what"], &["move", "turn", "scale", "from", "to"]),
     ("scene", &["background"], &[]),
     ("view", &[], &["show", "frame"]),
+    ("motion", &["what", "kind"], &["seconds"]),
     ("render", &[], &[]),
+    ("film", &[], &[]),
     ("save", &[], &[]),
     ("export", &["as"], &[]),
     ("undo", &[], &[]),
@@ -253,7 +256,9 @@ fn field(key: &str, v: &Value) -> Option<Value> {
         "side" => one_of(&["left", "right", "front", "behind"]),
         "axis" => one_of(&["x", "y", "z"]),
         "shape" => one_of(&["cube", "sphere", "cylinder", "cone", "torus", "plane", "circle", "monkey", "text", "mesh", "light", "sun", "spot", "area", "camera"]),
-        "kind" => one_of(&["bevel", "subdivide", "mirror", "array", "thicken", "wireframe", "cut", "join", "intersect"]),
+        "kind" => one_of(&["bevel", "subdivide", "mirror", "array", "thicken", "wireframe", "cut", "join", "intersect",
+                           "fly", "spin", "bounce", "float", "swim", "walk", "dance", "shake", "sway", "grow", "alive", "none"]),
+        "seconds" => within(1.0, 20.0),
         "show" => one_of(&["rendered", "material", "solid", "wireframe"]),
         "as" => one_of(&["glb", "fbx", "obj", "stl"]),
         "points" => {
@@ -459,6 +464,7 @@ rx!(ADD_RE, r"(?i)^(?:add|create|make|put|insert|place|build|model|design|draw|a
 rx!(TEXT_RE, "(?i)^(?:add|create|make|write|ajoute|crée|cree|écris)\\s+(?:a |an |the |un |le |du )?(?:3d )?(?:text|texte|words?|mots?)\\s*(?:saying|that says|with|qui dit|avec|:)?\\s*[\"“«']?\\s*(.+?)\\s*[\"”»']?(?:\\s+(?:3d|en 3d))?$");
 rx!(UNDO_RE, r"(?i)^(?:undo|annule|reviens en arrière)(?:\s+(?:that|it|this|ça|cela|the last (?:change|step)|la dernière (?:action|étape)))?$");
 rx!(REDO_RE, r"(?i)^(?:redo|rétablis|refais)(?:\s+(?:that|it|this|ça|cela))?$");
+rx!(VIDEO_RE, r"(?i)^(?:(?:film|record|filme|enregistre)\s+(?:it|this|the scene|ça|la scène)|filme[- ](?:le|la)|(?:render|make|create|record|save|film|export|fais|crée|enregistre|filme)\s+(?:me\s+|moi\s+)?(?:the\s+|an?\s+|une\s+|l')?(?:animation|video|vidéo|film|movie|clip|mp4)(?:\s+(?:of|de)\s+(?:it|this|the scene|the animation|ça|l'animation|la scène))?)$");
 rx!(RENDER_RE, r"(?i)^(?:(?:start|make|do|take|lance|fais)\s+(?:a|the|un|le)\s+(?:render|rendu)|render|take a picture|prends une photo)(?:\s+(?:it|this|(?:the|my|la|ma|an?|une?|de la|of the|of my)\s+(?:scene|image|picture|scène)))?$");
 rx!(SAVE_IT_RE, r"(?i)^(?:save|enregistre|sauvegarde)(?:\s+(?:it|this|ça|(?:the|my|le|la|mon|ma)\s+(?:file|scene|project|work|fichier|scène|projet|travail)))?$");
 rx!(EXPORT_RE, r"(?i)^(?:export|exporte)(?:\s+(?:it|this|ça|(?:the|my|le|la|mon|ma)\s+\w+))?\s+(?:as|to|in|en|au format)\s+(?:an?\s+|un\s+)?\.?(glb|gltf|fbx|obj|stl)(?:\s+(?:file|fichier))?$");
@@ -478,7 +484,7 @@ rx!(WITH_RE, r"(?i)\s+(?:with|and|avec|et)\s+");
 /// The object a sentence speaks of. None: a word that isn't in the scene ("delete the reminder" isn't for Blender).
 fn target(s: &str, names: &[String]) -> Option<String> {
     let s = s.trim().to_lowercase();
-    if ["it", "that", "this", "them", "ça", "cela", "le", "la", "les", "this object", "the object", "l'objet"].contains(&s.as_str()) {
+    if ["it", "last", "that", "this", "them", "ça", "cela", "le", "la", "les", "this object", "the object", "l'objet"].contains(&s.as_str()) {
         return Some("last".into());
     }
     let s = ["the ", "my ", "this ", "that ", "le ", "la ", "les ", "l'", "mon ", "ma ", "ce ", "cet ", "cette "].iter().find_map(|a| s.strip_prefix(a)).unwrap_or(&s);
@@ -499,6 +505,12 @@ pub fn parse(task: &str, names: &[String]) -> Option<Vec<Value>> {
     if let Some(a) = clause(task, names) {
         return Some(a);
     }
+    // "make a robot that dances": one of the ready-made models, then its motion
+    if let (rest, Some(m)) = motion::split(task) {
+        let mut a = clause(&rest, names).filter(|a| matches!(a[0]["do"].as_str(), Some("add" | "build")))?;
+        a.push(motion::action("last", Some(m)));
+        return Some(a);
+    }
     let mut out: Vec<Value> = vec![];
     for part in CLAUSES_RE.split(task).filter(|p| !p.trim().is_empty()) {
         // "add a red cube and a blue sphere": the second part has no verb
@@ -513,6 +525,10 @@ fn clause(s: &str, names: &[String]) -> Option<Vec<Value>> {
     let one = |v: Value| Some(vec![v]);
     if UNDO_RE.is_match(s) { return one(json!({"do": "undo"})) }
     if REDO_RE.is_match(s) { return one(json!({"do": "redo"})) }
+    if VIDEO_RE.is_match(s) { return one(json!({"do": "film"})) }
+    if let Some((w, m)) = motion::existing(s) {
+        return one(motion::action(&target(&w, names)?, m));
+    }
     if RENDER_RE.is_match(s) { return one(json!({"do": "render"})) }
     if SAVE_IT_RE.is_match(s) { return one(json!({"do": "save"})) }
     if INFO_RE.is_match(s) { return one(json!({"do": "info"})) }
@@ -771,7 +787,7 @@ mod tests {
         assert_eq!(does("put a small gold sphere on the roof")[0]["on"], "roof");
         assert_eq!(does("add two trees").len(), 2);
         assert!(matches!(ask("make a house with a garden in Blender", false, &[]), Some(Ask::Think(_))));
-        for (s, d) in [("undo", "undo"), ("annule", "undo"), ("render", "render"), ("render the scene in Blender", "render"), ("fais un rendu dans Blender", "render"),
+        for (s, d) in [("save it", "save"), ("film it", "film"), ("make a video of it", "film"), ("fais une vidéo", "film"), ("undo", "undo"), ("annule", "undo"), ("render", "render"), ("render the scene in Blender", "render"), ("fais un rendu dans Blender", "render"),
                        ("save", "save"), ("save my Blender project", "save"), ("what's in my Blender scene?", "info"), ("smooth it", "smooth"), ("duplicate the cube 3 times", "copy")] {
             assert_eq!(does(s)[0]["do"], d, "{s}");
         }

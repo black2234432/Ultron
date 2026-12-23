@@ -256,6 +256,194 @@ def do_sculpt(a):
     pick([o])
 
 
+MOTIONS = ("fly", "spin", "bounce", "float", "swim", "walk", "dance", "shake", "sway", "grow", "alive", "none")
+
+
+def shape_of(o):
+    """The points of a sculpted model, and what bends them: which are thin (wings), its long side, its height."""
+    import numpy as np
+    from mathutils.bvhtree import BVHTree
+    from mathutils.kdtree import KDTree
+    me = o.data
+    n = len(me.vertices)
+    p, e = np.zeros(n * 3), np.zeros(len(me.edges) * 2, "i4")
+    me.vertices.foreach_get("co", p)
+    me.edges.foreach_get("vertices", e)
+    p, e = p.reshape(n, 3), e.reshape(-1, 2)
+    lo, hi = p.min(0), p.max(0)
+    size = max(hi - lo) or 1.0
+    near = np.maximum(np.bincount(e.ravel(), minlength=n), 1)[:, None]
+
+    def smooth(d, times):
+        for _ in range(times):
+            t = np.zeros_like(d)
+            np.add.at(t, e[:, 0], d[e[:, 1]])
+            np.add.at(t, e[:, 1], d[e[:, 0]])
+            d = (d + t / near) / 2
+        return d
+
+    flat = p[:, :2] - p[:, :2].mean(0)
+    w, v = np.linalg.eigh(flat.T @ flat)
+    s = {"p": p, "lo": lo, "h": hi[2] - lo[2] or 1.0, "size": size, "smooth": smooth, "long": v[:, 1], "short": v[:, 0], "u": flat @ v[:, 1], "v": flat @ v[:, 0]}
+
+    def wings():
+        tree = BVHTree.FromPolygons([x.co for x in me.vertices], [list(f.vertices) for f in me.polygons])
+        thick = np.ones(n)
+        for i, x in enumerate(me.vertices):
+            q = x.co - x.normal * size * 1e-3
+            hit = tree.ray_cast(q, -x.normal, size)
+            thick[i] = hit[3] / size if hit[0] else 1
+        thick = smooth(thick[:, None], 6)[:, 0]
+        core = np.nonzero(thick > 0.09)[0]
+        if len(core) < 20:
+            return np.zeros((n, 3))
+        kd = KDTree(len(core))
+        for i in core:
+            kd.insert(p[i], int(i))
+        kd.balance()
+        arm = np.array([p[i] - p[kd.find(p[i])[1]] for i in range(n)])
+        up = np.clip((p[:, 2] - lo[2]) / s["h"] * 2.5 - 0.9, 0, 1)  # legs and feet stay where they are
+        return smooth(arm * up[:, None], 12)
+    s["wings"] = wings
+    return s
+
+
+def still(o):
+    """Takes a motion away: the object is back as it was."""
+    if "ultron_rest" in o:
+        r = list(o["ultron_rest"])
+        o.animation_data_clear()
+        o.location, o.rotation_euler, o.scale = r[:3], r[3:6], r[6:]
+        del o["ultron_rest"]
+    keys = o.data.shape_keys if o.type == "MESH" else None
+    if keys and all(k.name == "Basis" or k.name.startswith("Ultron ") for k in keys.key_blocks):
+        keys.animation_data_clear()
+        o.shape_key_clear()
+
+
+def do_motion(a):
+    """The thing moves by itself, in a loop: as a whole, and (a sculpted model) its wings, legs and body bend."""
+    import numpy as np
+    sc, kind = bpy.context.scene, a["kind"]
+    objs = find(a.get("what"))
+    fps = sc.render.fps / sc.render.fps_base
+    frames = max(24, int(round(a.get("seconds", 4) * fps / 2)) * 2)
+    for o in objs:
+        o.rotation_mode = "XYZ"
+        still(o)
+        if kind == "none":
+            continue
+        bpy.context.view_layer.update()
+        low, high = box(o)
+        tall, wide = high.z - low.z, max(high.x - low.x, high.y - low.y)
+        big = max(tall, wide)
+        loc, rot, scl = Vector(o.location), Vector(o.rotation_euler), Vector(o.scale)
+        o["ultron_rest"] = [*loc, *rot, *scl]
+        keys = []  # (shape key, its value at time t from 0 to 1)
+        tau = 2 * math.pi
+        if o.type == "MESH" and len(o.data.vertices) >= 500 and not o.data.shape_keys and kind not in ("spin", "bounce", "float", "shake", "grow"):
+            s = shape_of(o)
+            p = s["p"]
+            o.shape_key_add(name="Basis", from_mix=False)
+
+            def key(name, move, value):
+                k = o.shape_key_add(name="Ultron " + name, from_mix=False)
+                k.slider_min, k.slider_max = -1, 1
+                k.data.foreach_set("co", (p + move).ravel())
+                keys.append((k, value))
+            up = np.array([0, 0, 1.0])
+            z = ((p[:, 2] - s["lo"][2]) / s["h"])[:, None]
+            along, across = (np.array([*s[k], 0.0]) for k in ("long", "short"))
+            u, v = s["u"][:, None], s["v"][:, None]
+            if kind == "fly":
+                arm = s["wings"]()
+                flat = arm * [1, 1, 0]
+                far = np.linalg.norm(flat, axis=1)[:, None]
+
+                def flap(deg):
+                    r = math.radians(deg)
+                    return up * far * math.sin(r) - flat * (1 - math.cos(r))
+                key("wings up", flap(38), lambda t: max(0, math.sin(tau * 3 * t)))
+                key("wings down", flap(-32), lambda t: max(0, -math.sin(tau * 3 * t)))
+            elif kind == "swim":
+                w = u / (np.ptp(u) or 1) * tau * 0.9
+                most = across * s["size"] * 0.07 * (0.35 + np.abs(u) / (np.abs(u).max() or 1))
+                key("wave 1", most * np.sin(w), lambda t: math.cos(tau * 2 * t))
+                key("wave 2", most * np.cos(w), lambda t: math.sin(tau * 2 * t))
+            elif kind == "walk":
+                # on two legs it goes across its wide side, on four along its long one
+                two = s["h"] > 1.2 * np.ptp(u)
+                ahead, side = (across, np.sign(u)) if two else (along, np.sign(u * v))
+                leg = np.clip(1 - z / 0.42, 0, 1) ** 1.3
+                step = s["smooth"](ahead * leg * side * s["h"] * 0.13, 10)
+                lift = s["smooth"](up * leg * side * s["h"] * 0.045, 10)
+                key("step", step, lambda t: math.sin(tau * 4 * t))
+                key("lift", np.abs(lift) * (side > 0), lambda t: max(0, math.cos(tau * 4 * t)))
+                key("lift 2", np.abs(lift) * (side < 0), lambda t: max(0, -math.cos(tau * 4 * t)))
+            elif kind == "dance":
+                r = (z - 0.35) * math.radians(28)
+                c, d = p[:, :1] - p[:, :1].mean(), p[:, 1:2] - p[:, 1:2].mean()
+                key("twist", np.hstack([-d * np.sin(r), c * np.sin(r), z * 0]), lambda t: math.sin(tau * 2 * t))
+                key("lean", along * z ** 1.5 * s["h"] * 0.13, lambda t: math.sin(tau * 4 * t))
+            else:
+                key("lean", along * z ** 2 * s["h"] * (0.16 if kind == "sway" else 0.045), lambda t: math.sin(tau * (2 if kind == "sway" else 1) * t))
+                key("breath", (np.hstack([p[:, :2] - p[:, :2].mean(0), z * 0])) * 0.035 * np.sin(np.pi * np.clip(z, 0, 1)), lambda t: math.sin(tau * 2 * t))
+
+        def pose(t):
+            x = tau * t
+            at, turn, size = Vector(), Vector(), Vector((1, 1, 1))
+            if kind == "fly":
+                at.z = tall * 0.35 + big * 0.09 * math.sin(x * 3 - 1.9)
+                at.x, at.y = big * 0.12 * math.sin(x), big * 0.08 * math.sin(x * 2)
+                turn = Vector((0.07 * math.sin(x), 0.06 * math.sin(x * 2), 0.12 * math.sin(x)))
+            elif kind == "spin":
+                turn.z = x
+            elif kind == "bounce":
+                j = abs(math.sin(x))
+                q = max(0, 1 - j * 4) * 0.16
+                at.z, size = tall * 0.5 * j, Vector((1 + q / 2, 1 + q / 2, 1 - q))
+            elif kind == "float":
+                at.z, turn.z = big * (0.14 + 0.08 * math.sin(x)), 0.2 * math.sin(x)
+            elif kind == "swim":
+                at.z, turn.z = big * (0.25 + 0.05 * math.sin(x)), 0.1 * math.sin(x)
+            elif kind == "walk":
+                at.z, turn.y = tall * 0.02 * abs(math.sin(x * 4)), 0.035 * math.sin(x * 4)
+            elif kind == "dance":
+                at.z, turn.z = tall * 0.07 * abs(math.sin(x * 4)), 0.35 * math.sin(x)
+            elif kind == "shake":
+                at.x, turn.z = big * 0.02 * math.sin(x * 12), 0.05 * math.sin(x * 10)
+            elif kind == "grow":
+                g = max(0.01, min(1, t / 0.6))
+                g = g + 0.12 * math.sin(math.pi * g) if g < 1 else 1
+                size = Vector((g, g, g))
+            elif not keys:  # alive, sway: things that can't bend
+                turn.y, size = (0.12 if kind == "sway" else 0.03) * math.sin(x), Vector((1, 1, 1 + 0.02 * math.sin(x * 2)))
+            return at, turn, size
+        for i in range(0, frames + 1, 2):
+            t, f = i / frames, i + 1
+            at, turn, size = pose(t)
+            o.location, o.rotation_euler = loc + at, rot + turn
+            o.scale = [scl[k] * size[k] for k in range(3)]
+            for path in ("location", "rotation_euler", "scale"):
+                o.keyframe_insert(path, frame=f)
+            for k, value in keys:
+                k.value = value(t)
+                k.keyframe_insert("value", frame=f)
+    if kind != "none":
+        sc.frame_start, sc.frame_end = 1, frames
+    sc.frame_set(1)
+    pick(objs)
+    playing(kind != "none")
+
+
+def playing(on):
+    for w in bpy.context.window_manager.windows:
+        if w.screen.is_animation_playing != on:
+            with bpy.context.temp_override(window=w, screen=w.screen):
+                bpy.ops.screen.animation_play()
+        break
+
+
 def do_build(a):
     """A model made of parts, under one handle with its name: it moves, grows and goes away as one."""
     top = put_in(None, a["name"])
@@ -483,11 +671,17 @@ def do_fresh(_):
         bpy.data.objects.remove(o, do_unlink=True)
 
 
-def prepare_render():
+def prepare_render(frames=None):
     """A picture needs a camera and a light. What the owner set up isn't changed."""
     sc = bpy.context.scene
-    bpy.context.view_layer.update()
-    things = [box(o) for o in sc.objects if solid(o) and not o.hide_render]
+    things, now_ = [], sc.frame_current
+    for f in frames or [now_]:  # a film: everywhere the things go
+        if f != sc.frame_current:
+            sc.frame_set(f)
+        bpy.context.view_layer.update()
+        things += [box(o) for o in sc.objects if solid(o) and not o.hide_render]
+    if frames:
+        sc.frame_set(now_)
     if not things:
         raise Problem("there is nothing to render in the scene")
     lo = Vector([min(b[0][i] for b in things) for i in range(3)])
@@ -527,6 +721,38 @@ def do_render(a):
         r.filepath, r.image_settings.file_format = keep
     if not os.path.exists(a["path"]):
         raise Problem("Blender didn't write the picture")
+
+
+def do_film(a):
+    """The animation as a small video."""
+    sc = bpy.context.scene
+    if not any(x.animation_data and x.animation_data.action for x in sc.objects):
+        raise Problem("nothing moves in the scene yet")
+    first, last = sc.frame_start, sc.frame_end
+    prepare_render(range(first, last + 1, max(1, (last - first) // 12)))
+    r, im = sc.render, sc.render.image_settings
+    keep = r.filepath, r.resolution_percentage, im.file_format
+    # a hundred pictures: each with less light samples than a single one
+    fine = [(x, n, getattr(x, n)) for x, n in ((getattr(sc, "eevee", None), "taa_render_samples"), (getattr(sc, "cycles", None), "samples")) if hasattr(x, n)]
+    media = getattr(im, "media_type", None)
+    try:
+        if media is not None:
+            im.media_type = "VIDEO"
+        im.file_format = "FFMPEG"
+        r.ffmpeg.format, r.ffmpeg.codec, r.ffmpeg.constant_rate_factor = "MPEG4", "H264", "HIGH"
+        r.filepath, r.use_file_extension = a["path"], True
+        r.resolution_percentage = max(10, min(100, int(100 * 960 / r.resolution_x)))
+        for x, n, v in fine:
+            setattr(x, n, min(v, 8))
+        bpy.ops.render.render(animation=True)
+    finally:
+        if media is not None:
+            im.media_type = media
+        r.filepath, r.resolution_percentage, im.file_format = keep
+        for x, n, v in fine:
+            setattr(x, n, v)
+    if not os.path.exists(a["path"]):
+        raise Problem("Blender didn't write the video")
 
 
 def do_save(a):
@@ -573,10 +799,10 @@ def scene():
                          **({"part_of": o.parent.name} if o.parent else {})} for o in objs[-40:]]}
 
 
-ACTIONS = {"add": do_add, "build": do_build, "sculpt": do_sculpt, "paint": do_paint, "change": do_change, "copy": do_copy, "delete": do_delete, "smooth": do_smooth,
-           "modify": do_modify, "animate": do_animate, "scene": do_scene, "view": do_view, "fresh": do_fresh, "render": do_render,
+ACTIONS = {"add": do_add, "build": do_build, "sculpt": do_sculpt, "motion": do_motion, "paint": do_paint, "change": do_change, "copy": do_copy, "delete": do_delete, "smooth": do_smooth,
+           "modify": do_modify, "animate": do_animate, "scene": do_scene, "view": do_view, "fresh": do_fresh, "render": do_render, "film": do_film,
            "save": do_save, "export": do_export, "undo": do_undo, "redo": do_redo, "info": lambda a: None}
-QUIET = {"info", "undo", "redo", "save", "export", "view", "render"}  # no undo step of their own
+QUIET = {"info", "undo", "redo", "save", "export", "view", "render", "film"}  # no undo step of their own
 
 
 def run(actions):

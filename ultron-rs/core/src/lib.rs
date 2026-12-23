@@ -16,6 +16,7 @@ mod hands_win;
 pub mod i18n;
 pub mod learn;
 pub mod listen;
+pub mod motion;
 pub mod net;
 pub mod oauth;
 pub mod pc;
