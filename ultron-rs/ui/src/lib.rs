@@ -7,6 +7,7 @@ mod crystal;
 mod code;
 mod demo;
 mod hud;
+mod home;
 mod learn;
 mod lock;
 mod render;

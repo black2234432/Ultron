@@ -53,6 +53,8 @@ pub mod gemma;
 mod carver;
 #[path = "teacher.rs"]
 mod teacher;
+#[path = "home.rs"]
+mod home;
 pub use teacher::{Seen, Teacher, FROM_FILES};
 
 #[derive(Clone)]
@@ -168,6 +170,8 @@ pub struct Ultron {
     carver: carver::Carver,
     /// training mode, what he studied and the owner's habits (teacher.rs, learn.rs)
     teacher: Teacher,
+    /// linked PCs and home devices (home.rs)
+    home: home::Home,
 }
 
 fn arg_str(args: &[Value], i: usize) -> String {
@@ -199,6 +203,7 @@ impl Ultron {
         let defaults: Map<String, Value> = json!({
             "speak": settings.bool("ui.speak_replies", true), "sounds": true, "briefing": true,
             "phone_briefing": false, "brief_time": "07:30", "use_pc": false,
+            "home_on": false, "home_sync": true, "home_think": true, "home_lend": "off",
             "local_only": true, "gemma": false, "coder": true, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
         }).as_object().unwrap().clone();
         let prefs = Prefs::new(root.join("data").join("prefs.json"), defaults);
@@ -284,7 +289,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
-            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), modeler: modeler::Modeler::new(root), carver, teacher,
+            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), modeler: modeler::Modeler::new(root), carver, teacher, home: home::Home::new(root),
         }}))
     }
 
@@ -306,6 +311,7 @@ impl Ultron {
         }).ok();
         self.weather.start();
         self.phone.start();
+        self.home_changed();
         let me = self.clone();
         std::thread::Builder::new().name("due".into()).spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(2));
@@ -544,6 +550,9 @@ impl Ultron {
         if let Some(v) = method.starts_with("learn_").then(|| self.learn_call(method, args)).flatten() {
             return Ok(v);
         }
+        if let Some(v) = method.starts_with("home_").then(|| self.home_call(method, args)).flatten() {
+            return Ok(v);
+        }
         Ok(match method {
             "get_state" => {
                 self.ui_ready.get_or_init(|| self.born.elapsed().as_secs_f64() * 1000.0);
@@ -739,6 +748,7 @@ impl Ultron {
             "speak": self.prefs.get_bool("speak"),
             "sounds": self.prefs.get_bool("sounds"),
             "training": if locked { json!({"on": false}) } else { self.learn_state() },
+            "home": if locked { json!({"on": false}) } else { self.home_state() },
             "skin": self.skin.rev(),
             "designing": self.designing.load(Ordering::SeqCst),
             "hands": {"on": self.hands.running(), "asking": self.hands.asking(), "step": if locked { String::new() } else { self.hands.step() }},
@@ -863,7 +873,10 @@ impl Ultron {
                 self.phone.notify(&format!("⏱ {msg}"));
             }
         }
-        for r in self.store.pop_due_reminders() {
+        for r in if self.home_settling() { vec![] } else { self.store.pop_due_reminders() } {
+            if self.home_rings_elsewhere(&r) {
+                continue; // on the PC where it was made
+            }
             let lang = r["lang"].as_str().unwrap_or("en").to_string();
             let text = r["text"].as_str().unwrap_or("");
             let msg = ts(&lang, format!("Reminder, sir: {text}."), format!("Rappel, monsieur : {text}."));
@@ -968,7 +981,7 @@ impl Ultron {
         self.store.add_message("user", text, source, None, lang);
         *self.teacher.spoke.lock() = now();
         self.carver.pause.0.store(true, Ordering::SeqCst); // no practice while the owner is here
-        let own = self.hands_reply(&bare, lang).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
+        let own = self.hands_reply(&bare, lang).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
         let routed = if own.is_some() { None } else { router::route(text, self) };
         let own = if routed.is_none() { own.or_else(|| self.code_reply(&bare, lang, true)).or_else(|| self.sculpt_guess(&bare, lang)) } else { own };
         let (reply, action, silent) = match (own, routed) {
@@ -1296,6 +1309,9 @@ impl Ultron {
         if key == "coder" {
             self.coder_get("en");
         }
+        if key == "home_on" {
+            self.home_changed();
+        }
         if key == "local_only" {
             self.brain.set_local_only(self.prefs.get_bool("local_only"));
         }
@@ -1476,6 +1492,9 @@ impl Ultron {
     }
 
     fn wake(&self, w: Wake) {
+        if !self.home_mine(&w.audio) {
+            return; // another of the owner's PCs is nearer
+        }
         let seconds = w.audio.len() as f64 / SR as f64;
         if seconds < self.gate.wake_seconds() + 0.7 {
             // just "Ultron": too short to judge the voice; ask for the command, judge both together

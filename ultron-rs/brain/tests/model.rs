@@ -188,3 +188,44 @@ fn coding_and_back() {
     let (r, a) = ask("What is the capital of Japan?");
     assert!(r.contains("Tokyo") && a.is_null() && !u.brain().coding());
 }
+
+/// Two linked Ultrons: one has the brain, the other asks (core/src/home.rs).
+#[test]
+fn a_linked_pc_thinks_with_a_real_model() {
+    use serde_json::{json, Value};
+    let Some(path) = model() else { return };
+    let pc = || {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("config")).unwrap();
+        for f in ["settings.yaml", "apps.yaml"] {
+            std::fs::copy(format!("{}/../../config/{f}", env!("CARGO_MANIFEST_DIR")), d.path().join("config").join(f)).unwrap();
+        }
+        let u = ultron_core::Ultron::new(d.path(), &d.path().join("Ultron.exe")).unwrap();
+        (d, u)
+    };
+    let (_a, strong) = pc();
+    let (_b, small) = pc();
+    let call = |u: &ultron_core::Ultron, m: &str, a: Value| u.call(m, a.as_array().unwrap()).unwrap();
+    let soon = |what: &str, f: &dyn Fn() -> bool| for i in 0.. {
+        if f() { break }
+        assert!(i < 600, "never: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    strong.brain().switch(path);
+    strong.brain().load(Box::new(ultron_brain::load));
+    soon("the brain is ready", &|| strong.brain().status() == "ready");
+    for u in [&strong, &small] { call(u, "settings_set", json!(["home_on", true])); }
+    let r = call(&small, "home_add", json!([format!("127.0.0.1:{}", strong.home_port())]));
+    let id = r["home"]["near"][0]["id"].clone();
+    let code = call(&strong, "home_code", json!([]))["home"]["code"]["code"].clone();
+    assert_eq!(call(&small, "home_link", json!([id, code]))["ok"], true);
+    for lend in ["little", "full"] {
+        call(&strong, "settings_set", json!(["home_lend", lend]));
+        soon("it lends", &|| { let v = call(&small, "home_get", json!([])); v["home"]["pcs"][0]["lend"] == lend && v["home"]["pcs"][0]["thinks"] == true });
+        let t = Instant::now();
+        let r = call(&small, "send_message", json!(["Tell me one fact about the moon."]));
+        println!("[linked, {lend}] {:.1}s: {}", t.elapsed().as_secs_f32(), r["reply"]);
+        assert!(r["reply"].as_str().unwrap().len() > 10);
+        assert!(small.brain().helped().is_some(), "{r}");
+    }
+}

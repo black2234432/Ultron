@@ -47,6 +47,15 @@ pub struct Gen {
     pub repeat_penalty: f32,
     /// study in training mode: gives way at once when the owner asks something (`WAITING`)
     pub background: bool,
+    /// how many processor threads (0: the usual number). Less when this PC only lends a little of its power.
+    pub threads: usize,
+}
+/// Another of the owner's PCs that thinks for this one (home.rs).
+pub trait Helper: Send + Sync {
+    /// Is there one now, for a question or for a program?
+    fn there(&self) -> bool;
+    /// Its answer and its name. `code`: with its coding brain, if it has one. Err: it can't (`TOO_LONG` as from an engine).
+    fn think(&self, messages: &[Msg], gen: &Gen, code: bool) -> anyhow::Result<(String, String)>;
 }
 /// How many questions of the owner are waiting for the brain on this PC.
 pub static WAITING: AtomicUsize = AtomicUsize::new(0);
@@ -67,10 +76,10 @@ impl Drop for Waiting {
 /// What an engine says when the messages don't fit its memory (the brain then shortens them and tries again).
 pub const TOO_LONG: &str = "too long for my memory";
 
-pub const CHAT: Gen = Gen { max_tokens: 220, temperature: 0.6, top_p: 0.9, repeat_penalty: 1.1, background: false };
-pub const SUMMARY: Gen = Gen { max_tokens: 110, temperature: 0.2, top_p: 0.9, repeat_penalty: 1.1, background: false };
-pub const WORK: Gen = Gen { max_tokens: 900, temperature: 0.2, top_p: 0.9, repeat_penalty: 1.0, background: false };
-pub const STUDY: Gen = Gen { max_tokens: 170, temperature: 0.2, top_p: 0.9, repeat_penalty: 1.1, background: true };
+pub const CHAT: Gen = Gen { max_tokens: 220, temperature: 0.6, top_p: 0.9, repeat_penalty: 1.1, background: false, threads: 0 };
+pub const SUMMARY: Gen = Gen { max_tokens: 110, temperature: 0.2, top_p: 0.9, repeat_penalty: 1.1, background: false, threads: 0 };
+pub const WORK: Gen = Gen { max_tokens: 900, temperature: 0.2, top_p: 0.9, repeat_penalty: 1.0, background: false, threads: 0 };
+pub const STUDY: Gen = Gen { max_tokens: 170, temperature: 0.2, top_p: 0.9, repeat_penalty: 1.1, background: true, threads: 0 };
 
 /// Runs the model: messages in, the assistant's reply out.
 pub trait Engine: Send {
@@ -104,6 +113,10 @@ pub struct Brain {
     last: Mutex<String>,
     /// "Local only" in the settings: no AI on the internet is asked anything
     local_only: AtomicBool,
+    /// the owner's other PCs, when they think for this one
+    helper: Mutex<Option<Arc<dyn Helper>>>,
+    /// the PC that gave the last answer, when it wasn't this one
+    helped: Mutex<Option<String>>,
 }
 
 /// The most an internet AI may write for one answer (its thinking included). Replies stay short (the
@@ -119,7 +132,7 @@ impl Brain {
         Arc::new(Self {
             path: Mutex::new(path), download: Mutex::new(None), threads: threads.unwrap_or((cpus / 2).max(2)), ctx,
             status: Mutex::new((status, None)), loader: Mutex::new(None), waker: Mutex::new(None), engine: Mutex::new(None),
-            clouds: Mutex::new(None), last: Mutex::new(String::new()), local_only: AtomicBool::new(false), held: Default::default(),
+            clouds: Mutex::new(None), last: Mutex::new(String::new()), local_only: AtomicBool::new(false), helper: Mutex::new(None), helped: Mutex::new(None), held: Default::default(),
         })
     }
 
@@ -129,6 +142,43 @@ impl Brain {
     }
     pub fn clouds(&self) -> Option<Arc<Clouds>> {
         self.clouds.lock().clone()
+    }
+    pub fn set_helper(&self, h: Arc<dyn Helper>) {
+        *self.helper.lock() = Some(h);
+    }
+    fn helper(&self) -> Option<Arc<dyn Helper>> {
+        self.helper.lock().clone().filter(|h| h.there())
+    }
+    /// The PC that gave the last answer, when it was another of the owner's.
+    pub fn helped(&self) -> Option<String> {
+        self.helped.lock().clone()
+    }
+    /// Can a question be answered at home now, here or on a linked PC?
+    pub fn usable(&self) -> bool {
+        self.status() == "ready" || self.helper().is_some()
+    }
+    /// Another PC answers these messages. None: there is none, or it couldn't.
+    fn away(&self, messages: &[Msg], gen: &Gen) -> Option<String> {
+        let (text, who) = self.helper()?.think(messages, gen, false).map_err(|e| println!("[brain] the other PC didn't answer: {e:#}")).ok()?;
+        *self.helped.lock() = Some(who);
+        Some(text)
+    }
+    /// The brain of this PC works for another one of the owner's (home.rs). It gives way to a question asked here when
+    /// `gen.background` says so. Err: it can't now.
+    pub fn lend(&self, messages: &[Msg], gen: &Gen, coder: Option<&Path>) -> Result<String, String> {
+        if self.status() != "ready" || WAITING.load(Ordering::SeqCst) > 0 {
+            return Err("busy".into());
+        }
+        let mut held = match coder { Some(_) => self.engine.lock(), None => self.usual() };
+        if let Some(path) = coder {
+            let (now, room) = self.held.lock().clone();
+            if (now != path || room < coder::ROOM) && !self.bring(&mut held, path, coder::ROOM) {
+                self.bring(&mut held, &self.path(), self.ctx);
+            }
+        }
+        let room = self.held.lock().1;
+        let gen = Gen { max_tokens: gen.max_tokens.min(room / 2), ..*gen };
+        held.as_mut().ok_or("busy")?.chat(messages, &gen).map_err(|e| format!("{e:#}"))
     }
     pub fn set_local_only(&self, on: bool) {
         self.local_only.store(on, Ordering::SeqCst);
@@ -321,7 +371,7 @@ impl Brain {
     /// and a question about the owner's own files is answered here, whatever the order of the AIs.
     pub fn reply_with(&self, user_text: &str, lang: &str, history: &[Value], memory: &[String], studied: &[Found]) -> Result<String, String> {
         if self.local_only() || studied.iter().any(|f| f.own) {
-            return match self.local_unavailable(lang) {
+            return match self.home_unavailable(lang) {
                 Some(msg) => Ok(msg),
                 None => {
                     *self.last.lock() = LOCAL.into();
@@ -343,7 +393,7 @@ impl Brain {
         let mut why_not_local = None;
         for id in &order {
             if id == LOCAL {
-                match self.local_unavailable(lang) {
+                match self.home_unavailable(lang) {
                     Some(msg) => why_not_local = Some(msg),
                     None => {
                         *self.last.lock() = LOCAL.into();
@@ -355,6 +405,7 @@ impl Brain {
                 let messages = Self::messages(user_text, lang, &public, memory, &Local::now());
                 if let Ok(text) = c.ask_one(id, &messages, CLOUD_TOKENS) {
                     *self.last.lock() = id.clone();
+                    *self.helped.lock() = None;
                     return Ok(Self::or_nothing(text.trim(), lang));
                 }
             }
@@ -365,6 +416,11 @@ impl Brain {
 
     fn or_nothing(text: &str, lang: &str) -> String {
         if text.is_empty() { t(lang, "I'm afraid I have nothing to add, sir.", "Je n'ai rien à ajouter, monsieur.").into() } else { text.into() }
+    }
+
+    /// The same, unless a linked PC can.
+    fn home_unavailable(&self, lang: &str) -> Option<String> {
+        if self.helper().is_some() { None } else { self.local_unavailable(lang) }
     }
 
     /// Why the brain on this PC can't answer yet (downloading, waking up, broken), or None if it can.
@@ -439,7 +495,7 @@ impl Brain {
         let mut why_not_local = None;
         for id in &order {
             if id == LOCAL {
-                match self.local_unavailable(lang) {
+                match self.home_unavailable(lang) {
                     Some(msg) => why_not_local = Some(msg),
                     None => {
                         *self.last.lock() = LOCAL.into();
@@ -448,6 +504,7 @@ impl Brain {
                 }
             } else if let Some(text) = self.clouds().and_then(|c| c.ask_one(id, &coder::messages(ask, lang, &coder::talk(history, false)), CLOUD_CODE_TOKENS).ok()) {
                 *self.last.lock() = id.clone();
+                *self.helped.lock() = None;
                 return Ok(Self::or_nothing(&coder::whole(&text, lang), lang));
             }
         }
@@ -455,7 +512,22 @@ impl Brain {
                                              "Aucune de mes IA ne peut répondre pour l'instant, monsieur.").into()))
     }
 
-    fn local_code(&self, ask: &str, lang: &str, mut talk: &[Value], mut files: &[Found], coder: Option<&Path>) -> Result<String, String> {
+    fn local_code(&self, ask: &str, lang: &str, talk: &[Value], files: &[Found], coder: Option<&Path>) -> Result<String, String> {
+        if let Some(h) = self.helper() {
+            let mut who = String::new();
+            let r = Self::write_code(ask, lang, talk, files, &mut |m| h.think(m, &coder::CODE, true).map(|(text, name)| { who = name; text }));
+            match r {
+                Ok(text) => {
+                    *self.helped.lock() = Some(who);
+                    return Ok(text);
+                }
+                Err(e) => println!("[brain] the other PC didn't answer: {e}"),
+            }
+        }
+        if let Some(msg) = self.local_unavailable(lang) {
+            return Ok(msg);
+        }
+        *self.helped.lock() = None;
         let _waiting = Waiting::new();
         let mut held = match coder { Some(_) => self.engine.lock(), None => self.usual() };
         if let Some(path) = coder {
@@ -467,12 +539,16 @@ impl Brain {
         let engine = held.as_mut().ok_or("no engine")?;
         // at most half of a small memory is for the answer
         let gen = Gen { max_tokens: coder::CODE.max_tokens.min(self.held.lock().1 / 2), ..coder::CODE };
+        Self::write_code(ask, lang, talk, files, &mut |m| engine.chat(m, &gen))
+    }
+    /// Asks for a program, with less of the conversation and the files when they don't fit.
+    fn write_code(ask: &str, lang: &str, mut talk: &[Value], mut files: &[Found], chat: &mut dyn FnMut(&[Msg]) -> anyhow::Result<String>) -> Result<String, String> {
         loop {
             let mut messages = coder::messages(ask, lang, talk);
             if !files.is_empty() {
                 messages.insert(messages.len() - 1, Msg { role: "system", content: crate::learn::context(files, lang) });
             }
-            match coder::careful(&messages, |m| engine.chat(m, &gen)) {
+            match coder::careful(&messages, &mut *chat) {
                 Ok(text) => return Ok(Self::or_nothing(&coder::whole(&text, lang), lang)),
                 Err(e) if format!("{e:#}").contains(TOO_LONG) => {
                     if talk.is_empty() && !files.is_empty() {
@@ -490,19 +566,37 @@ impl Brain {
         }
     }
 
-    /// The brain on this PC answers.
+    /// The brain on this PC answers, or the one of a linked PC when the owner chose that.
     fn local_reply(&self, user_text: &str, lang: &str, history: &[Value], memory: &[String], studied: &[Found]) -> Result<String, String> {
+        if let Some(h) = self.helper() {
+            let mut who = String::new();
+            let r = Self::write_reply(user_text, lang, history, memory, studied, &mut |m| h.think(m, &CHAT, false).map(|(text, name)| { who = name; text }));
+            match r {
+                Ok(text) => {
+                    *self.helped.lock() = Some(who);
+                    return Ok(text);
+                }
+                Err(e) => println!("[brain] the other PC didn't answer: {e}"),
+            }
+        }
+        if let Some(msg) = self.local_unavailable(lang) {
+            return Ok(msg);
+        }
+        *self.helped.lock() = None;
         let _waiting = Waiting::new();
         let mut engine = self.usual();
         let engine = engine.as_mut().ok_or("no engine")?;
-        // too long for the model's memory: forget the oldest messages first, then the oldest saved memories
+        Self::write_reply(user_text, lang, history, memory, studied, &mut |m| engine.chat(m, &CHAT))
+    }
+    /// Too long for the model's memory: forgets the oldest messages first, then the oldest saved memories.
+    fn write_reply(user_text: &str, lang: &str, history: &[Value], memory: &[String], studied: &[Found], chat: &mut dyn FnMut(&[Msg]) -> anyhow::Result<String>) -> Result<String, String> {
         let (mut h, mut m, mut k) = (history, memory, studied);
         let text = loop {
             let mut messages = Self::messages(user_text, lang, h, m, &Local::now());
             if !k.is_empty() {
                 messages.insert(messages.len() - 1, Msg { role: "system", content: crate::learn::context(k, lang) });
             }
-            match engine.chat(&messages, &CHAT) {
+            match chat(&messages) {
                 Ok(text) => break text,
                 Err(e) if format!("{e:#}").contains(TOO_LONG) && (!h.is_empty() || !m.is_empty() || !k.is_empty()) => {
                     if !h.is_empty() {
@@ -558,10 +652,15 @@ impl Brain {
                 }
             }
         }
+        if let Some(text) = self.away(&messages, &SUMMARY).filter(|t| !t.trim().is_empty()) {
+            *self.last.lock() = LOCAL.into();
+            return Some(text.trim().to_string());
+        }
         if self.status() != "ready" {
             return None;
         }
         *self.last.lock() = LOCAL.into();
+        *self.helped.lock() = None;
         let _waiting = Waiting::new();
         let mut engine = self.usual();
         let out = engine.as_mut()?.chat(&messages, &SUMMARY).ok()?;
@@ -584,17 +683,25 @@ impl Brain {
     }
     /// The brain on this PC does a longer job for the owner, with its own instructions. `warm` afterwards.
     pub fn work(&self, messages: &[Msg]) -> Option<String> {
+        if let Some(text) = self.away(messages, &WORK) {
+            *self.last.lock() = LOCAL.into();
+            return Some(text);
+        }
         if self.status() != "ready" {
             return None;
         }
         let _waiting = Waiting::new();
         let mut engine = self.usual();
         let out = engine.as_mut()?.chat(messages, &WORK).ok()?;
+        *self.helped.lock() = None;
         *self.last.lock() = LOCAL.into();
         Some(out)
     }
     /// Reads the usual instructions again, after the brain did something else.
     pub fn warm(&self) {
+        if self.helper().is_some() {
+            return; // the other PC answers next
+        }
         if let Some(e) = self.usual().as_mut() {
             e.warm(&Self::messages("", "en", &[], &[], &Local::now()));
         }

@@ -11,7 +11,7 @@ pub const ACTION: &str = "code";
 pub const FROM_MINE: &str = "code · from your files";
 
 /// Room for about 120 lines of code; steady rather than inventive, and free to repeat itself, as code does.
-pub const CODE: Gen = Gen { max_tokens: 1400, temperature: 0.1, top_p: 0.9, repeat_penalty: 1.0, background: false };
+pub const CODE: Gen = Gen { max_tokens: 1400, temperature: 0.1, top_p: 0.9, repeat_penalty: 1.0, background: false, threads: 0 };
 /// The memory (context) a coding answer needs: the question, the code before it, and the answer.
 pub const ROOM: u32 = 4096;
 

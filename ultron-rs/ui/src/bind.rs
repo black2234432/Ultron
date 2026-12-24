@@ -918,6 +918,7 @@ pub fn bind_ui() {
     bind_ai();
     crate::skin::bind();
     crate::learn::bind();
+    crate::home::bind();
     on("#bar", "click", |_| spawn(expand(true)));
     on("#orb", "click", |_| {
         if body_has("speaking") {
@@ -1065,6 +1066,10 @@ pub fn bind_ui() {
         }
         if body_has("setm-open") {
             if esc_key { close_settings(); }
+            return;
+        }
+        if body_has("hom-open") {
+            if esc_key { crate::home::close(); }
             return;
         }
         if body_has("lrn-open") {

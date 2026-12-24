@@ -23,6 +23,10 @@ impl Ultron {
     fn coder_file(&self) -> PathBuf {
         self.root.join("models").join(FILE)
     }
+    /// The coding brain, for a linked PC that asks for a program (home.rs).
+    pub(super) fn home_coder(&self) -> Option<PathBuf> {
+        Some(self.coder_file()).filter(|f| self.coder_on() && f.is_file())
+    }
     fn coder_on(&self) -> bool {
         self.prefs.get_bool("coder")
     }
@@ -91,7 +95,7 @@ impl Ultron {
         if first { self.prefs.mark(TRYING, json!(true)); }
         let reply = self.brain.code(text, lang, before, &files, coder.as_deref());
         if first { self.prefs.mark(TRYING, json!(false)); }
-        if self.brain.last_source() == crate::cloud::LOCAL { self.coder_get(lang); }
+        if self.brain.last_source() == crate::cloud::LOCAL && self.brain.helped().is_none() { self.coder_get(lang); }
         let turn = self.coding.turn.fetch_add(1, Ordering::SeqCst) + 1;
         if let (true, Some(me)) = (self.brain.coding(), self.me.upgrade()) {
             std::thread::Builder::new().name("coder-back".into()).spawn(move || {

@@ -361,6 +361,30 @@ Ask anything that needs today's information. Ultron says "One moment, sir. I'm l
 - Only the words of your search leave the laptop. Answers and the search history are stored in `data\ultron.db`.
 - To turn web search off, set `enabled: false` under `search:` in `config\settings.yaml`: "search …" then just opens DuckDuckGo in your browser.
 
+## Home: several PCs and the devices around them
+
+The button with the house opens **Home**. It is off until you switch it on, and then only your home network is used: nothing goes to the internet. If Windows asks, allow Ultron on **private networks**.
+
+**Link your PCs** (as many as you like)
+1. Put Ultron on each PC and switch Home on. They find each other. If not (some Wi-Fi boxes block it), type the other PC's address, like `192.168.1.20`.
+2. On one PC click *Show a code*. On the other click *Link* and type the 6 digits. The code lasts 5 minutes and 5 tries. After that everything between the two is encrypted, and a PC that isn't linked gets no answer.
+
+**Thinking power.** Each PC chooses what it lends to the others:
+- *Nothing* (as it is from the start).
+- *A little power:* a quarter of its processor, used only when the PC that asks has no brain ready, and giving way when you ask this PC something. It also helps with training.
+- *All its power:* this PC does the thinking and the other one answers you. If the other has less than 12 GB of memory, its own brain leaves the memory after a minute and comes back when the strong PC goes off.
+- One answer is always written by one PC. Cutting it in pieces over Wi-Fi would be slower, not faster. Training is different: every PC that lends power studies its own pages at the same time.
+- Only the brain is lent. A linked PC can't open apps, read files or press buttons on another one.
+
+**Shared:** memories, objectives, reminders and allowed devices. **Not shared:** conversations, timers and studied files. A PC with *Local only* on doesn't share with one that uses an online AI. A reminder rings on the PC where you made it, or on another one if that PC is off.
+
+**Like in a house with several speakers:** when several PCs hear "Ultron", the one that heard it loudest answers. "Announce that dinner is ready" is said on the others.
+
+**Devices.** Ultron shows what he sees on the network and touches nothing before you click *Allow*. He controls **Philips Hue** (press the round button on the bridge first), **Shelly**, **WLED**, **Tasmota**, and through **Home Assistant** its lights, plugs, fans and blinds, whatever their brand. Speakers, TVs and printers are only shown. Locks, garage doors and gates are left out on purpose: a misheard word must not open your house.
+- "turn on the living room light" · "éteins toutes les lumières" · "set the desk lamp to 40%" · "mets la lampe en bleu" · "ferme les volets" · "is the heater plug on?" · "what devices are connected?"
+- It also works from your phone.
+- The keys these devices give are kept in `secrets\home.json`, and shared only with your linked PCs.
+
 ## Your phone (Telegram)
 
 Ultron talks to your phone through **your own Telegram bot**: free, and only your chat can use it.

@@ -716,3 +716,25 @@ body.lrn-open #lrm { display: grid; }
 .lr-opt { gap: 10px; }
 /* four round buttons at the top: on a laptop screen the clock needs the subtitle's place */
 @media (max-width: 1500px) { .win-btns { gap: 7px; } .logo small { display: none; } }
+
+/* ================= HOME (home.rs) ================= */
+body.hom-open #hmm { display: grid; }
+.lr-card .lr-none { letter-spacing: 0; text-transform: none; }
+#btnHome.on { color: #fff; box-shadow: inset 0 0 0 1px rgba(255,90,90,.7); }
+#hmOn.on { background: radial-gradient(circle at 35% 30%, #ff7a7a, var(--red) 55%, #8a0000); }
+#hmOn.on::after { transform: translateX(20px); }
+#hmOn:focus-visible, .lr-row .switch:focus-visible { outline: 2px solid var(--red-hi); outline-offset: 2px; }
+.hm-off .lr-cols { opacity: .35; pointer-events: none; }
+#hmPcs { height: 190px; }
+#hmDevices { height: 278px; }
+#hmDevices h5 { margin: 8px 2px 2px; font-size: 11.5px; font-weight: 500; color: var(--text-2); }
+.lr-row.off > i { background: rgba(255,255,255,.2); }
+.lr-row .lr-chip { flex: none; padding: 5px 12px; color: #fff; }
+.lr-row .lr-chip:hover { background: rgba(255,0,0,.25); }
+#hmDevices .lr-row { gap: 6px; }
+#hmDevices .lr-row > i { margin-right: 4px; }
+.hm-ask .sp-input { flex: 1; min-width: 0; }
+.lr-row input[type=range] { flex: none; width: 46px; accent-color: var(--red); }
+#hmCode { min-height: 34px; font-size: 28px; font-weight: 600; letter-spacing: .14em; color: #fff; text-align: center; font-variant-numeric: tabular-nums; }
+#hmCodeNote { min-height: 17px; text-align: center; }
+.hm-pick { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; }

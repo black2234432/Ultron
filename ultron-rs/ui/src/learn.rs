@@ -24,7 +24,7 @@ fn row(id: &Value, icon: &str, name: &str, small: &str, right: &str) -> String {
 }
 
 /// Only what changed is written again, so a click or a scroll isn't lost.
-fn put(sel: &str, html: String) {
+pub fn put(sel: &str, html: String) {
     let e = el(sel);
     if data(&e, "was").as_deref() != Some(&html) {
         e.set_inner_html(&html);
@@ -160,7 +160,7 @@ async fn add(folder: bool) {
 }
 
 /// Things that can't be taken back need a second click.
-fn sure(b: &web_sys::Element, ask: &str) -> bool {
+pub fn sure(b: &web_sys::Element, ask: &str) -> bool {
     if has(b, "sure") {
         return true;
     }

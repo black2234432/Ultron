@@ -29,7 +29,7 @@ fn today() -> String {
 }
 
 pub struct Storage {
-    db: Mutex<Connection>,
+    pub(crate) db: Mutex<Connection>,
 }
 
 impl Storage {

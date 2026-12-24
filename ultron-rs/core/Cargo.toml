@@ -24,6 +24,10 @@ base64 = "0.23.1"
 getrandom = "0.4.4"
 sha2 = "0.11.3"
 url = "2.5.9"
+# linked PCs and home devices (link.rs, home.rs): Noise encryption, pairing with a short code, finding devices at home
+snow = { version = "0.10.3", default-features = false, features = ["std", "use-curve25519", "use-chacha20poly1305", "use-sha2", "use-getrandom"] }
+spake2 = "0.4.0"
+mdns-sd = { version = "0.23.1", default-features = false }
 tar = "0.4"
 bzip2 = "0.6"
 anthropic = "0.3"

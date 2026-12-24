@@ -34,6 +34,8 @@
       <span class="chip clock" id="clock">--</span>
     </div>
     <div class="win-btns">
+      <button class="round glass" id="btnHome" title="Home · Maison">
+        <svg viewBox="0 0 24 24"><path d="M3.5 11.5L12 4l8.5 7.5M6 9.8V19.5h12V9.8"/><path d="M9.5 15.2a3.6 3.6 0 0 1 5 0M12 17.6v.01"/></svg></button>
       <button class="round glass" id="btnLearn" title="Training · Entraînement">
         <svg viewBox="0 0 24 24"><path d="M12 5L2.5 9.5 12 14l9.5-4.5z"/><path d="M6.5 11.6v4.2c1.5 1.4 3.4 2.1 5.5 2.1s4-.7 5.5-2.1v-4.2M21.5 9.5v5.2"/></svg></button>
       <button class="round glass" id="btnSettings" title="Settings · Réglages">
@@ -369,6 +371,43 @@
     <p class="err" id="lrErr"></p>
     <div class="lr-foot"><button class="vid-forget" id="lrUndo" type="button">Undo the last training</button><button class="vid-forget" id="lrWipe" type="button">Forget everything</button>
       <button class="vbtn" id="lrClose" type="button">Close</button></div>
+  </div>
+</div>
+
+<!-- linked PCs and home devices (home.rs) -->
+<div id="hmm" class="setup-modal">
+  <div class="glass lock-card lr-card" id="hmmCard">
+    <header><h1>HOME</h1><p>MAISON · YOUR PCS AND YOUR DEVICES</p></header>
+    <div class="lr-top">
+      <button type="button" class="switch" id="hmOn" aria-label="Home on or off"></button>
+      <div class="lr-state"><b id="hmName"></b><small id="hmNote"></small></div>
+    </div>
+    <div class="lr-cols">
+      <section>
+        <h4>My PCs</h4>
+        <div class="lr-list" id="hmPcs"></div>
+        <button class="vbtn" id="hmShow" type="button">Show a code</button>
+        <b id="hmCode"></b><small id="hmCodeNote"></small>
+      </section>
+      <section>
+        <h4>Thinking power</h4>
+        <label class="hm-pick" for="hmLend"><span>This PC lends the others</span>
+          <select id="hmLend" data-key="home_lend"><option value="off">nothing</option><option value="little">a little power</option><option value="full">all its power</option></select></label>
+        <small>A little: a quarter of the processor, and it gives way when you ask this PC something. All: this PC answers for the others.</small>
+        <label class="lr-opt" for="hmThink"><input type="checkbox" id="hmThink" data-key="home_think"><i class="switch"></i><span>My other PCs may think for this one</span></label>
+        <small>What you ask then goes to that PC, encrypted, and isn't saved there.</small>
+        <h4>Sharing</h4>
+        <label class="lr-opt" for="hmSync"><input type="checkbox" id="hmSync" data-key="home_sync"><i class="switch"></i><span>Share memories, goals, reminders and devices</span></label>
+        <small>Not shared: conversations, timers and the files he studied.</small>
+      </section>
+      <section>
+        <h4>Devices</h4>
+        <div class="lr-list" id="hmDevices"></div>
+        <input class="sp-input" id="hmAddr" maxlength="80" placeholder="Not found? Type its address, then Enter" autocomplete="off" spellcheck="false">
+      </section>
+    </div>
+    <p class="err" id="hmErr"></p>
+    <div class="lr-foot"><button class="vbtn" id="hmClose" type="button">Close</button></div>
   </div>
 </div>
 

@@ -55,6 +55,7 @@ pub struct App {
     pub gcm: RefCell<Setup>,
     pub ai_timer: Cell<i32>,
     pub learn_timer: Cell<i32>,
+    pub home_timer: Cell<i32>,
     pub vol_timer: Cell<i32>,
 }
 
@@ -123,7 +124,7 @@ pub fn start() {
         spm: RefCell::new(Setup { stage: "setup", timer: 0 }),
         tgm: RefCell::new(Setup { stage: "setup", timer: 0 }),
         gcm: RefCell::new(Setup { stage: "setup", timer: 0 }),
-        ai_timer: Cell::new(0), learn_timer: Cell::new(0),
+        ai_timer: Cell::new(0), learn_timer: Cell::new(0), home_timer: Cell::new(0),
         vol_timer: Cell::new(0),
     }));
     APP.with(|a| a.set(Some(me)));

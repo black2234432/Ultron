@@ -250,15 +250,58 @@ impl Ultron {
         }
     }
 
-    /// The brain on this PC reads piece after piece and writes a note about each, until the time is up.
+    /// The brain on this PC reads piece after piece and writes a note about each, until the time is up. Linked PCs that lend
+    /// their power take pieces too (home.rs): each its own, all at the same time.
     fn write_notes(&self, session: i64) -> &'static str {
-        let mut skip = HashSet::new();
+        // pieces that somebody is on, and pieces that didn't work
+        let (taken, failed) = (Mutex::new(HashSet::new()), std::sync::atomic::AtomicUsize::new(0));
+        let over = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            for p in self.home_students() {
+                let (taken, over) = (&taken, &over);
+                s.spawn(move || while !over.load(Ordering::SeqCst) && self.enough().is_none() {
+                    let Some((bit, title, text)) = self.next_piece(taken) else { return };
+                    match self.home_study_on(&p, &learn::note_messages(&title, &text)) {
+                        Some(note) => {
+                            self.teacher.learn.note(bit, note.trim(), session);
+                            self.teacher.now.lock().notes += 1;
+                        }
+                        None => {
+                            // it is off, or its own owner needs it: somebody else can take this piece
+                            taken.lock().remove(&bit);
+                            for _ in 0..25 {
+                                if over.load(Ordering::SeqCst) || self.enough().is_some() { return }
+                                std::thread::sleep(Duration::from_millis(200));
+                            }
+                        }
+                    }
+                });
+            }
+            let why = self.write_notes_here(session, &taken, &failed);
+            over.store(true, Ordering::SeqCst);
+            why
+        })
+    }
+    fn next_piece(&self, taken: &Mutex<HashSet<i64>>) -> Option<(i64, String, String)> {
+        let mut t = taken.lock();
+        let p = self.teacher.learn.next_bit(&t)?;
+        t.insert(p.0);
+        Some(p)
+    }
+
+    fn write_notes_here(&self, session: i64, taken: &Mutex<HashSet<i64>>, failed: &std::sync::atomic::AtomicUsize) -> &'static str {
         let pause = || std::thread::sleep(Duration::from_millis(200));
+        let ended = || if failed.load(Ordering::SeqCst) == 0 { "done" } else { "time" };
         loop {
             if let Some(why) = self.enough() { return why }
             match self.brain.status() {
                 "ready" => {}
-                "loading" => { pause(); continue }
+                // (it can also be asleep, while a linked PC does the thinking)
+                "loading" => {
+                    if self.teacher.learn.next_bit(&HashSet::new()).is_none() { return ended() }
+                    pause();
+                    continue;
+                }
                 _ => return "no_brain",
             }
             // the owner is talking to Ultron: wait half a minute after the last message
@@ -267,15 +310,15 @@ impl Ultron {
                 pause();
                 continue;
             }
-            let Some((bit, title, text)) = self.teacher.learn.next_bit(&skip) else { return if skip.is_empty() { "done" } else { "time" } };
+            let Some((bit, title, text)) = self.next_piece(taken) else { return ended() };
             self.step(format!("Studying: {title}"));
             match self.brain.study(&learn::note_messages(&title, &text)) {
                 Some(Ok(note)) if !note.trim().is_empty() => {
                     self.teacher.learn.note(bit, note.trim(), session);
                     self.teacher.now.lock().notes += 1;
                 }
-                Some(_) => { skip.insert(bit); if skip.len() > 50 { return "error" } }
-                None => pause(), // interrupted by a question: this piece again, later
+                Some(_) => if failed.fetch_add(1, Ordering::SeqCst) >= 50 { return "error" },
+                None => { taken.lock().remove(&bit); pause() } // interrupted by a question: this piece again, later
             }
         }
     }

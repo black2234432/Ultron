@@ -34,6 +34,8 @@ pub struct Llama {
     ctx: u32,
     threads: usize,
     batch_threads: usize,
+    /// the threads the session was made with (0: the usual ones)
+    lent: usize,
     /// Kept between answers: what the model has already read (the system prompt, the conversation so far)
     /// is not read again, only what is new.
     session: Option<LlamaContext<'static>>,
@@ -95,7 +97,7 @@ pub fn load(path: &Path, threads: usize, ctx: u32) -> anyhow::Result<Box<dyn Eng
     let template = model.chat_template(None).ok();
     let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(threads);
     let model: &'static LlamaModel = Box::leak(Box::new(model));
-    Ok(Box::new(Llama { model, template, ctx, threads, batch_threads: cpus.max(threads), session: None, read: Vec::new() }))
+    Ok(Box::new(Llama { model, template, ctx, threads, batch_threads: cpus.max(threads), lent: 0, session: None, read: Vec::new() }))
 }
 
 impl Llama {
@@ -118,12 +120,15 @@ impl Llama {
 
 impl Llama {
     fn answer(&mut self, tokens: &[LlamaToken], gen: &Gen) -> anyhow::Result<String> {
-        if self.session.is_none() {
+        if self.session.is_none() || self.lent != gen.threads {
+            self.session = None;
+            self.lent = gen.threads;
+            let (one, many) = if gen.threads > 0 { (gen.threads, gen.threads) } else { (self.threads, self.batch_threads) };
             let params = LlamaContextParams::default()
                 .with_n_ctx(NonZeroU32::new(self.ctx))
                 .with_n_batch(self.ctx)
-                .with_n_threads(self.threads as i32)
-                .with_n_threads_batch(self.batch_threads as i32);
+                .with_n_threads(one as i32)
+                .with_n_threads_batch(many as i32);
             self.session = Some(self.model.new_context(backend()?, params).context("no memory for the model")?);
             self.read.clear();
         }

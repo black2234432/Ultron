@@ -89,7 +89,7 @@ impl Ultron {
     /// "a figurine of my dog would be nice": the brain on this PC says whether it is for the sculptor.
     pub(super) fn sculpt_guess(&self, text: &str, lang: &'static str) -> Option<(String, &'static str)> {
         self.carver.maker.lock().as_ref()?;
-        if !sculptor::maybe(text) || self.brain.status() != "ready" {
+        if !sculptor::maybe(text) || !self.brain.usable() {
             return None;
         }
         let answer = self.brain.work(&sculptor::choose(text));

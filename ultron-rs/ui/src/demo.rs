@@ -42,6 +42,7 @@ pub struct Demo {
     /// the designs, the last one is on
     skins: Vec<Value>,
     learn: Value,
+    home: Value,
     made: Value,
     rev: i64,
 }
@@ -126,11 +127,19 @@ impl Demo {
             ai: (false, false, false),
             prefs: json!({"speak": true, "sounds": true, "briefing": true, "phone_briefing": true, "brief_time": "07:30",
                           "lock_on_start": false, "autostart": true, "use_pc": false,
-                          "local_only": true, "gemma": false, "coder": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true}),
+                          "local_only": true, "gemma": false, "coder": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true, "home_on": param("home").is_some(), "home_sync": true, "home_think": true, "home_lend": "little"}),
             skins: vec![no_skin()],
             made: json!({"models": 3, "photos": 1, "liked": 1, "drawn": 15, "works": [
                 {"id": 4, "name": "IMG_2031", "liked": 0, "photo": true, "look": "", "small": ""}, {"id": 3, "name": "<i>castle</i>", "liked": 0, "photo": false, "look": "sculpture", "small": ""},
                 {"id": 2, "name": "toy robot", "liked": -1, "photo": false, "look": "clay", "small": ""}, {"id": 1, "name": "red dragon", "liked": 1, "photo": false, "look": "render", "small": DOT}]}),
+            home: json!({"name": "LAPTOP-ULTRON", "problem": null, "code": null,
+                "pcs": [{"id": "p1", "name": "GAMING-PC", "on": true, "lend": "full", "ready": true, "cores": 16, "shares": true, "thinks": true}, {"id": "p2", "name": "OLD-LAPTOP", "on": false}],
+                "near": [{"id": "p3", "name": "<b>SALON</b>-PC"}],
+                "devices": [{"id": "d1", "name": "Living room lamp", "kind": "light", "dims": true, "state": {"online": true, "on": true, "level": 60}},
+                            {"id": "d2", "name": "Desk strip", "kind": "light", "dims": true, "state": {"online": true, "on": false, "level": 100}},
+                            {"id": "d3", "name": "Heater plug", "kind": "plug", "dims": false, "state": {"online": false, "on": false}}],
+                "seen": [{"id": "s1", "name": "Hue Bridge", "what": "Philips Hue bridge", "can": true, "used": false}, {"id": "s2", "name": "Home", "what": "Home Assistant", "can": true, "used": false},
+                         {"id": "s3", "name": "Kitchen speaker", "what": "Chromecast or Google speaker", "can": false, "used": false}]}),
             learn: json!({"bits": 214, "notes": 131, "now": {"on": false}, "last": {"stop": now - 30000.0, "pages": 21, "notes": 96},
                 "docs": [{"id": 3, "own": true, "title": "Projet Atlas.docx", "bits": 14, "notes": 14}, {"id": 2, "own": true, "title": "Blender donut course.pdf", "bits": 62, "notes": 41},
                          {"id": 1, "own": true, "title": "main.rs", "bits": 9, "notes": 9}, {"id": 4, "own": false, "title": "Blender · bevel", "bits": 5, "notes": 5}],
@@ -211,6 +220,7 @@ impl Demo {
                      else { json!({"connected": false}) },
             "volume": {"level": self.vol, "muted": self.muted},
             "skin": self.rev, "designing": false, "training": self.learn["now"],
+            "home": if self.prefs.on("home_on") && !self.locked { json!({"on": true, "pcs": self.home["pcs"], "helped": "GAMING-PC", "thinker": "GAMING-PC", "away": null}) } else { json!({"on": false}) },
             "hands": match param("hands").as_deref() {
                 Some("ask") => json!({"on": true, "asking": true, "step": "Sir, may I press \"Send\" in \"Mail\"?"}),
                 Some(_) => json!({"on": true, "asking": false, "step": "type \"Dear Karim\" in document \"Message\""}),
@@ -533,6 +543,41 @@ impl Demo {
                     _ => {}
                 }
                 if m != "learn_get" { r["learn"]["made"] = self.made.clone() }
+                r
+            }
+            m if m.starts_with("home_") => {
+                let (id, h) = (arg(0), &mut self.home);
+                let mut r = json!({"ok": true});
+                let list = |h: &mut Value, k: &str, f: &mut dyn FnMut(&mut Vec<Value>)| f(h[k].as_array_mut().unwrap());
+                match m {
+                    "home_code" => h["code"] = json!({"code": "482913", "left": 300}),
+                    "home_code_stop" => h["code"] = Value::Null,
+                    "home_link" if arg(1) == "482913" => {
+                        list(h, "near", &mut |l| l.retain(|p| p["id"] != id));
+                        list(h, "pcs", &mut |l| l.push(json!({"id": id, "name": "SALON-PC", "on": true, "lend": "off", "shares": true})));
+                    }
+                    "home_link" => r = json!({"error": "wrong_code"}),
+                    "home_unlink" => list(h, "pcs", &mut |l| l.retain(|p| p["id"] != id)),
+                    "home_forget" => list(h, "devices", &mut |l| l.retain(|p| p["id"] != id)),
+                    "home_name" => list(h, "devices", &mut |l| for d in l.iter_mut().filter(|d| d["id"] == id) { d["name"] = arg(1) }),
+                    "home_do" => list(h, "devices", &mut |l| for d in l.iter_mut().filter(|d| d["id"] == id) {
+                        if arg(1).is_boolean() { d["state"]["on"] = arg(1) } else { d["state"]["level"] = arg(1) }
+                    }),
+                    "home_allow" if id == "s1" => r = json!({"error": "press_button"}),
+                    "home_allow" if arg(1) == "" => r = json!({"error": "token"}),
+                    "home_allow" => {
+                        list(h, "seen", &mut |l| for d in l.iter_mut().filter(|d| d["id"] == id) { d["used"] = json!(true) });
+                        list(h, "devices", &mut |l| l.push(json!({"id": "d9", "name": "Volet du salon", "kind": "blind", "dims": true, "state": {"online": true, "on": true, "level": 100}})));
+                        r["added"] = json!(1);
+                    }
+                    "home_add" => r = json!({"error": "bad_address"}),
+                    _ => {}
+                }
+                let on = self.prefs.on("home_on");
+                r["home"] = self.home.clone();
+                r["home"]["on"] = json!(on);
+                r["home"]["settings"] = self.settings();
+                if !on { for k in ["pcs", "near", "devices", "seen"] { r["home"][k] = json!([]) } }
                 r
             }
             "settings_get" => self.settings(),

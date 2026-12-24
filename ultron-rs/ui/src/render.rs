@@ -23,6 +23,7 @@ pub fn render_all(s: &Value) {
     crate::skin::update(s);
     crate::skin::hands(s);
     crate::learn::update(s);
+    crate::home::update(s);
 }
 
 /// Redraw `sel` only when `sig` changed.
@@ -285,6 +286,7 @@ fn render_footer(s: &Value) {
     let status = b.str("status");
     let label = match status.as_str() {
         "ready" => b.str("model"),
+        "loading" if s.at("home").on("away") => format!("{} thinks for this PC", s.at("home").str("away")),
         "loading" => "brain loading…".into(),
         "not_installed" => "brain not installed · run setup".into(),
         "error" => "brain error".into(),
@@ -303,9 +305,9 @@ fn render_footer(s: &Value) {
         crate::bind::coder_info(b.at("coder"));
     }
     let source = b.str("source");
-    let said = if !source.is_empty() && source != "local" { format!(" · last answer {}", ai_label(&source)) } else { String::new() };
+    let said = if !source.is_empty() && source != "local" { format!(" · last answer {}", ai_label(&source)) } else if s.at("home").on("helped") { format!(" · last answer {}", s.at("home").str("helped")) } else { String::new() };
     let next = b.str("next");
-    let on = status == "ready" || (!next.is_empty() && next != "local");
+    let on = status == "ready" || s.at("home").on("away") || (!next.is_empty() && next != "local");
     set_html("#ftBrain", &format!("<i class=\"dot {}\"></i>{}{} · {} memories", if on { "" } else { "dim" }, esc(&label), esc(&said),
         js_num(s.num("memory_count"))));
     render_ai_chip(s);
@@ -340,13 +342,17 @@ fn render_footer(s: &Value) {
 fn render_ai_chip(s: &Value) {
     let b = s.at("brain");
     let next = if b.on("next") { b.str("next") } else { "local".into() };
-    let ok = next != "local" || b.str("status") == "ready";
-    let html = format!("<i class=\"dot {}\"></i>AI · {}", if ok { "" } else { "dim" }, esc(&ai_label(&next)));
+    let away = s.at("home").str("thinker");
+    let away = if next == "local" { away } else { String::new() };
+    let ok = next != "local" || b.str("status") == "ready" || !away.is_empty();
+    let html = format!("<i class=\"dot {}\"></i>AI · {}", if ok { "" } else { "dim" }, esc(&if away.is_empty() { ai_label(&next) } else { away.clone() }));
     let chip = el("#chipAi");
     if chip.inner_html() != html {
         chip.set_inner_html(&html);
     }
-    let _ = chip.set_attribute("title", &if next == "local" {
+    let _ = chip.set_attribute("title", &if !away.is_empty() {
+        format!("{away}, your other PC, answers. If it goes off, this PC does.")
+    } else if next == "local" {
         "The brain on this PC answers. Click to add ChatGPT or Claude.".to_string()
     } else {
         format!("{} answers. If it can't, the next AI in the list does.", ai_label(&next))

@@ -67,7 +67,7 @@ impl Ultron {
             }
         }
         if let Ask::Think(_) = &ask {
-            if self.brain.next_cloud().is_none() && self.brain.status() != "ready" {
+            if self.brain.next_cloud().is_none() && !self.brain.usable() {
                 return Some((t(lang, "I need my brain to work that out, sir, and it isn't ready yet. Simple orders such as \"add a red cube in Blender\" work without it.",
                     "J'ai besoin de mon cerveau pour cela, monsieur, et il n'est pas encore prêt. Les ordres simples comme « ajoute un cube rouge dans Blender » marchent sans lui.").into(), "blender"));
             }
