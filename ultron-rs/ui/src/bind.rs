@@ -347,14 +347,21 @@ async fn spm_forget() {
 }
 
 async fn copy_uri() {
-    let txt = text("#spmUri");
+    copy(&el("#spmUri")).await;
+    set_text("#spmCopy", "Copied ✓");
+    timeout(1600, || set_text("#spmCopy", "Copy"));
+}
+
+/// Puts the text of `what` in the clipboard.
+async fn copy(what: &web_sys::Element) {
+    let txt = what.text_content().unwrap_or_default();
     // navigator.clipboard is missing on pages that aren't https or the app's own
     let has_clipboard = !js_sys::Reflect::get(&win().navigator(), &"clipboard".into()).map(|c| c.is_undefined()).unwrap_or(true);
     let copied = has_clipboard && wasm_bindgen_futures::JsFuture::from(win().navigator().clipboard().write_text(&txt)).await.is_ok();
     if !copied {
-        // no clipboard access: select the address so Ctrl+C copies it
+        // no clipboard access: select the text so Ctrl+C copies it
         if let (Ok(r), Ok(Some(sel))) = (doc().create_range(), win().get_selection()) {
-            let _ = r.select_node_contents(&el("#spmUri"));
+            let _ = r.select_node_contents(what);
             let _ = sel.remove_all_ranges();
             let _ = sel.add_range(&r);
             if let Some(d) = doc().dyn_ref::<web_sys::HtmlDocument>() {
@@ -362,8 +369,6 @@ async fn copy_uri() {
             }
         }
     }
-    set_text("#spmCopy", "Copied ✓");
-    timeout(1600, || set_text("#spmCopy", "Copy"));
 }
 
 // ------------------------------------------------------------------------------------------------- phone (Telegram), Google Calendar
@@ -774,7 +779,7 @@ fn bind_ai() {
 // ------------------------------------------------------------------------------------------------- settings (gear button)
 
 const SET_ERRORS: [(&str, &str); 7] = [
-    ("too_small", "GEMMA NEEDS A PC WITH 8 GB OF MEMORY"),
+    ("too_small", "THIS BRAIN NEEDS A PC WITH 8 GB OF MEMORY"),
     ("windows_only", "STARTING WITH WINDOWS ONLY WORKS ON WINDOWS"),
     ("no_pin", "SET A PIN FIRST (LOCK BUTTON) · CRÉEZ D'ABORD UN CODE PIN"),
     ("no_phone", "CONNECT YOUR PHONE FIRST (PHONE, AT THE TOP)"),
@@ -802,6 +807,7 @@ fn render_settings(st: &Value) {
         let _ = row.set_attribute("title", if bx.disabled() { off(&k).unwrap_or("") } else { "" });
     }
     gemma_info(st.at("gemma_state"));
+    coder_info(st.at("coder_state"));
     if !is_focused("#setTime") {
         input("#setTime").set_value(&if st.on("brief_time") { st.str("brief_time") } else { "07:30".into() });
     }
@@ -818,8 +824,23 @@ pub fn gemma_info(g: &Value) {
         Some(p) => format!("Downloading: {}% of 3.1 GB. The usual brain answers meanwhile.", js_num(p)),
         None if on && g.on("using") => "Awake, on this PC. Turn it off to go back to the usual brain.".into(),
         None if on => "Waking up…".into(),
-        None if g.on("downloaded") => "Downloaded. A smarter brain on this PC, with 0.8 GB more memory.".into(),
-        None => "A smarter brain on this PC. 3.1 GB to download once, and 0.8 GB more memory.".into(),
+        None if g.on("downloaded") => "Downloaded. Gemma for everything, not only code, with 0.8 GB more memory.".into(),
+        None => "Gemma for everything, not only code. 3.1 GB to download once, and 0.8 GB more memory.".into(),
+    });
+}
+
+/// Under "Coding brain": where it is.
+pub fn coder_info(c: &Value) {
+    let bx = input("#set_coder");
+    if c.is_object() && bx.checked() != c.on("on") {
+        bx.set_checked(c.on("on"));
+    }
+    set_text("#coderInfo", &match c.opt_num("percent") {
+        Some(p) => format!("Downloading: {}% of 3.1 GB. The usual brain writes the code meanwhile.", js_num(p)),
+        None if c.on("using") => "Awake now. The usual brain comes back for your other questions.".into(),
+        None if c.on("on") && c.on("downloaded") => "Ready: it writes and fixes your code, on this PC.".into(),
+        None if c.on("downloaded") => "Off: the usual brain writes the code.".into(),
+        None => "Writes and fixes your code, on this PC. 3.1 GB, downloaded once at your first coding question.".into(),
     });
 }
 
@@ -883,6 +904,15 @@ fn num_of(e: &web_sys::Element, name: &str) -> Value {
 }
 
 pub fn bind_ui() {
+    on("#messages", "click", |e| {
+        let Some(b) = closest(&e, "[data-copy]") else { return };
+        let Some(pre) = b.closest(".code").ok().flatten().and_then(|c| c.query_selector("pre").ok().flatten()) else { return };
+        spawn(async move {
+            copy(&pre).await;
+            b.set_text_content(Some("Copied ✓"));
+            timeout(1600, move || b.set_text_content(Some("Copy")));
+        });
+    });
     bind_setups();
     bind_settings();
     bind_ai();

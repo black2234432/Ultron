@@ -266,6 +266,14 @@ body.voice-live .core { animation: none; transition: transform .08s linear, filt
 .msg.ultron small { color: var(--red-hi); opacity: 1; }
 .msg .act { margin-top: 7px; font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: #ff7272; }
 .msg .act::before { content: "▸ "; }
+.msg .txt { white-space: pre-wrap; overflow-wrap: anywhere; } .msg .txt + .code, .msg .code + .txt { margin-top: 9px; }
+.msg:has(.code) { max-width: 94%; min-width: 0; }
+.msg code { font: 12.5px Consolas, "Cascadia Mono", monospace; padding: 1px 5px; border-radius: 6px; background: rgba(0,0,0,.45); color: #ffb4b4; }
+.msg .code { border: 1px solid rgba(255,60,60,.28); border-radius: 12px; background: rgba(6,0,0,.72); overflow: hidden; }
+.msg .code-top { display: flex; justify-content: space-between; align-items: center; padding: 5px 6px 5px 12px; font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: #ff9a9a; border-bottom: 1px solid rgba(255,60,60,.18); }
+.msg .code-top button { font: inherit; letter-spacing: .08em; padding: 3px 10px; border-radius: 9px; border: 1px solid rgba(255,80,80,.35); background: rgba(255,40,40,.12); color: #ffd6d6; cursor: pointer; }
+.msg .code-top button:hover { background: rgba(255,40,40,.3); }
+.msg .code pre { margin: 0; padding: 10px 12px; max-height: 340px; overflow: auto; font: 12.5px/1.5 Consolas, "Cascadia Mono", monospace; color: #ffe9e9; tab-size: 4; user-select: text; }
 .msg.typing span { display: inline-block; width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: var(--red-hi); animation: blink 1s infinite; }
 .msg.typing span:nth-child(2) { animation-delay: .15s } .msg.typing span:nth-child(3) { animation-delay: .3s }
 

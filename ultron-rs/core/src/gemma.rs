@@ -1,5 +1,5 @@
 //! The optional brain (Settings > Gemma): Gemma 4 E2B, Apache 2.0. It scored better than the usual one in the exam
-//! (brain/tests/exam.rs) but takes about 0.8 GB more memory, so the owner chooses. Turned on: downloaded once, checked,
+//! (brain/tests/exam.rs), and it writes the best code (coding.rs), but it takes about 0.8 GB more memory, so the owner chooses. Turned on: downloaded once, checked,
 //! then used. Turned off: the usual brain is back; the file stays, for the next time. It runs on this PC like the other.
 use super::*;
 use crate::setup::{Kind, Part};
@@ -8,8 +8,8 @@ use std::io::Read;
 
 pub const FILE: &str = "gemma-4-E2B-it-Q4_K_M.gguf";
 /// This exact file, always the same: a fixed version, and its fingerprint.
-const URL: &str = "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q4_K_M.gguf";
-const SHA256: &str = "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8";
+pub const URL: &str = "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q4_K_M.gguf";
+pub const SHA256: &str = "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8";
 /// Set while it wakes up: still there at the next start means Ultron was closed, or fell, in the middle.
 const TRYING: &str = "gemma_trying";
 
@@ -44,7 +44,13 @@ fn sha256(path: &Path) -> std::io::Result<String> {
 }
 
 /// Downloads the file next to its place, and puts it there only if it is the right one.
-fn download(models: &Path, url: &str, sha: &str, tick: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), String> {
+pub fn download(models: &Path, url: &str, sha: &str, tick: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), String> {
+    // the coding brain (coding.rs) is the same file: one download at a time, and the second finds it there
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock();
+    if models.join(FILE).is_file() {
+        return Ok(());
+    }
     let new = models.join(format!("{FILE}.new"));
     let part = Part { group: "gemma", label: "Gemma".into(), url: url.into(), dest: new.clone(), mb: 2963, kind: Kind::File, done_when: vec![new.clone()] };
     if !new.is_file() {

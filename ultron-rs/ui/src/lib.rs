@@ -4,6 +4,7 @@ mod api;
 mod app;
 mod bind;
 mod crystal;
+mod code;
 mod demo;
 mod hud;
 mod learn;

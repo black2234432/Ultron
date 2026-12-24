@@ -45,6 +45,8 @@ pub use crate::router::{is_briefing, strip_wake};
 
 #[path = "modeler.rs"]
 mod modeler;
+#[path = "coding.rs"]
+pub mod coding;
 #[path = "gemma.rs"]
 pub mod gemma;
 #[path = "carver.rs"]
@@ -109,6 +111,8 @@ pub struct Ultron {
     setup_busy: AtomicBool,
     /// the optional brain's download (gemma.rs)
     gemma: gemma::Gemma,
+    /// the coding brain (coding.rs)
+    coding: coding::Coding,
     /// when Ultron started, and when the dashboard first asked for its state (ms after the start)
     born: std::time::Instant,
     ui_ready: std::sync::OnceLock<f64>,
@@ -195,7 +199,7 @@ impl Ultron {
         let defaults: Map<String, Value> = json!({
             "speak": settings.bool("ui.speak_replies", true), "sounds": true, "briefing": true,
             "phone_briefing": false, "brief_time": "07:30", "use_pc": false,
-            "local_only": true, "gemma": false, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
+            "local_only": true, "gemma": false, "coder": true, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
         }).as_object().unwrap().clone();
         let prefs = Prefs::new(root.join("data").join("prefs.json"), defaults);
         let store = Storage::open(&root.join("data").join("ultron.db"))?;
@@ -269,7 +273,7 @@ impl Ultron {
             Self {
             root: root.to_path_buf(), exe: exe.to_path_buf(), settings, store, prefs, weather,
             specs: json!({"pc": specs.to_json(), "best": plan.to_json(), "using": model, "note": note}),
-            plan, setup: Arc::new(Progress::default()), setup_busy: AtomicBool::new(false), gemma: Default::default(),
+            plan, setup: Arc::new(Progress::default()), setup_busy: AtomicBool::new(false), gemma: Default::default(), coding: Default::default(),
             born: std::time::Instant::now(), ui_ready: std::sync::OnceLock::new(), ui_seen: std::sync::atomic::AtomicU64::new(0),
             born_epoch: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0),
             ui_timing: std::sync::OnceLock::new(),
@@ -296,6 +300,7 @@ impl Ultron {
             }
             me.brain.load_async();
             me.gemma_start();
+            me.coder_start();
             me.voice.start();
             me.start_ears();
         }).ok();
@@ -725,7 +730,7 @@ impl Ultron {
             },
             "volume": self.volume_snapshot(),
             "brain": {"status": self.brain.status(), "model": self.brain.model_name(), "note": self.specs["note"],
-                      "source": self.brain.last_source(), "next": self.brain.next_source(), "gemma": self.gemma_state()},
+                      "source": self.brain.last_source(), "next": self.brain.next_source(), "gemma": self.gemma_state(), "coder": self.coder_state()},
             "setup": self.setup.get(),
             "voice": self.voice.snapshot(),
             "listen": self.listener.snapshot(),
@@ -963,9 +968,9 @@ impl Ultron {
         self.store.add_message("user", text, source, None, lang);
         *self.teacher.spoke.lock() = now();
         self.carver.pause.0.store(true, Ordering::SeqCst); // no practice while the owner is here
-        let own = self.hands_reply(&bare, lang).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang));
+        let own = self.hands_reply(&bare, lang).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
         let routed = if own.is_some() { None } else { router::route(text, self) };
-        let own = if routed.is_none() { own.or_else(|| self.sculpt_guess(&bare, lang)) } else { own };
+        let own = if routed.is_none() { own.or_else(|| self.code_reply(&bare, lang, true)).or_else(|| self.sculpt_guess(&bare, lang)) } else { own };
         let (reply, action, silent) = match (own, routed) {
             (Some((reply, action)), _) => (reply, Some(action.to_string()), false),
             (_, Some(r)) => {
@@ -1252,6 +1257,7 @@ impl Ultron {
         m.insert("phone".into(), json!(self.phone.connected()));
         m.insert("specs".into(), self.specs.clone());
         m.insert("gemma_state".into(), self.gemma_state());
+        m.insert("coder_state".into(), self.coder_state());
         m.insert("data_dir".into(), json!(self.root.join("data").to_string_lossy()));
         Value::Object(m)
     }
@@ -1278,7 +1284,7 @@ impl Ultron {
         if key == "phone_briefing" && value == json!(true) && !self.phone.connected() {
             return with(err("no_phone"));
         }
-        if key == "gemma" && value == json!(true) && !gemma::fits(&Specs::detect()) {
+        if (key == "gemma" || key == "coder") && value == json!(true) && !gemma::fits(&Specs::detect()) {
             return with(err("too_small"));
         }
         if !self.prefs.set(key, value) {
@@ -1286,6 +1292,9 @@ impl Ultron {
         }
         if key == "gemma" {
             self.gemma_changed();
+        }
+        if key == "coder" {
+            self.coder_get("en");
         }
         if key == "local_only" {
             self.brain.set_local_only(self.prefs.get_bool("local_only"));

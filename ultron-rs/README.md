@@ -262,6 +262,9 @@ summaries follow the same order. The dashboard's AI window shows each AI's state
   the answer (OpenAI, Anthropic or xAI; OpenAI is asked not to store it: `store: false`). Remove the keys to keep everything on this PC.
 - The optional brain (`core/src/gemma.rs`, `gemma` in `data\prefs.json`, off by default): Gemma 4 E2B, Apache 2.0. A fixed file whose SHA-256 is checked;
   if it doesn't start, or Ultron stops while it wakes up, the usual brain is used again.
+- Coding (`core/src/coder.rs`, `core/src/coding.rs`, `coder` in `data\prefs.json`, on by default): a question about programs gets its own instructions, 4096 tokens of memory
+  and the coding brain (Gemma, the file of the optional brain), which takes the place of the usual one until something else is asked (or 10 minutes pass). `coder::check` has rustc, python or node read the code without running it.
+  Its exam runs what the brain writes, so only in a container: `ULTRON_CODE=<model.gguf> cargo test --release -p ultron-brain --test code -- --nocapture`.
 - "Local only" (`local_only`, on by default): no cloud is asked anything, whatever keys are saved.
 - Not tested live: the real OpenAI, Anthropic and xAI servers (unreachable from where this was built). The requests and
   every error are tested against copies of their replies (`core/tests/ai_chain.rs`); the first real answer on your

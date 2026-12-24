@@ -4,10 +4,11 @@
 //! The model itself is run by an `Engine` (the `ultron-brain` crate wraps llama.cpp). It loads in the
 //! background so the dashboard opens instantly; until then, and when the file is missing, Ultron says so politely.
 use crate::cloud::{Clouds, LOCAL};
+use crate::coder;
 use crate::i18n::t;
 use crate::learn::Found;
 use chrono::{DateTime, Local};
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -94,6 +95,8 @@ pub struct Brain {
     loader: Mutex<Option<Loader>>,
     /// loads it again after a rest
     waker: Mutex<Option<Waker>>,
+    /// what is in the engine: its file and its memory. While it writes code (`code`), it may not be the one of `path`.
+    held: Mutex<(PathBuf, u32)>,
     engine: Mutex<Option<Box<dyn Engine>>>, // the lock = one generation at a time on a 4-core laptop
     /// ChatGPT and Claude, asked in the order of settings.yaml (`ai.order`) around the brain on this PC
     clouds: Mutex<Option<Arc<Clouds>>>,
@@ -106,6 +109,8 @@ pub struct Brain {
 /// The most an internet AI may write for one answer (its thinking included). Replies stay short (the
 /// instructions ask for 1 to 3 sentences); this only stops a runaway answer.
 pub const CLOUD_TOKENS: u32 = 1500;
+/// The same for a program.
+pub const CLOUD_CODE_TOKENS: u32 = 6000;
 
 impl Brain {
     pub fn new(path: PathBuf, threads: Option<usize>, ctx: u32) -> Arc<Self> {
@@ -114,7 +119,7 @@ impl Brain {
         Arc::new(Self {
             path: Mutex::new(path), download: Mutex::new(None), threads: threads.unwrap_or((cpus / 2).max(2)), ctx,
             status: Mutex::new((status, None)), loader: Mutex::new(None), waker: Mutex::new(None), engine: Mutex::new(None),
-            clouds: Mutex::new(None), last: Mutex::new(String::new()), local_only: AtomicBool::new(false),
+            clouds: Mutex::new(None), last: Mutex::new(String::new()), local_only: AtomicBool::new(false), held: Default::default(),
         })
     }
 
@@ -259,6 +264,7 @@ impl Brain {
                 }
                 let mut held = self.engine.lock();
                 *held = Some(engine);
+                *self.held.lock() = (path.clone(), self.ctx);
                 *self.status.lock() = ("ready", None);
                 println!("[brain] model loaded in {:.1}s", t0.elapsed().as_secs_f32());
                 // the instructions are the same for every question: read them now (a question asked meanwhile waits
@@ -327,7 +333,7 @@ impl Brain {
         // earlier answers drawn from the owner's files, and their questions, stay here too
         let mut public: Vec<Value> = vec![];
         for h in history {
-            if h["action"] == crate::ultron::FROM_FILES {
+            if h["action"] == crate::ultron::FROM_FILES || h["action"] == coder::FROM_MINE {
                 public.pop();
             } else {
                 public.push(h.clone());
@@ -390,10 +396,104 @@ impl Brain {
         }
     }
 
+    /// The engine, with the usual brain in it: after the coding brain, it comes back first.
+    fn usual(&self) -> MutexGuard<'_, Option<Box<dyn Engine>>> {
+        let mut held = self.engine.lock();
+        if held.is_some() && self.coding() {
+            self.bring(&mut held, &self.path(), self.ctx);
+        }
+        held
+    }
+    /// Puts this brain in the place of the one that is there (a small PC has no room for both). false: it didn't start.
+    fn bring(&self, held: &mut Option<Box<dyn Engine>>, path: &Path, ctx: u32) -> bool {
+        let Some(f) = *self.waker.lock() else { return false };
+        *held = None;
+        match f(path, self.threads, ctx) {
+            Ok(e) => {
+                *held = Some(e);
+                *self.held.lock() = (path.into(), ctx);
+                true
+            }
+            Err(e) => {
+                println!("[brain] {} didn't start: {e:#}", path.display());
+                if path == self.path() {
+                    *self.status.lock() = ("error", Some(format!("{e:#}")));
+                }
+                false
+            }
+        }
+    }
+    /// Is the coding brain awake, in the place of the usual one?
+    pub fn coding(&self) -> bool {
+        self.status() == "ready" && self.held.lock().0 != self.path()
+    }
+
+    /// A question about programs (coder.rs), to the same AIs in the same order. On this PC the coding brain answers, if
+    /// there is one: it takes the place of the usual brain, as a small PC has no room for both, until something else is asked.
+    /// `history`: the conversation. `files`: pieces of the owner's own files, which only the brain on this PC reads.
+    pub fn code(&self, ask: &str, lang: &str, history: &[Value], files: &[Found], coder: Option<&Path>) -> Result<String, String> {
+        let order: Vec<String> = match self.clouds().filter(|_| !self.local_only() && files.is_empty()) {
+            Some(c) => c.order().to_vec(),
+            None => vec![LOCAL.into()],
+        };
+        let mut why_not_local = None;
+        for id in &order {
+            if id == LOCAL {
+                match self.local_unavailable(lang) {
+                    Some(msg) => why_not_local = Some(msg),
+                    None => {
+                        *self.last.lock() = LOCAL.into();
+                        return self.local_code(ask, lang, &coder::talk(history, true), files, coder);
+                    }
+                }
+            } else if let Some(text) = self.clouds().and_then(|c| c.ask_one(id, &coder::messages(ask, lang, &coder::talk(history, false)), CLOUD_CODE_TOKENS).ok()) {
+                *self.last.lock() = id.clone();
+                return Ok(Self::or_nothing(&coder::whole(&text, lang), lang));
+            }
+        }
+        Ok(why_not_local.unwrap_or_else(|| t(lang, "None of my AIs can answer right now, sir.",
+                                             "Aucune de mes IA ne peut répondre pour l'instant, monsieur.").into()))
+    }
+
+    fn local_code(&self, ask: &str, lang: &str, mut talk: &[Value], mut files: &[Found], coder: Option<&Path>) -> Result<String, String> {
+        let _waiting = Waiting::new();
+        let mut held = match coder { Some(_) => self.engine.lock(), None => self.usual() };
+        if let Some(path) = coder {
+            let (now, room) = self.held.lock().clone();
+            if (now != path || room < coder::ROOM) && !self.bring(&mut held, path, coder::ROOM) {
+                self.bring(&mut held, &self.path(), self.ctx);
+            }
+        }
+        let engine = held.as_mut().ok_or("no engine")?;
+        // at most half of a small memory is for the answer
+        let gen = Gen { max_tokens: coder::CODE.max_tokens.min(self.held.lock().1 / 2), ..coder::CODE };
+        loop {
+            let mut messages = coder::messages(ask, lang, talk);
+            if !files.is_empty() {
+                messages.insert(messages.len() - 1, Msg { role: "system", content: crate::learn::context(files, lang) });
+            }
+            match coder::careful(&messages, |m| engine.chat(m, &gen)) {
+                Ok(text) => return Ok(Self::or_nothing(&coder::whole(&text, lang), lang)),
+                Err(e) if format!("{e:#}").contains(TOO_LONG) => {
+                    if talk.is_empty() && !files.is_empty() {
+                        files = &files[..files.len() - 1]; // best first
+                        continue;
+                    }
+                    if talk.is_empty() {
+                        return Ok(t(lang, "That is too much code for me at once, sir. Send me the part that matters, up to about 150 lines.",
+                                    "C'est trop de code d'un coup pour moi, monsieur. Envoyez-moi la partie importante, 150 lignes environ au plus.").into());
+                    }
+                    talk = &talk[talk.len().min(2)..];
+                }
+                Err(e) => return Err(format!("{e:#}")),
+            }
+        }
+    }
+
     /// The brain on this PC answers.
     fn local_reply(&self, user_text: &str, lang: &str, history: &[Value], memory: &[String], studied: &[Found]) -> Result<String, String> {
         let _waiting = Waiting::new();
-        let mut engine = self.engine.lock();
+        let mut engine = self.usual();
         let engine = engine.as_mut().ok_or("no engine")?;
         // too long for the model's memory: forget the oldest messages first, then the oldest saved memories
         let (mut h, mut m, mut k) = (history, memory, studied);
@@ -463,7 +563,7 @@ impl Brain {
         }
         *self.last.lock() = LOCAL.into();
         let _waiting = Waiting::new();
-        let mut engine = self.engine.lock();
+        let mut engine = self.usual();
         let out = engine.as_mut()?.chat(&messages, &SUMMARY).ok()?;
         let out = out.trim();
         (!out.is_empty()).then(|| out.to_string())
@@ -476,7 +576,7 @@ impl Brain {
         if WAITING.load(Ordering::SeqCst) > 0 {
             return None;
         }
-        let mut engine = self.engine.lock();
+        let mut engine = self.usual();
         match engine.as_mut()?.chat(messages, &STUDY) {
             Err(e) if format!("{e:#}").contains(INTERRUPTED) => None,
             r => Some(r.map_err(|e| format!("{e:#}"))),
@@ -488,14 +588,14 @@ impl Brain {
             return None;
         }
         let _waiting = Waiting::new();
-        let mut engine = self.engine.lock();
+        let mut engine = self.usual();
         let out = engine.as_mut()?.chat(messages, &WORK).ok()?;
         *self.last.lock() = LOCAL.into();
         Some(out)
     }
     /// Reads the usual instructions again, after the brain did something else.
     pub fn warm(&self) {
-        if let Some(e) = self.engine.lock().as_mut() {
+        if let Some(e) = self.usual().as_mut() {
             e.warm(&Self::messages("", "en", &[], &[], &Local::now()));
         }
     }

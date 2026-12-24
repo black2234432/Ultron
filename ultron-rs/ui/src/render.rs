@@ -244,7 +244,7 @@ pub fn render_messages(msgs: &[Value]) {
         };
         let Ok(bubble) = doc().create_element("div") else { continue };
         bubble.set_class_name(&format!("msg {}", if m.str("role") == "user" { "user" } else { "ultron" }));
-        bubble.set_inner_html(&format!("<small>{who} · {}</small>{}{}", hhmm(m.num("ts")), esc(&m.str("text")),
+        bubble.set_inner_html(&format!("<small>{who} · {}</small>{}{}", hhmm(m.num("ts")), crate::code::html(&m.str("text")),
             if m.on("action") { format!("<div class=\"act\">action: {}</div>", esc(&m.str("action"))) } else { String::new() }));
         let typing = chat.query_selector(".typing").ok().flatten();
         let _ = chat.insert_before(&bubble, typing.as_ref().map(|t| t.unchecked_ref::<web_sys::Node>()));
@@ -293,10 +293,14 @@ fn render_footer(s: &Value) {
     };
     let label = match b.at("gemma").opt_num("percent") {
         Some(p) => format!("{label} · Gemma {}%", js_num(p)),
-        None => label,
+        None => match b.at("coder").opt_num("percent") {
+            Some(p) => format!("{label} · Coding {}%", js_num(p)),
+            None => label,
+        },
     };
     if body_has("setm-open") {
         crate::bind::gemma_info(b.at("gemma"));
+        crate::bind::coder_info(b.at("coder"));
     }
     let source = b.str("source");
     let said = if !source.is_empty() && source != "local" { format!(" · last answer {}", ai_label(&source)) } else { String::new() };

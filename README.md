@@ -126,9 +126,9 @@ messages go to that company to get the answer.
 **"Local only" is on when you install Ultron** (Settings, first line): no online AI is asked anything, even with a key saved. Turn it off to use
 your keys. Questions about your own files are always answered on this laptop, whatever this setting says.
 
-## A second brain: Gemma (optional)
+## Gemma for everything (optional)
 
-Settings → **Gemma brain**. Turn it on and Ultron downloads it once (3.1 GB from Hugging Face), then uses it. Turn it off and his usual brain is back in a few seconds.
+Settings → **Gemma brain**. Ultron already uses Gemma for code (below). Turn this on to use it for everything (3.1 GB from Hugging Face, downloaded once for both). Turn it off and his usual brain is back in a few seconds.
 Both run only on this laptop: nothing you say leaves it.
 
 | | Usual brain (Qwen2.5 3B) | Gemma 4 E2B |
@@ -137,7 +137,28 @@ Both run only on this laptop: nothing you say leaves it.
 | Memory while awake | about 3.6 GB | about 4.4 GB |
 
 Gemma translates, sums up and reads your files better. It needs 8 GB of memory: if the PC gets slow, close the browser or go back to the usual brain.
-To get the space back, turn it off and delete `models\gemma-4-E2B-it-Q4_K_M.gguf`.
+To get the space back, turn **Gemma brain** and **Coding brain** off and delete `models\gemma-4-E2B-it-Q4_K_M.gguf`.
+
+## Coding
+
+Ask in your own words, by voice, typing or phone: "Write a Rust function that...", "Corrige ce code : ...", "make me a web page with...". Then go on: "make it faster", "ajoute des commentaires", "continue".
+The code appears in a box with a **Copy** button; he says the explanation aloud, never the code.
+
+- **Coding brain** (Settings → **Coding brain**, on by default): Gemma 4 E2B, the best at code of the small brains I tried, better than one made only for code. Ultron downloads it once, at your first coding question (3.1 GB), and uses it only for code: his usual brain comes back for everything else. Changing places takes some seconds, because 8 GB of memory has no room for both.
+- **He learns your code**: add your files in the **Training** panel (`.rs`, `.py`, `.js`, `.html`...). Then "in my project, what does `load_all` do?" is answered from them, and only by the brain on this PC.
+- **He checks before he shows you**: if Rust, Python or Node.js is installed on the PC, its compiler reads the code (without running it), and Ultron corrects what it refuses.
+- With **Local only** on (the default), it all stays on this laptop. Try the code yourself before you trust it: it can still be wrong, above all long programs.
+
+The coding exam: 65 tasks in Rust, Python, JavaScript, C, C++, SQL and HTML, where the code is really run against tests. 24 of them were kept apart and never used to improve his instructions.
+
+| Who writes the code | First 41 tasks | 24 kept apart | All 65 |
+|---|---|---|---|
+| Ultron before (usual brain, chat instructions) | 16 | 10 | 26 |
+| Usual brain, new coding instructions | 20 | 14 | 34 |
+| Qwen2.5-Coder 3B, a brain made only for code | 26 | 18 | 44 |
+| **Coding brain (Gemma 4 E2B)** | **32** | **20** | **52** |
+
+This is a brain that already knows how to code, with better instructions and a compiler to correct him; its weights were not trained further. He uses about 4.3 GB of memory while he codes, so close heavy programs on an 8 GB PC.
 
 ## Training: Ultron learns from your files and your habits
 

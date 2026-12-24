@@ -47,6 +47,7 @@ fn pick_voice(lang: &str) -> Option<web_sys::SpeechSynthesisVoice> {
 
 /// Say `text` out loud (in the dashboard's language `lang`).
 pub fn speak(text: String, lang: String) {
+    let text = crate::code::spoken(&text, &lang);
     spawn(async move {
         let (off, deep) = { let s = state(); (s.get("speak") == Some(&Value::Bool(false)), s.at("voice").str("status") == "ready") };
         if off || text.is_empty() {
@@ -259,7 +260,7 @@ pub async fn send(text: String, source: &str) {
     let bx = el("#messages");
     let tmp = doc().create_element("div").expect("a div");
     tmp.set_class_name("msg user");
-    tmp.set_inner_html(&format!("<small>You · {} · now</small>{}", if source == "voice" { "🎙 voice" } else { "⌨ typed" }, esc(&text)));
+    tmp.set_inner_html(&format!("<small>You · {} · now</small>{}", if source == "voice" { "🎙 voice" } else { "⌨ typed" }, crate::code::html(&text)));
     let typing = doc().create_element("div").expect("a div");
     typing.set_class_name("msg ultron typing");
     typing.set_inner_html("<span></span><span></span><span></span>");

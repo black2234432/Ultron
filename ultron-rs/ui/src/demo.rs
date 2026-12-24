@@ -126,7 +126,7 @@ impl Demo {
             ai: (false, false, false),
             prefs: json!({"speak": true, "sounds": true, "briefing": true, "phone_briefing": true, "brief_time": "07:30",
                           "lock_on_start": false, "autostart": true, "use_pc": false,
-                          "local_only": true, "gemma": false, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true}),
+                          "local_only": true, "gemma": false, "coder": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true}),
             skins: vec![no_skin()],
             made: json!({"models": 3, "photos": 1, "liked": 1, "drawn": 15, "works": [
                 {"id": 4, "name": "IMG_2031", "liked": 0, "photo": true, "look": "", "small": ""}, {"id": 3, "name": "<i>castle</i>", "liked": 0, "photo": false, "look": "sculpture", "small": ""},
@@ -196,7 +196,8 @@ impl Demo {
             "phone": {"connected": self.phone, "problem": null},
             "calendar": {"connected": self.gcal, "problem": null, "events": if self.gcal { self.events.clone() } else { vec![] }},
             "brain": {"status": "ready", "model": "qwen2.5-3b-instruct-q4_k_m", "source": next, "next": next,
-                      "gemma": {"on": self.prefs["gemma"], "downloaded": true, "percent": null, "using": self.prefs["gemma"]}},
+                      "gemma": {"on": self.prefs["gemma"], "downloaded": true, "percent": null, "using": self.prefs["gemma"]},
+                      "coder": {"on": self.prefs["coder"], "downloaded": true, "percent": null, "using": false}},
             "memory_count": 12,
             "voice": {"status": "ready", "voices": {"en": "en_GB-alan-medium", "fr": "fr_FR-tom-medium"}},
             "listen": {"status": "ready", "state": "idle", "model": "small"},
@@ -260,7 +261,10 @@ impl Demo {
                     self.skins.push(s);
                     self.rev += 1;
                 }
-                self.msgs.push(json!({"id": id + 1, "role": "ultron", "text": "(Demo mode) In the real app my local brain answers here, sir.",
+                let code = text(0).to_lowercase().contains("function");
+                let said = if code { "```rust\nfn largest(numbers: &[i32]) -> Option<i32> {\n    numbers.iter().copied().max()\n}\n```\n(Demo mode) Call `largest(&[3, 9, 4])`, sir: it gives `Some(9)`, and `None` for an empty list." }
+                    else { "(Demo mode) In the real app my local brain answers here, sir." };
+                self.msgs.push(json!({"id": id + 1, "role": "ultron", "text": said, "action": if code { json!("code") } else { Value::Null },
                                       "source": "typed", "ts": now}));
                 json!({"ok": true, "reply": "", "lang": "en"})
             }

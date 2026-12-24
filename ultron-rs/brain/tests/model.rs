@@ -158,3 +158,33 @@ fn gemma_on_and_off() {
     u.settings_set("gemma", serde_json::json!(false));
     wait("usual");
 }
+
+/// Coding, for real: the coding brain comes for the code, corrects itself, and leaves for the rest.
+/// ULTRON_TEST_MODEL=<usual.gguf> ULTRON_TEST_CODER=<gemma.gguf> cargo test --release -p ultron-brain --test model coding -- --nocapture
+#[test]
+fn coding_and_back() {
+    let (Some(usual), Some(coder)) = (std::env::var_os("ULTRON_TEST_MODEL"), std::env::var_os("ULTRON_TEST_CODER")) else { return };
+    let dir = tempfile::tempdir().unwrap();
+    for d in ["models", "config"] { std::fs::create_dir_all(dir.path().join(d)).unwrap(); }
+    std::fs::write(dir.path().join("config/settings.yaml"), "brain:\n  auto: false\n  threads: 4\n  model_file: usual.gguf\n").unwrap();
+    for (from, to) in [(usual, "usual.gguf"), (coder, ultron_core::ultron::gemma::FILE)] {
+        let to = dir.path().join("models").join(to);
+        std::fs::hard_link(&from, &to).or_else(|_| std::fs::copy(&from, &to).map(|_| ())).unwrap();
+    }
+    let u = ultron_core::Ultron::new(dir.path(), &dir.path().join("ultron.exe")).unwrap();
+    u.brain().set_waker(ultron_brain::load);
+    u.brain().load(Box::new(ultron_brain::load));
+    let ask = |q: &str| {
+        let t = std::time::Instant::now();
+        let r = u.send_message(q, "typed");
+        let mb = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("VmRSS")).map(|l| l.split_whitespace().nth(1).unwrap().parse::<u64>().unwrap() / 1024));
+        println!("\n> {q}\n{}\n[{:.0} s, {mb:?} MB, {}]", r["reply"].as_str().unwrap(), t.elapsed().as_secs_f32(), r["action"]);
+        (r["reply"].as_str().unwrap().to_string(), r["action"].clone())
+    };
+    let (r, a) = ask("Write a Rust function that returns the largest number of a list, or None if it is empty.");
+    assert!(r.contains("```rust") && a == "code" && u.brain().coding());
+    let (r, a) = ask("Maintenant, traduis-la en Python.");
+    assert!(r.contains("```python") && a == "code");
+    let (r, a) = ask("What is the capital of Japan?");
+    assert!(r.contains("Tokyo") && a.is_null() && !u.brain().coding());
+}
