@@ -1,38 +1,15 @@
-//! Frames -> an .mp4 every player opens (H.264, each frame whole and untouched: larger, but no video library needed).
-use anyhow::bail;
+//! Frames and sound -> an .mp4 that every player opens (H.264 and AAC, encoded in Rust), or a moving .gif.
+//! Frames come one at a time and are compressed at once, so that a long video never fills the memory.
+use anyhow::{bail, Context as _};
+use oxideav_aac::encoder::{EncoderConfig as SoundConfig, StreamEncoder};
+use rusty_h264_common::YuvFrame;
+use rusty_h264_encoder::{Encoder, EncoderConfig, Preset};
 use std::path::Path;
 
-struct Bits(Vec<u8>, u8);
-impl Bits {
-    fn put(&mut self, v: u32, n: u8) {
-        for i in (0..n).rev() {
-            if self.1 == 0 { self.0.push(0); self.1 = 8 }
-            self.1 -= 1;
-            *self.0.last_mut().expect("a byte") |= ((v >> i & 1) as u8) << self.1;
-        }
-    }
-    /// numbers written shorter when they are small (Exp-Golomb)
-    fn ue(&mut self, v: u32) {
-        let n = 32 - (v + 1).leading_zeros() as u8;
-        self.put(0, n - 1);
-        self.put(v + 1, n);
-    }
-    fn end(mut self) -> Vec<u8> {
-        self.put(1, 1);
-        // no 00 00 0x inside a unit
-        let mut out = Vec::with_capacity(self.0.len() + 16);
-        let mut zeros = 0;
-        for b in self.0 {
-            if zeros >= 2 && b <= 3 { out.push(3); zeros = 0 }
-            zeros = if b == 0 { zeros + 1 } else { 0 };
-            out.push(b);
-        }
-        out
-    }
-}
-fn unit(kind: u8) -> Bits {
-    Bits(vec![kind], 0)
-}
+/// Lower is sharper and larger (0 to 51).
+const SHARP: u8 = 21;
+/// Bits a second for the sound.
+const SOUND: u32 = 96_000;
 
 fn boxed(name: &[u8; 4], parts: &[&[u8]]) -> Vec<u8> {
     let n = 8 + parts.iter().map(|p| p.len()).sum::<usize>();
@@ -46,92 +23,221 @@ fn be(v: &[u32]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_be_bytes()).collect()
 }
 
-/// `frames`: red, green, blue for each point; width and height are multiples of 16.
-pub fn save(out: &Path, frames: &[Vec<u8>], width: usize, height: usize, fps: u32) -> anyhow::Result<()> {
-    let (mw, mh) = (width / 16, height / 16);
-    if mw * mh == 0 || width % 16 + height % 16 > 0 || width > 4096 || height > 4096 || fps == 0 || frames.is_empty() || frames.iter().any(|f| f.len() != width * height * 3) {
-        bail!("these frames don't make a video");
-    }
-    let mut sps = unit(0x67);
-    for b in [66, 0xC0, 40] { sps.put(b, 8) }
-    for v in [0, 0, 2, 1] { sps.ue(v) }
-    sps.put(0, 1);
-    sps.ue(mw as u32 - 1);
-    sps.ue(mh as u32 - 1);
-    sps.put(0b1101, 4); // whole frames, 8x8, not cropped, about the colours:
-    sps.put(0b001, 3);
-    sps.put(5, 3);
-    sps.put(0b01, 2);
-    for v in [1, 1, 6] { sps.put(v, 8) }
-    sps.put(0, 6);
-    let sps = sps.end();
-    let mut pps = unit(0x68);
-    pps.ue(0);
-    pps.ue(0);
-    pps.put(0, 2);
-    for _ in 0..3 { pps.ue(0) }
-    pps.put(0, 3);
-    for _ in 0..3 { pps.ue(0) }
-    pps.put(0b100, 3);
-    let pps = pps.end();
+/// The units of a stream, each after 00 00 01.
+fn units(b: &[u8]) -> Vec<&[u8]> {
+    let starts: Vec<usize> = (0..b.len().saturating_sub(2)).filter(|&i| b[i..i + 3] == [0, 0, 1]).map(|i| i + 3).collect();
+    starts.iter().enumerate().map(|(n, &at)| {
+        let u = &b[at..starts.get(n + 1).map_or(b.len(), |e| e - 3)];
+        &u[..u.iter().rposition(|x| *x != 0).map_or(0, |p| p + 1)]
+    }).filter(|u| !u.is_empty()).collect()
+}
 
-    let mut data = vec![];
-    let mut sizes = vec![];
-    for (n, f) in frames.iter().enumerate() {
-        let at = |x: usize, y: usize| { let i = (y * width + x) * 3; [f[i] as f32, f[i + 1] as f32, f[i + 2] as f32] };
-        let mut b = unit(0x65);
-        for v in [0, 7, 0] { b.ue(v) }
-        b.put(0, 4);
-        b.ue(n as u32 % 2);
-        b.put(0, 2);
-        b.ue(0);
-        b.ue(1);
-        for my in 0..mh {
-            for mx in 0..mw {
-                b.ue(25);
-                b.1 = 0; // the points start on a whole byte
-                let (x0, y0) = (mx * 16, my * 16);
-                for y in y0..y0 + 16 {
-                    for x in x0..x0 + 16 {
-                        let [r, g, l] = at(x, y);
-                        b.0.push((16.5 + 0.256_788 * r + 0.504_129 * g + 0.097_906 * l) as u8);
-                    }
-                }
-                for k in [[-0.148_223, -0.290_993, 0.439_216], [0.439_216, -0.367_788, -0.071_427f32]] {
-                    for y in (y0..y0 + 16).step_by(2) {
-                        for x in (x0..x0 + 16).step_by(2) {
-                            let s: f32 = [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)].iter().map(|p| p[0] * k[0] + p[1] * k[1] + p[2] * k[2]).sum();
-                            b.0.push((128.5 + s / 4.0) as u8);
-                        }
-                    }
-                }
+/// The stream's description, plus how its colours were made (or each player guesses, and some guess wrong).
+fn colours(sps: &[u8]) -> Vec<u8> {
+    let (mut bits, mut zeros) = (vec![], 0);
+    for &b in sps {
+        if zeros >= 2 && b == 3 { zeros = 0; continue }
+        zeros = if b == 0 { zeros + 1 } else { 0 };
+        bits.extend((0..8).rev().map(|i| b >> i & 1));
+    }
+    // it ends with "nothing more to say" (0), then a 1 and zeros up to a whole byte
+    let Some(end) = bits.iter().rposition(|b| *b == 1).filter(|e| *e > 0 && bits[e - 1] == 0) else { return sps.to_vec() };
+    bits.truncate(end - 1);
+    let mut put = |v: u32, n: u32| bits.extend((0..n).rev().map(|i| (v >> i & 1) as u8));
+    put(0b1001, 4); // more to say: not the shape of a point, not overscan, but the kind of video
+    put(5, 3);
+    put(0b01, 2); // not the full range; and the colours:
+    for v in [1, 1, 6] { put(v, 8) }
+    put(0, 6);
+    put(1, 1);
+    while !bits.len().is_multiple_of(8) { bits.push(0) }
+    let mut out = vec![];
+    let mut zeros = 0;
+    for b in bits.chunks(8).map(|c| c.iter().fold(0u8, |a, b| a << 1 | b)) {
+        if zeros >= 2 && b <= 3 { out.push(3); zeros = 0 }
+        zeros = if b == 0 { zeros + 1 } else { 0 };
+        out.push(b);
+    }
+    out
+}
+
+pub struct Film {
+    encoder: Encoder,
+    width: usize,
+    height: usize,
+    fps: u32,
+    added: usize,
+    sps: Vec<u8>,
+    pps: Vec<Vec<u8>>,
+    data: Vec<u8>,
+    sizes: Vec<u32>,
+    /// frames that a player can start from (1 is the first)
+    whole: Vec<u32>,
+}
+impl Film {
+    /// Width and height are even.
+    pub fn new(width: usize, height: usize, fps: u32) -> anyhow::Result<Self> {
+        if width.min(height) < 16 || width.max(height) > 4096 || width % 2 + height % 2 > 0 || fps == 0 || fps > 120 { bail!("a video can't have this size") }
+        let mut c = EncoderConfig::new(width, height);
+        c.qp = SHARP;
+        c.preset = Preset::Balanced;
+        c.framerate = fps as f32;
+        c.gop_size = fps * 2; // so that jumping around in the video is quick
+        c.min_keyint = fps.min(c.gop_size);
+        c.lookahead = c.lookahead.min(fps); // fewer frames waiting in memory
+        let encoder = Encoder::new(c).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        Ok(Self { encoder, width, height, fps, added: 0, sps: vec![], pps: vec![], data: vec![], sizes: vec![], whole: vec![] })
+    }
+
+    /// The next frame: red, green, blue for each point.
+    pub fn add(&mut self, rgb: &[u8]) -> anyhow::Result<()> {
+        let (w, h) = (self.width, self.height);
+        if rgb.len() != w * h * 3 { bail!("this frame has another size") }
+        let mut f = YuvFrame::black(w, h);
+        for (y, p) in f.y.iter_mut().zip(rgb.chunks_exact(3)) {
+            *y = (16.5 + 0.256_788 * p[0] as f32 + 0.504_129 * p[1] as f32 + 0.097_906 * p[2] as f32) as u8;
+        }
+        for y in 0..h / 2 {
+            for x in 0..w / 2 {
+                let at = (y * 2 * w + x * 2) * 3;
+                let [r, g, b] = [0, 1, 2].map(|c| [at, at + 3, at + w * 3, at + w * 3 + 3].iter().map(|i| rgb[i + c] as f32).sum::<f32>() / 4.0);
+                f.u[y * w / 2 + x] = (128.5 - 0.148_223 * r - 0.290_993 * g + 0.439_216 * b) as u8;
+                f.v[y * w / 2 + x] = (128.5 + 0.439_216 * r - 0.367_788 * g - 0.071_427 * b) as u8;
             }
         }
-        let b = b.end();
-        sizes.push(b.len() as u32 + 4);
-        data.extend((b.len() as u32).to_be_bytes());
-        data.extend(b);
+        self.added += 1;
+        let out = self.encoder.try_encode(&f).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        self.keep(&out)
     }
 
-    let n = frames.len() as u32;
-    let (w, h) = (width as u32, height as u32);
-    let turn = be(&[0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x4000_0000]);
-    let avcc = boxed(b"avcC", &[&[1, 66, 0xC0, 40, 0xFF, 0xE1], &(sps.len() as u16).to_be_bytes(), &sps, &[1], &(pps.len() as u16).to_be_bytes(), &pps]);
-    let mut name = [0; 32];
-    name[..7].copy_from_slice(b"\x06Ultron");
-    let avc1 = boxed(b"avc1", &[&be(&[0, 1, 0, 0, 0, 0, w << 16 | h, 0x48_0000, 0x48_0000, 0]), &[0, 1], &name, &[0, 24, 0xFF, 0xFF], &avcc]);
-    let head = |at: u32| {
-        let stbl = boxed(b"stbl", &[&boxed(b"stsd", &[&be(&[0, 1]), &avc1]), &boxed(b"stts", &[&be(&[0, 1, n, 1000])]), &boxed(b"stsc", &[&be(&[0, 1, 1, n, 1])]),
-                                    &boxed(b"stsz", &[&be(&[0, 0, n]), &be(&sizes)]), &boxed(b"stco", &[&be(&[0, 1, at])])]);
+    fn keep(&mut self, stream: &[u8]) -> anyhow::Result<()> {
+        for u in units(stream) {
+            match u[0] & 31 {
+                7 if self.sps.is_empty() => self.sps = u.to_vec(),
+                7 if self.sps != u => bail!("the video changed on the way"),
+                8 if !self.pps.iter().any(|p| p == u) => self.pps.push(u.to_vec()),
+                k @ (1 | 5) => {
+                    self.data.extend((u.len() as u32).to_be_bytes());
+                    self.data.extend(u);
+                    self.sizes.push(u.len() as u32 + 4);
+                    if k == 5 { self.whole.push(self.sizes.len() as u32) }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// `sound`: one channel (-1 to 1) and its rate. It stops with the picture.
+    pub fn save(mut self, out: &Path, sound: Option<(&[f32], u32)>) -> anyhow::Result<()> {
+        let last = self.encoder.try_flush().map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        self.keep(&last)?;
+        if self.added == 0 || self.sizes.len() != self.added || self.sps.len() < 4 || self.pps.is_empty() {
+            bail!("the video didn't come out whole: {} frames of {}", self.sizes.len(), self.added);
+        }
+        let (n, w, h, fps) = (self.added as u32, self.width as u32, self.height as u32, self.fps);
+        let ms = (n as u64 * 1000 / fps as u64) as u32;
+        let sps = colours(&self.sps);
+        let mut avcc = vec![1, sps[1], sps[2], sps[3], 0xFF, 0xE1];
+        avcc.extend((sps.len() as u16).to_be_bytes());
+        avcc.extend(&sps);
+        avcc.push(self.pps.len() as u8);
+        for p in &self.pps {
+            avcc.extend((p.len() as u16).to_be_bytes());
+            avcc.extend(p);
+        }
+        if sps[1] >= 100 { avcc.extend([0xFD, 0xF8, 0xF8, 0]) }
+        let mut name = [0; 32];
+        name[..7].copy_from_slice(b"\x06Ultron");
+        let avc1 = boxed(b"avc1", &[&be(&[0, 1, 0, 0, 0, 0, w << 16 | h, 0x48_0000, 0x48_0000, 0]), &[0, 1], &name, &[0, 24, 0xFF, 0xFF],
+                                    &boxed(b"avcC", &[&avcc]), &boxed(b"colr", &[b"nclx", &[0, 1, 0, 1, 0, 6, 0]])]);
+        let whole = boxed(b"stss", &[&be(&[0, self.whole.len() as u32]), &be(&self.whole)]);
+
+        let sound = match sound {
+            Some((s, rate)) if !s.is_empty() => Some(Sound::new(&s[..s.len().min((n as u64 * rate as u64 / fps as u64) as usize)], rate)?),
+            _ => None,
+        };
+        let head = |at: u32| {
+            let film = Track { id: 1, ms, scale: fps * 1000, each: 1000, skip: 0, long: n * 1000, kind: b"vide", about: &boxed(b"vmhd", &[&be(&[1, 0, 0])]), what: &avc1, more: &whole, sizes: &self.sizes, at, size: [w << 16, h << 16] };
+            let mut tracks = film.boxed();
+            if let Some(s) = &sound {
+                tracks.extend(Track { id: 2, ms: ms.min((s.long as u64 * 1000 / s.rate as u64) as u32), scale: s.rate, each: 1024, skip: s.skip, long: s.sizes.len() as u32 * 1024, kind: b"soun", about: &boxed(b"smhd", &[&be(&[0, 0])]), what: &s.what,
+                                      more: &[], sizes: &s.sizes, at: at + self.data.len() as u32, size: [0, 0] }.boxed());
+            }
+            let mvhd = boxed(b"mvhd", &[&be(&[0, 0, 0, 1000, ms, 0x10000, 0x0100_0000, 0, 0]), &be(&TURN), &be(&[0, 0, 0, 0, 0, 0, 3])]);
+            [boxed(b"ftyp", &[b"isom", &be(&[512]), b"isomiso2avc1mp41"]), boxed(b"moov", &[&mvhd, &tracks])].concat()
+        };
+        let at = head(0).len() as u32 + 8;
+        std::fs::write(out, [head(at), boxed(b"mdat", &[&self.data, sound.as_ref().map_or(&[], |s| &s.data)])].concat())?;
+        Ok(())
+    }
+}
+
+const TURN: [u32; 9] = [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x4000_0000];
+
+struct Track<'a> {
+    id: u32,
+    /// how long it plays, and in its own units: how many a second, for each piece, before it starts, in all
+    ms: u32,
+    scale: u32,
+    each: u32,
+    skip: u32,
+    long: u32,
+    kind: &'a [u8; 4],
+    about: &'a [u8],
+    what: &'a [u8],
+    more: &'a [u8],
+    sizes: &'a [u32],
+    at: u32,
+    size: [u32; 2],
+}
+impl Track<'_> {
+    fn boxed(&self) -> Vec<u8> {
+        let n = self.sizes.len() as u32;
+        let stbl = boxed(b"stbl", &[&boxed(b"stsd", &[&be(&[0, 1]), self.what]), &boxed(b"stts", &[&be(&[0, 1, n, self.each])]), self.more, &boxed(b"stsc", &[&be(&[0, 1, 1, n, 1])]),
+                                    &boxed(b"stsz", &[&be(&[0, 0, n]), &be(self.sizes)]), &boxed(b"stco", &[&be(&[0, 1, self.at])])]);
         let dinf = boxed(b"dinf", &[&boxed(b"dref", &[&be(&[0, 1]), &boxed(b"url ", &[&be(&[1])])])]);
-        let minf = boxed(b"minf", &[&boxed(b"vmhd", &[&be(&[1, 0, 0])]), &dinf, &stbl]);
-        let mdia = boxed(b"mdia", &[&boxed(b"mdhd", &[&be(&[0, 0, 0, fps * 1000, n * 1000, 0x55C4_0000])]), &boxed(b"hdlr", &[&be(&[0, 0]), b"vide", &be(&[0, 0, 0]), b"Ultron\0"]), &minf]);
-        let tkhd = boxed(b"tkhd", &[&be(&[3, 0, 0, 1, 0, n * 1000, 0, 0, 0, 0]), &turn, &be(&[w << 16, h << 16])]);
-        let mvhd = boxed(b"mvhd", &[&be(&[0, 0, 0, fps * 1000, n * 1000, 0x10000, 0x0100_0000, 0, 0]), &turn, &be(&[0, 0, 0, 0, 0, 0, 2])]);
-        [boxed(b"ftyp", &[b"isom", &be(&[512]), b"isomiso2avc1mp41"]), boxed(b"moov", &[&mvhd, &boxed(b"trak", &[&tkhd, &mdia])])].concat()
-    };
-    let at = head(0).len() as u32 + 8;
-    std::fs::write(out, [head(at), boxed(b"mdat", &[&data])].concat())?;
+        let mdia = boxed(b"mdia", &[&boxed(b"mdhd", &[&be(&[0, 0, 0, self.scale, self.long, 0x55C4_0000])]), &boxed(b"hdlr", &[&be(&[0, 0]), self.kind, &be(&[0, 0, 0]), b"Ultron\0"]),
+                                    &boxed(b"minf", &[self.about, &dinf, &stbl])]);
+        let loud = if self.kind == b"soun" { 0x0100_0000 } else { 0 };
+        let tkhd = boxed(b"tkhd", &[&be(&[3, 0, 0, self.id, 0, self.ms, 0, 0, 0, loud]), &be(&TURN), &be(&self.size)]);
+        let edts = boxed(b"edts", &[&boxed(b"elst", &[&be(&[0, 1, self.ms, self.skip, 0x10000])])]);
+        boxed(b"trak", &[&tkhd, &edts, &mdia])
+    }
+}
+
+struct Sound { data: Vec<u8>, sizes: Vec<u32>, what: Vec<u8>, rate: u32, skip: u32, long: usize }
+impl Sound {
+    fn new(s: &[f32], rate: u32) -> anyhow::Result<Self> {
+        let mut enc = StreamEncoder::new(SoundConfig::new(rate, 1, SOUND.min(rate * 5))).ok().context("a sound can't have this rate")?;
+        let (mut data, mut sizes) = (vec![], vec![]);
+        let mut keep = |u: Vec<u8>| { sizes.push(u.len() as u32); data.extend(u) };
+        let bad = |e| anyhow::anyhow!("{e:?}");
+        for c in s.chunks(enc.frame_len()) {
+            let c: Vec<f64> = c.iter().map(|v| if v.is_finite() { v.clamp(-1.0, 1.0) as f64 } else { 0.0 }).collect();
+            keep(enc.encode_access_unit_f64(&c).map_err(bad)?);
+        }
+        keep(enc.finish_access_unit().map_err(bad)?);
+        let asc = enc.audio_specific_config().map_err(bad)?;
+        let part = |tag: u8, b: &[&[u8]]| [&[tag, b.iter().map(|b| b.len()).sum::<usize>() as u8][..], &b.concat()].concat();
+        let decoder = part(4, &[&[0x40, 0x15, 0, 0, 0], &be(&[SOUND, SOUND]), &part(5, &[&asc])]);
+        let esds = boxed(b"esds", &[&be(&[0]), &part(3, &[&[0, 2, 0], &decoder, &part(6, &[&[2]])])]);
+        let what = boxed(b"mp4a", &[&be(&[0, 1, 0, 0, 1 << 16 | 16, 0, rate << 16]), &esds]);
+        Ok(Self { data, sizes, what, rate, skip: enc.priming_samples() as u32, long: s.len() })
+    }
+}
+
+/// A moving picture that plays by itself everywhere, without sound: `every` how many hundredths of a second for each frame.
+pub fn gif(out: &Path, frames: impl IntoIterator<Item = Vec<u8>>, width: usize, height: usize, every: u16) -> anyhow::Result<()> {
+    let (w, h) = (u16::try_from(width)?, u16::try_from(height)?);
+    let mut g = gif::Encoder::new(std::io::BufWriter::new(std::fs::File::create(out)?), w, h, &[])?;
+    g.set_repeat(gif::Repeat::Infinite)?;
+    for f in frames {
+        if f.len() != width * height * 3 { bail!("this frame has another size") }
+        let mut f = gif::Frame::from_rgb_speed(w, h, &f, 10);
+        f.delay = every;
+        g.write_frame(&f)?;
+    }
     Ok(())
 }
 
@@ -142,20 +248,33 @@ mod tests {
     #[test]
     fn a_video_file() {
         let d = tempfile::tempdir().unwrap();
-        let out = std::env::var_os("ULTRON_TEST_FILM").map_or(d.path().join("a.mp4"), Into::into);
-        let frame = |n: usize| (0..32 * 64 * 3).map(|i| if i / 3 % 64 / 8 == n { 255 } else { (i % 3 * 90) as u8 }).collect::<Vec<u8>>();
-        save(&out, &(0..8).map(frame).collect::<Vec<_>>(), 64, 32, 8).unwrap();
-        let b = std::fs::read(&out).unwrap();
-        // the boxes are nested right, and the table points at the first frame
-        let (mut at, mut names) = (0, vec![]);
-        while at < b.len() {
-            names.push(String::from_utf8_lossy(&b[at + 4..at + 8]).into_owned());
-            at += u32::from_be_bytes(b[at..at + 4].try_into().unwrap()) as usize;
+        // to look at them with another program: ULTRON_TEST_FILM=a folder
+        let dir = std::env::var_os("ULTRON_TEST_FILM").map_or(d.path().to_path_buf(), Into::into);
+        // a size that isn't a multiple of 16, a square that moves, a note of one second and a half
+        let (w, h, n) = (200, 120, 60);
+        let frame = |n: usize| (0..w * h).flat_map(|i| { let (x, y) = (i % w, i / w); if x / 20 == n / 6 && y / 20 == 2 { [255, 40, 40] } else { [x as u8, y as u8, 90] } }).collect::<Vec<u8>>();
+        let tone: Vec<f32> = (0..24000).map(|i| (i as f32 * 440.0 * 6.2832 / 16000.0).sin() * 0.4).collect();
+        for (name, sound) in [("quiet.mp4", None), ("sound.mp4", Some((&tone[..], 16000)))] {
+            let mut f = Film::new(w, h, 24).unwrap();
+            (0..n).for_each(|n| f.add(&frame(n)).unwrap());
+            f.save(&dir.join(name), sound).unwrap();
+            let b = std::fs::read(dir.join(name)).unwrap();
+            assert!(b.len() < w * h * 3 * n / 20, "it is compressed: {}", b.len());
+            // the boxes are nested right, and the tables point at the first frame and the first sound
+            let (mut at, mut names) = (0, vec![]);
+            while at < b.len() {
+                names.push(String::from_utf8_lossy(&b[at + 4..at + 8]).into_owned());
+                at += u32::from_be_bytes(b[at..at + 4].try_into().unwrap()) as usize;
+            }
+            assert_eq!((at, names.join(" ")), (b.len(), "ftyp moov mdat".into()));
+            let firsts: Vec<usize> = (0..b.len() - 16).filter(|&i| &b[i..i + 4] == b"stco").map(|p| u32::from_be_bytes(b[p + 12..p + 16].try_into().unwrap()) as usize).collect();
+            assert_eq!(firsts.len(), 1 + sound.is_some() as usize);
+            assert_eq!((&b[firsts[0] - 4..firsts[0]], b[firsts[0] + 4] & 31), (&b"mdat"[..], 5));
         }
-        assert_eq!((at, names.join(" ")), (b.len(), "ftyp moov mdat".into()));
-        let p = b.windows(4).position(|w| w == b"stco").unwrap();
-        let first = u32::from_be_bytes(b[p + 12..p + 16].try_into().unwrap()) as usize;
-        assert_eq!((&b[first - 4..first], b[first + 4]), (&b"mdat"[..], 0x65));
-        assert!(save(&out, &[vec![0; 9]], 64, 32, 8).is_err() && save(&out, &[], 64, 32, 8).is_err());
+        let mut f = Film::new(64, 32, 8).unwrap();
+        assert!(f.add(&[0; 9]).is_err() && f.save(&dir.join("no.mp4"), None).is_err());
+        assert!(Film::new(63, 32, 8).is_err() && Film::new(0, 0, 8).is_err() && Film::new(64, 32, 0).is_err());
+        gif(&dir.join("a.gif"), (0..6).map(|i| frame(i * 10)), w, h, 12).unwrap();
+        assert!(std::fs::read(dir.join("a.gif")).unwrap().starts_with(b"GIF89a"));
     }
 }

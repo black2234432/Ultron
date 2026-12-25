@@ -33,6 +33,7 @@ pub mod sculptor;
 pub mod settings;
 pub mod setup;
 pub mod skin;
+pub mod sound;
 pub mod specs;
 pub mod spotify;
 pub mod storage;

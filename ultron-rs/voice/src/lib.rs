@@ -10,6 +10,7 @@ pub mod sculptor;
 pub mod speaker_id;
 pub mod whisper;
 pub mod picture;
+pub mod sound;
 pub mod piper;
 pub mod speakers;
 

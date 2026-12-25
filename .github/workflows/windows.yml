@@ -264,16 +264,16 @@ jobs:
           New-Item -ItemType Directory -Force window-shots | Out-Null
           Copy-Item data\blender\models\sculpt.* window-shots
           Write-Output "most memory used: $([math]::Round($p.PeakWorkingSet64 / 1MB)) MB"
-      # the real painter in the real .exe: download its models, make them ready, then a picture and a video from words
-      - name: A picture and a video from words (release)
-        timeout-minutes: 30
+      # the real painter in the real .exe: download its models, make them ready, then a picture and a video with sound
+      - name: A picture and a video with sound from words (release)
+        timeout-minutes: 40
         working-directory: ${{ github.workspace }}
         run: |
-          foreach ($what in '--picture', '--video') {
-            $p = Start-Process -PassThru -NoNewWindow -FilePath ultron-rs\target\release\ultron.exe -ArgumentList $what, '"a horse running on a beach"'
-            $done = $p.WaitForExit(840000)
+          foreach ($what in @('--picture', '"a horse running on a beach"'), @('--video', '"a horse running on a beach with sound"')) {
+            $p = Start-Process -PassThru -NoNewWindow -FilePath ultron-rs\target\release\ultron.exe -ArgumentList $what
+            $done = $p.WaitForExit(1140000)
             Get-Content data\picture-check.txt
-            if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 14 minutes: stopped"; exit 1 }
+            if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 19 minutes: stopped"; exit 1 }
             if (-not (Select-String -Quiet -Path data\picture-check.txt -Pattern '^saved: ')) { exit 1 }
             Write-Output "most memory used: $([math]::Round($p.PeakWorkingSet64 / 1MB)) MB"
           }

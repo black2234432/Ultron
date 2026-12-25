@@ -20,6 +20,8 @@ pub const SPK_NAME: &str = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx";
 pub enum Kind {
     /// saved as `dest`
     File,
+    /// only these bytes of it (from, up to), saved as `dest`
+    Piece(u64, u64),
     /// a .tar.bz2 unpacked into `dest` (a folder), flat, keeping only the names that end with one of these
     TarBz2(Vec<String>),
 }
@@ -154,7 +156,7 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 pub fn fetch(part: &Part, tick: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), String> {
     let name = part.dest.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let tmp = match part.kind {
-        Kind::File => part.dest.with_file_name(format!("{name}.part")),
+        Kind::File | Kind::Piece(..) => part.dest.with_file_name(format!("{name}.part")),
         Kind::TarBz2(_) => part.dest.with_file_name(format!("{name}.tar.bz2.part")),
     };
     if let Some(d) = tmp.parent() {
@@ -162,13 +164,19 @@ pub fn fetch(part: &Part, tick: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), 
     }
     let have = std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
     let mut req = client()?.get(&part.url);
-    if have > 0 {
+    if let Kind::Piece(from, to) = part.kind {
+        if have >= to - from {
+            return std::fs::rename(&tmp, &part.dest).map_err(|e| e.to_string());
+        }
+        req = req.header("Range", format!("bytes={}-{}", from + have, to - 1));
+    } else if have > 0 {
         req = req.header("Range", format!("bytes={have}-"));
     }
     let mut resp = req.send().map_err(|e| format!("couldn't reach {}: {e}", host(&part.url)))?;
     let status = resp.status().as_u16();
     let (mut done, mut file) = match status {
         206 => (have, std::fs::OpenOptions::new().append(true).open(&tmp).map_err(|e| e.to_string())?),
+        200 if matches!(part.kind, Kind::Piece(..)) => return Err(format!("{} can't send a part of a file", host(&part.url))),
         200 => (0, std::fs::File::create(&tmp).map_err(|e| e.to_string())?),
         416 => (have, std::fs::OpenOptions::new().append(true).open(&tmp).map_err(|e| e.to_string())?), // already complete
         _ => return Err(format!("{} answered {status}", host(&part.url))),
@@ -193,7 +201,7 @@ pub fn fetch(part: &Part, tick: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), 
         return Err("download cut off".into());
     }
     match &part.kind {
-        Kind::File => std::fs::rename(&tmp, &part.dest).map_err(|e| e.to_string())?,
+        Kind::File | Kind::Piece(..) => std::fs::rename(&tmp, &part.dest).map_err(|e| e.to_string())?,
         Kind::TarBz2(keep) => {
             unpack(&tmp, &part.dest, keep)?;
             let _ = std::fs::remove_file(&tmp);

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use ultron_core::brain::{Engine, Gen, Msg};
 use ultron_core::net::{Http, Offline, Req};
-use ultron_core::{picture, Ultron};
+use ultron_core::{picture, sound, Ultron};
 
 type Log = Arc<Mutex<Vec<String>>>;
 struct NoNet;
@@ -40,7 +40,8 @@ fn kit() -> Kit {
     u.brain().load(Box::new(move |_, _, _| Ok(Box::new(m.lock().take().unwrap()))));
     let l = made.clone();
     u.set_easel(Arc::new(move |j| {
-        l.lock().push(format!("{} {} {}{}", if j.video { "video" } else { "picture" }, j.seed, j.words, j.start.map_or(String::new(), |s| format!(" from {s:?}"))));
+        l.lock().push(format!("{} {} {}{}{}", if j.video { "video" } else { "picture" }, j.seed, j.words,
+            if j.video { format!(" [{:?} {} s{}]", j.shape, j.seconds, j.sound.map_or(String::new(), |w| format!(", hear {w}"))) } else { String::new() }, j.start.map_or(String::new(), |s| format!(" from {s:?}"))));
         if j.words.contains("broken") { anyhow::bail!("nothing came out") }
         if j.words.contains("crash") { panic!("on purpose") }
         while j.words.contains("endless") { if j.stop.now() { anyhow::bail!("cancelled") } std::thread::sleep(Duration::from_millis(5)) }
@@ -59,6 +60,10 @@ impl Kit {
             std::fs::create_dir_all(m.dest.parent().unwrap()).unwrap();
             std::fs::write(&m.dest, "x").unwrap();
         }
+    }
+    /// What it takes to make sounds too.
+    fn sounds(&self) {
+        std::fs::write(picture::dir(self.dir.path()).join(format!("{}.bin", sound::SOUND)), "x").unwrap();
     }
     fn say(&self, t: &str) -> (String, String) {
         let r = self.u.call("send_message", &[json!(t)]).unwrap();
@@ -118,6 +123,7 @@ fn pictures_and_videos_from_words() {
     // from words alone, then nothing to start from
     k.work("make a video of a river");
     assert!(k.last().starts_with("video ") && !k.last().contains("from ["));
+    assert!(k.last().ends_with("[Wide 3 s]"), "{}", k.last());
     // French: translated by the brain on this PC
     k.answers.lock().push("a black cat".into());
     assert!(k.work("fais-moi une image d'un chat noir").contains("Votre image est prête") && k.last().contains(" a black cat"));
@@ -134,6 +140,48 @@ fn pictures_and_videos_from_words() {
     let n = k.made.lock().len();
     for t in ["make a 3D model of a dragon", "make a video of the scene", "add a cube in Blender"] { assert_ne!(k.say(t).1, "picture", "{t}") }
     assert_eq!(k.made.lock().len(), n);
+}
+
+#[test]
+fn videos_as_the_owner_wants_them() {
+    let k = kit();
+    k.installed();
+    k.sounds();
+    let seed = |l: &str| l.split(' ').nth(1).unwrap().to_string();
+    let r = k.work("make a 10 second vertical video of a river");
+    assert!(r.contains(".mp4") && !r.contains("add sound"), "{r}");
+    let first = k.last();
+    // the sound is there: videos have it when nothing else is said
+    assert!(first.contains(" a river") && first.ends_with("[Tall 10 s, hear a river]"), "{first}");
+    // the same one, changed: the same noise
+    k.work("make it longer");
+    assert!(k.last().ends_with("[Tall 20 s, hear a river]") && seed(&k.last()) == seed(&first), "{}", k.last());
+    k.work("without sound");
+    assert!(k.last().ends_with("[Tall 20 s]") && seed(&k.last()) == seed(&first), "{}", k.last());
+    k.work("fais-la en carré");
+    assert!(k.last().ends_with("[Square 20 s]"));
+    // another one: other noise, the same style
+    k.work("another one");
+    assert!(k.last().ends_with("[Square 20 s]") && seed(&k.last()) != seed(&first));
+    // a GIF has no sound
+    let r = k.work("make a gif of a dancing robot");
+    assert!(r.contains(".gif") && k.last().ends_with("[Wide 3 s]"), "{r} {}", k.last());
+    // longer than possible: said, and as long as possible
+    let (said, _) = k.say("make a 2 minute video of a train");
+    assert!(said.contains("30 seconds is the longest"), "{said}");
+}
+
+#[test]
+fn sound_is_a_download_of_its_own() {
+    let k = kit();
+    k.installed();
+    let r = k.work("make a video of a river");
+    assert!(r.contains("add sound") && k.last().ends_with("[Wide 3 s]"), "{r}");
+    let n = k.made.lock().len();
+    let (r, a) = k.say("add sound");
+    assert!(a == "picture" && r.contains("1.8 GB") && r.contains("yes or no"), "{r}");
+    assert!(k.say("no").0.contains("won't download") && k.made.lock().len() == n);
+    assert!(k.say("fais une vidéo d'un cheval avec du son").0.contains("1,8 Go"));
 }
 
 #[test]

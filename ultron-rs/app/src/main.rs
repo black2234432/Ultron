@@ -234,20 +234,25 @@ fn sculpt(root: &Path, what: &str, threads: usize, say: &mut dyn FnMut(&str)) ->
 
 /// `--picture`, `--video`: one picture or video, timed.
 fn paint(root: &Path, words: &str, video: bool, threads: usize, say: &mut dyn FnMut(&str)) -> Result<(), String> {
-    use ultron_core::{picture, sculptor};
+    use ultron_core::{picture, sculptor, sound};
     if picture::refused(words) {
         return Err("I won't make that".into());
     }
+    let want = picture::ask(&format!("make a {} of {words}", if video { "video" } else { "picture" })).ok_or("I don't know what to make")?;
+    let (words, heard) = (&want.words[..], video && want.style.sound == Some(true) && !want.style.is_gif());
     let t = std::time::Instant::now();
-    let todo = picture::missing(root);
+    let mut todo = picture::missing(root);
+    if heard { todo.extend(sound::missing(root)) }
     ultron_core::setup::run(&todo, &Default::default())?;
     say(&format!("downloaded: {} files in {:.0} s", todo.len(), t.elapsed().as_secs_f32()));
     let (t, stop) = (std::time::Instant::now(), sculptor::Stop::default());
     picture::prepare(root, threads, &stop).map_err(|e| format!("{e:#}"))?;
+    if heard { sound::prepare(root, threads, &stop).map_err(|e| format!("{e:#}"))? }
     say(&format!("ready: {:.0} s", t.elapsed().as_secs_f32()));
     let t = std::time::Instant::now();
-    let out = root.join("data").join(if video { "check.mp4" } else { "check.png" });
-    let job = picture::Job { dir: &picture::dir(root), sculptor: &sculptor::dir(root), words: &picture::told(words, video), video, seed: 7, start: None, out: &out, threads, stop: &stop };
+    let out = root.join("data").join(if !video { "check.png" } else if want.style.is_gif() { "check.gif" } else { "check.mp4" });
+    let job = picture::Job { dir: &picture::dir(root), sculptor: &sculptor::dir(root), words: &picture::told(words, video), video, seed: 7, start: None,
+                             shape: want.style.shape.unwrap_or_default(), seconds: want.style.seconds(), sound: heard.then_some(words), out: &out, threads, stop: &stop };
     ultron_voice::picture::make(&job).map_err(|e| format!("{e:#}"))?;
     say(&format!("saved: {} in {:.0} s, {threads} threads", out.display(), t.elapsed().as_secs_f32()));
     Ok(())
@@ -477,8 +482,8 @@ fn main() {
         }
         return;
     }
-    // `Ultron.exe --picture "a red dragon"`, `--video "a horse running"`: the same for the painter -> data\check.png or .mp4,
-    // and data\picture-check.txt
+    // `Ultron.exe --picture "a red dragon"`, `--video "a horse running for 10 seconds with sound"`: the same for the painter ->
+    // data\check.png, .mp4 or .gif, and data\picture-check.txt
     if let Some(i) = args.iter().position(|a| a == "--picture" || a == "--video") {
         let file = root.join("data").join("picture-check.txt");
         let _ = std::fs::write(&file, "");

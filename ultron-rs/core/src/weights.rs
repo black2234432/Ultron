@@ -5,14 +5,31 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+/// Anything weights can be read from.
+pub trait ReadSeek: Read + Seek {}
+impl<T: Read + Seek> ReadSeek for T {}
+
 /// Numbers next to each other in a row that share a scale (as in the graphs).
 const BLOCK: usize = 128;
 
-/// A .safetensors file: names, shapes, and where each one is.
+/// How numbers are written.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind { Float, Half, /** 32 numbers of 8 bits and their scale (llama.cpp's Q8_0) */ Small }
+impl Kind {
+    fn bytes(self, n: u64) -> Option<u64> {
+        match self { Kind::Float => n.checked_mul(4), Kind::Half => n.checked_mul(2), Kind::Small => (n % 32 == 0).then_some(n / 32 * 34) }
+    }
+}
+/// How long each row is, when the file says it apart.
+#[derive(Clone, Copy, PartialEq)]
+enum Rows { AsWritten, One, At(u64) }
+#[derive(Clone)]
+struct Place { kind: Kind, shape: Vec<usize>, at: u64, len: u64, rows: Rows }
+
+/// A file of weights (.safetensors, or any other with a list of places): names, shapes, and where each one is.
 pub struct Tensors<R> {
     from: R,
-    base: u64,
-    list: HashMap<String, (bool, Vec<usize>, u64, u64)>,
+    list: HashMap<String, Place>,
 }
 impl Tensors<std::fs::File> {
     pub fn open(p: &Path) -> anyhow::Result<Self> {
@@ -32,28 +49,75 @@ impl<R: Read + Seek> Tensors<R> {
         let head: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&head)?;
         let mut list = HashMap::new();
         for (name, v) in head.into_iter().filter(|(k, _)| k != "__metadata__") {
-            let half = match v["dtype"].as_str() { Some("F16") => true, Some("F32") => false, _ => continue };
+            let kind = match v["dtype"].as_str() { Some("F16") => Kind::Half, Some("F32") => Kind::Float, _ => continue };
             let shape: Vec<usize> = v["shape"].as_array().context("no shape")?.iter().map(|d| d.as_u64().unwrap_or(0) as usize).collect();
             let at = |i: usize| v["data_offsets"][i].as_u64().context("no place");
             let (a, b) = (at(0)?, at(1)?);
-            let len = shape.iter().try_fold(if half { 2u64 } else { 4 }, |n, d| n.checked_mul(*d as u64)).context("too big")?;
+            let len = shape.iter().try_fold(1u64, |n, d| n.checked_mul(*d as u64)).and_then(|n| kind.bytes(n)).context("too big")?;
             if b < a || b - a != len || b > size - n - 8 { bail!("{name} is cut off") }
-            list.insert(name, (half, shape, a, b));
+            list.insert(name, Place { kind, shape, at: n + 8 + a, len, rows: Rows::AsWritten });
         }
-        Ok(Self { from, base: n + 8, list })
+        Ok(Self { from, list })
+    }
+    /// `places`: "name file kind shape place [rows]" on each line; only the lines of this `file` count.
+    pub fn listed(mut from: R, places: &str, file: &str) -> anyhow::Result<Self> {
+        let size = from.seek(SeekFrom::End(0))?;
+        let mut list = HashMap::new();
+        for l in places.lines() {
+            let w: Vec<&str> = l.split(' ').collect();
+            if w.get(1) != Some(&file) { continue }
+            let read = || -> Option<Place> {
+                let kind = match *w.get(2)? { "f" => Kind::Float, "h" => Kind::Half, "q" => Kind::Small, _ => return None };
+                let shape = w.get(3)?.split('x').map(|d| d.parse().ok()).collect::<Option<Vec<usize>>>()?;
+                let len = kind.bytes(shape.iter().try_fold(1u64, |n, d| n.checked_mul(*d as u64))?)?;
+                let at: u64 = w.get(4)?.parse().ok()?;
+                let rows = match w.get(5) { None => Rows::AsWritten, Some(&"1") => Rows::One, Some(p) => Rows::At(p.parse().ok()?) };
+                let rows_end = if let Rows::At(p) = rows { p.checked_add(*shape.first()? as u64 * 4)? } else { 0 };
+                (at.checked_add(len)?.max(rows_end) <= size).then_some(Place { kind, shape, at, len, rows })
+            };
+            list.insert(w[0].to_string(), read().with_context(|| format!("{file} is cut off ({})", w[0]))?);
+        }
+        Ok(Self { from, list })
     }
     pub fn has(&self, name: &str) -> bool {
         self.list.contains_key(name)
     }
     pub fn get(&mut self, name: &str) -> anyhow::Result<(Vec<usize>, Vec<f32>)> {
-        let (half, shape, a, b) = self.list.get(name).with_context(|| format!("no {name}"))?.clone();
-        let mut raw = vec![0; (b - a) as usize];
-        self.from.seek(SeekFrom::Start(self.base + a))?;
-        self.from.read_exact(&mut raw)?;
-        let v = if half { raw.chunks_exact(2).map(|c| wide(u16::from_le_bytes([c[0], c[1]]))).collect() }
-                else { raw.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect() };
-        Ok((shape, v))
+        let p = self.list.get(name).with_context(|| format!("no {name}"))?.clone();
+        let raw = self.read(p.at, p.len)?;
+        let floats = |raw: &[u8]| raw.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<f32>>();
+        let mut v = match p.kind {
+            Kind::Float => floats(&raw),
+            Kind::Half => raw.chunks_exact(2).map(|c| wide(u16::from_le_bytes([c[0], c[1]]))).collect(),
+            Kind::Small => raw.chunks_exact(34).flat_map(|c| { let s = wide(u16::from_le_bytes([c[0], c[1]])); c[2..].iter().map(move |b| *b as i8 as f32 * s) }).collect(),
+        };
+        if p.rows != Rows::AsWritten && !v.is_empty() {
+            let rows = p.shape[0];
+            let long = if let Rows::At(at) = p.rows { floats(&self.read(at, rows as u64 * 4)?) } else { vec![1.0; rows] };
+            let row = v.len() / rows;
+            for (r, long) in v.chunks_mut(row).zip(long) {
+                let now = r.iter().map(|x| *x as f64 * *x as f64).sum::<f64>().sqrt();
+                if now > 0.0 { r.iter_mut().for_each(|x| *x = (*x as f64 * long as f64 / now) as f32) }
+            }
+        }
+        Ok((p.shape, v))
     }
+    fn read(&mut self, at: u64, len: u64) -> anyhow::Result<Vec<u8>> {
+        let mut raw = vec![0; len as usize];
+        self.from.seek(SeekFrom::Start(at))?;
+        self.from.read_exact(&mut raw)?;
+        Ok(raw)
+    }
+}
+
+/// The nearest 16-bit float.
+fn half(v: f32) -> u16 {
+    let (sign, a) = ((v.to_bits() >> 16 & 0x8000) as u16, v.abs());
+    if !(a < 65520.0) { return sign | 0x7C00 }
+    // below 2^-14 the steps are all 2^-24
+    if a < 6.103_515_6e-5 { return sign | (a * 16_777_216.0).round_ties_even() as u16 }
+    let e = (a.to_bits() >> 23) as i32 - 127;
+    sign | (((e + 14) as u32 * 1024) + (a * 2f32.powi(10 - e)).round_ties_even() as u32) as u16
 }
 
 /// A 16-bit float.
@@ -124,7 +188,7 @@ fn small(w: &[f32], row: usize, block: usize, middle: i32) -> (Vec<u8>, Vec<f32>
     (q, s)
 }
 
-/// Follows `recipe` ("size N", then "l|c|f name place place" for each weight) and writes `out`.
+/// Follows `recipe` ("size N", then "l|c|f|h name place place" for each weight) and writes `out`.
 /// `tick(done, of)`: false stops there.
 pub fn cook<R: Read + Seek, L: Read + Seek>(recipe: &str, from: &mut [Tensors<R>], learned: &mut [Learned<L>], out: &Path, threads: usize, tick: &mut dyn FnMut(usize, usize) -> bool) -> anyhow::Result<()> {
     let bad = || anyhow!("the recipe is damaged");
@@ -155,6 +219,7 @@ pub fn cook<R: Read + Seek, L: Read + Seek>(recipe: &str, from: &mut [Tensors<R>
                 put(place(3)?, &floats(&s))?;
             }
             "f" => put(place(2)?, &floats(&v))?,
+            "h" => put(place(2)?, &v.iter().flat_map(|x| half(*x).to_le_bytes()).collect::<Vec<u8>>())?,
             _ => bail!("the recipe is damaged"),
         }
     }
@@ -195,6 +260,25 @@ mod tests {
         assert_eq!(&b[330..336], &[32, 64, 129, 127, 0, 64]);
         assert!(cook("size 400\nf b 399\n", &mut from, &mut learned, &out, 2, &mut |_, _| true).is_err());
         assert!(cook("size 400\nf nothing 0\n", &mut from, &mut learned, &out, 2, &mut |_, _| true).is_err());
+        for v in [0.0f32, 1.0, -2.5, 0.1, 65504.0, 6.0e-5, 6.2e-5, -3.0e-8, 1e9, 2047.5] {
+            let back = wide(half(v));
+            assert!((back - v).abs() <= v.abs() * 0.0005 + 3e-8 || v == 1e9 && back.is_infinite(), "{v} {back}");
+        }
+        assert!((0..0x7C00).all(|h| half(wide(h)) == h));
         assert!(Tensors::new(Cursor::new(b"not a model at all".to_vec())).is_err());
+    }
+
+    #[test]
+    fn weights_from_other_files() {
+        // rows (3, 4) and (0, 2), their lengths 10 and 1 before them; then 32 small numbers with the scale 0.5
+        let mut b: Vec<u8> = [10.0f32, 1.0, 3.0, 4.0, 0.0, 2.0].iter().flat_map(|x| x.to_le_bytes()).collect();
+        b.extend(half(0.5).to_le_bytes());
+        b.extend((0..32).map(|i| (i - 16) as i8 as u8));
+        let list = "w one f 2x2 8 0\nu one f 2x2 8 1\nq one q 32 24\nz two f 9 9999\n";
+        let mut t = Tensors::listed(Cursor::new(b.clone()), list, "one").unwrap();
+        assert_eq!(t.get("w").unwrap(), (vec![2, 2], vec![6.0, 8.0, 0.0, 1.0]));
+        assert_eq!(t.get("u").unwrap().1, [0.6, 0.8, 0.0, 1.0]);
+        assert_eq!(t.get("q").unwrap().1[..3], [-8.0, -7.5, -7.0]);
+        assert!(!t.has("z") && Tensors::listed(Cursor::new(b), list, "two").is_err());
     }
 }

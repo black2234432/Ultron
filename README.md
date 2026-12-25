@@ -247,6 +247,10 @@ well, and the .glb file that is saved doesn't move (the .blend file does). Movin
 
 | Model | Job | Licence |
 |---|---|---|
+| [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (animevideov3) | makes pictures and videos twice as large and sharp | BSD-3-Clause |
+| [RIFE](https://huggingface.co/TensorForger/RIFE-safetensors) | 24 frames a second instead of 8 | MIT |
+| [MeanAudio-S](https://huggingface.co/AndreasXi/MeanAudio) | the sound, in one step (with its decoder and BigVGAN, MIT) | MIT |
+| [FLAN-T5 Large](https://huggingface.co/Felladrin/gguf-flan-t5-large) (Google) | reads the words for the sound | Apache-2.0 |
 | [SDXS-512 DreamShaper](https://huggingface.co/skillsafeai/sdxs-512-dreamshaper-onnx-webgpu) | draws the thing from words | OpenRAIL++ (forbids harmful uses) |
 | [U2-Net small](https://huggingface.co/nfa04/u2netp-onnx) | cuts it out of its background | Apache 2.0 |
 | [TripoSR](https://huggingface.co/fernandotonon/QtMeshEditor-triposr-onnx) | works out the 3D shape and colours | MIT |
@@ -286,16 +290,24 @@ Every model with the words you used, and every photo you give him (for a model, 
 
 | Say | What happens |
 |---|---|
-| "Make a picture of a castle at sunset", "draw me a fox", "fais-moi une image d'un chat noir" | a 512x512 picture, saved in `data\pictures` and opened |
-| "Make a video of a horse running on a beach", "fais une vidéo d'un robot qui danse" | a 2-second silent video (512x320), saved in `data\videos` and opened |
+| "Make a picture of a castle at sunset", "draw me a fox", "fais-moi une image d'un chat noir" | a 1024x1024 picture, saved in `data\pictures` and opened |
+| "Make a video of a horse running on a beach", "fais une vidéo d'un robot qui danse" | a 3-second video, 1024x640, 24 frames a second, saved in `data\videos` and opened |
+| "Make a **10 second** video of a river", "make a **long** video of a river" (10 seconds) | as long as you say, up to 30 seconds |
+| "Make a **vertical** video of a waterfall" (or "for TikTok"), "a **square** video" | 640x1024 for a phone, or 768x768 |
+| "Make a video of the sea **with sound**", "**without sound**" | he also makes the sound of what you describe |
+| "Make a **GIF** of a dancing robot" | a small moving picture that plays by itself anywhere (no sound) |
+| After a video: "make it longer", "10 seconds", "in vertical", "add sound", "make it a GIF" (« plus longue », « en vertical », « ajoute du son ») | the same video again, changed |
 | "Make it move", after a picture | that picture comes to life: gentle movement, and the camera comes closer |
 | "Another one", "stop" | the same words again, a different result; cancel |
 
 - **Once, 3.0 GB to download** from Hugging Face, for pictures and videos together. Ultron asks first. He then makes the models ready for this PC, which leaves 2.6 GB on the disk (keep 6 GB free for that moment).
   After that everything happens on your PC: your words and pictures never leave it.
-- **How long:** about half a minute to a minute for a picture, two to four minutes for a video. These are estimates for an 8th generation i5, from tests with that kind of processor imitated on another computer.
+- **Sound: 1.8 GB more**, once, only if you ask for sound. It leaves 0.7 GB on the disk. From then on videos have sound unless you say "without sound".
+- **How long:** about half a minute to a minute for a picture, @@TIME@@ These are estimates for an 8th generation i5, from tests with that kind of processor imitated on another computer.
 - **Memory:** 1.5 GB for a picture, 2 GB for a video. With less than 12 GB in the PC the brain sleeps meanwhile and wakes up afterwards.
 - **What works well:** animals, landscapes, portraits, objects. Text in a picture, hands and several people together often come out wrong. In a video fast movement can bend the shapes, and a thing you asked for is sometimes missing: say "another one".
+- **Long videos:** he makes 2 seconds, then goes on from the last frames, again and again. The subject stays the same, but the movement gets calmer with time, and small things (the light, a mountain behind) slowly change.
+- **Sound:** good for noises, nature, animals, engines, crowds. It fits the words, not the exact moment something happens in the picture. It can't say words. For more than 10 seconds, sounds are blended one into the next.
 - **What he refuses:** naked or sexual pictures, and gore.
 
 | Model | Job | Licence |
@@ -316,7 +328,11 @@ with [HPS v2.1](https://huggingface.co/xswu/HPSv2) (Apache-2.0) as the judge. A 
 | Step 50 at a quarter of its strength (152 other requests) | 21.53 | 21.67 (+0.14 +- 0.05) | **65 %: this one is in Ultron** |
 
 At full strength it had learned to please its own judge, with loud colours and too many details. The gain that is left is small but real.
-The video model was **not** trained: it is used as its authors made it.
+@@TRAIN@@
+
+**The sound maker** normally needs a 2.4 GB model only to sum up the words. Ultron has a 1 MB replacement for it, trained on 4,000 descriptions from
+[AudioCaps](https://github.com/cdjkim/audiocaps) (MIT). On 24 other descriptions, a judge ([LAION CLAP](https://huggingface.co/laion/larger_clap_music_and_speech)) found the sounds fit the words as well as with
+the original (0.515 against 0.504, a difference within the margin of error; without any summary 0.451).
 
 ## Change the dashboard by asking
 
