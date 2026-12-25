@@ -127,7 +127,7 @@ impl Demo {
             ai: (false, false, false),
             prefs: json!({"speak": true, "sounds": true, "briefing": true, "phone_briefing": true, "brief_time": "07:30",
                           "lock_on_start": false, "autostart": true, "use_pc": false,
-                          "local_only": true, "gemma": false, "coder": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true, "home_on": param("home").is_some(), "home_sync": true, "home_think": true, "home_lend": "little"}),
+                          "local_only": true, "gemma": false, "coder": true, "library": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true, "home_on": param("home").is_some(), "home_sync": true, "home_think": true, "home_lend": "little"}),
             skins: vec![no_skin()],
             made: json!({"models": 3, "photos": 1, "liked": 1, "drawn": 15, "works": [
                 {"id": 4, "name": "IMG_2031", "liked": 0, "photo": true, "look": "", "small": ""}, {"id": 3, "name": "<i>castle</i>", "liked": 0, "photo": false, "look": "sculpture", "small": ""},

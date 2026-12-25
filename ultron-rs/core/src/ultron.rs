@@ -51,6 +51,8 @@ pub mod coding;
 pub mod gemma;
 #[path = "carver.rs"]
 mod carver;
+#[path = "librarian.rs"]
+mod librarian;
 #[path = "teacher.rs"]
 mod teacher;
 #[path = "home.rs"]
@@ -168,6 +170,8 @@ pub struct Ultron {
     modeler: modeler::Modeler,
     /// 3D models from words and photos (carver.rs, sculptor.rs)
     carver: carver::Carver,
+    /// 3D models made by artists (librarian.rs, library.rs)
+    shelf: librarian::Shelf,
     /// training mode, what he studied and the owner's habits (teacher.rs, learn.rs)
     teacher: Teacher,
     /// linked PCs and home devices (home.rs)
@@ -204,7 +208,7 @@ impl Ultron {
             "speak": settings.bool("ui.speak_replies", true), "sounds": true, "briefing": true,
             "phone_briefing": false, "brief_time": "07:30", "use_pc": false,
             "home_on": false, "home_sync": true, "home_think": true, "home_lend": "off",
-            "local_only": true, "gemma": false, "coder": true, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
+            "local_only": true, "gemma": false, "coder": true, "library": false, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
         }).as_object().unwrap().clone();
         let prefs = Prefs::new(root.join("data").join("prefs.json"), defaults);
         let store = Storage::open(&root.join("data").join("ultron.db"))?;
@@ -289,7 +293,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
-            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), modeler: modeler::Modeler::new(root), carver, teacher, home: home::Home::new(root),
+            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), teacher, home: home::Home::new(root),
         }}))
     }
 
@@ -981,7 +985,7 @@ impl Ultron {
         self.store.add_message("user", text, source, None, lang);
         *self.teacher.spoke.lock() = now();
         self.carver.pause.0.store(true, Ordering::SeqCst); // no practice while the owner is here
-        let own = self.hands_reply(&bare, lang).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
+        let own = self.hands_reply(&bare, lang).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.library_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
         let routed = if own.is_some() { None } else { router::route(text, self) };
         let own = if routed.is_none() { own.or_else(|| self.code_reply(&bare, lang, true)).or_else(|| self.sculpt_guess(&bare, lang)) } else { own };
         let (reply, action, silent) = match (own, routed) {

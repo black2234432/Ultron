@@ -17,7 +17,7 @@ pub(super) struct Carver {
     artist: Mutex<Option<Arc<dyn Artist>>>,
     pub studio: Studio,
     /// the last model made: (when, which)
-    last: Mutex<Option<(f64, i64)>>,
+    pub(super) last: Mutex<Option<(f64, i64)>>,
     /// practice stops: the owner is here
     pub pause: Stop,
     /// one at a time at the models: a model for the owner, or practice
@@ -238,6 +238,7 @@ impl Ultron {
             let id = made.old.or_else(|| self.carver.studio.add(&name, &made.words, made.look, &picture, Some(&mesh.raw()), None));
             *self.carver.last.lock() = id.map(|id| (now(), id));
         }
+        self.shelf.forget();
         self.store.log("3d", &format!("3D model: {name}"));
         // into Blender when it is there; else the file is opened by what Windows opens 3D files with
         let raw = link.dir().join("model.mesh");

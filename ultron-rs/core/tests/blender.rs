@@ -280,6 +280,86 @@ fn installed(k: &Kit) {
     }
 }
 
+/// Hugging Face, on this PC: a small .glb for every address ("damaged" when it is told so). What it was asked is kept.
+fn shelf(k: &Kit, damaged: Arc<AtomicBool>) -> Log {
+    use std::io::{Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    k.u.set_library(&format!("http://{}", l.local_addr().unwrap()));
+    let asked: Log = Default::default();
+    let log = asked.clone();
+    std::thread::spawn(move || for s in l.incoming() {
+        let mut s = s.unwrap();
+        let (mut b, mut n) = ([0u8; 4096], 0);
+        while !b[..n].windows(4).any(|w| w == b"\r\n\r\n") { n += s.read(&mut b[n..]).unwrap(); }
+        log.lock().push(String::from_utf8_lossy(&b[..n]).to_lowercase());
+        let body: &[u8] = if damaged.load(Ordering::SeqCst) { b"<html>sorry" } else { b"glTF\x02\0\0\0\x0c\0\0\0" };
+        let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+        let _ = s.write_all(body);
+    });
+    asked
+}
+
+#[test]
+fn finds_models_made_by_artists() {
+    let k = kit();
+    let b = pretend(&k);
+    let damaged: Arc<AtomicBool> = Default::default();
+    let asked = shelf(&k, damaged.clone());
+    // nothing is downloaded before the owner says yes, once
+    let (r, _) = k.say("find me a 3D model of a dragon");
+    assert!(r.contains("Hugging Face") && r.contains("yes or no"), "{r}");
+    assert!(k.say("no").0.contains("won't download") && asked.lock().is_empty() && !k.u.prefs().get_bool("library"));
+    k.say("find me a 3D model of a dragon");
+    let r = k.work("yes");
+    assert!(r.contains("is in Blender") && r.contains("CC") && r.contains(" by ") && r.contains("another one"), "{r}");
+    let job = b.jobs.lock().last().unwrap().clone();
+    assert_eq!((&job[0]["do"], &job[1]["do"], &job[2]["show"]), (&json!("fresh"), &json!("bring"), &json!("material")));
+    let file = PathBuf::from(job[1]["path"].as_str().unwrap());
+    assert!(file.is_file() && std::fs::read_to_string(file.with_file_name("credits.txt")).unwrap().contains("sketchfab.com/3d-models/"));
+    // Hugging Face sees which file, not the words
+    let seen = asked.lock().clone();
+    assert!(seen.len() == 1 && seen[0].starts_with("get /glbs/000-") && !seen[0].contains("dragon"), "{seen:?}");
+    // the next one; then the same again: already here
+    assert!(k.work("another one").contains("in Blender") && asked.lock().len() == 2);
+    assert_ne!(b.jobs.lock().last().unwrap()[0]["path"], job[1]["path"]);
+    k.work("find me a 3D model of a dragon");
+    assert_eq!((asked.lock().len(), &b.jobs.lock().last().unwrap()[0]["path"]), (2, &job[1]["path"]));
+    assert!(k.say("I like it").0.contains("glad"));
+    // animated ones first, and one that isn't is moved
+    assert!(k.work("find a horse that walks in the library").contains("It moves"));
+    // French, translated on this PC
+    k.answers.lock().push("castle".into());
+    assert!(k.work("trouve-moi un modèle 3D de château").contains("est dans Blender") && k.asked.lock().last().unwrap().contains("château"));
+    // what isn't there, what is refused, what is damaged
+    assert!(k.work("find a 3D model of a zzyzx").contains("I can sculpt one"));
+    assert!(k.say("find a 3D model of a naked woman").0.contains("won't look"));
+    damaged.store(true, Ordering::SeqCst);
+    assert!(k.work("find a 3D model of a guitar").contains("damaged"));
+    // a sculpted model came after: "another one" is about that one
+    damaged.store(false, Ordering::SeqCst);
+    k.work("find a 3D model of a guitar");
+    sculptor(&k);
+    installed(&k);
+    k.u.set_artist(Arc::new(Painter(Default::default(), Default::default())));
+    k.work("make a 3D model of a castle");
+    let n = asked.lock().len();
+    assert!(k.work("another one").contains("Do you like it?") && asked.lock().len() == n);
+}
+
+/// A real model from the real Hugging Face in the real Blender: ULTRON_TEST_LIBRARY="walking horse".
+#[test]
+fn a_real_model_from_the_library() {
+    let Ok(what) = std::env::var("ULTRON_TEST_LIBRARY") else { return };
+    let k = kit();
+    k.u.prefs().set("library", json!(true));
+    k.say(&format!("find a {what} in the library"));
+    let end = Instant::now() + Duration::from_secs(100);
+    while !k.last().contains("Blender") && Instant::now() < end { std::thread::sleep(Duration::from_millis(50)) }
+    println!("{}", k.last());
+    assert!(k.last().contains("is in Blender"));
+    k.close();
+}
+
 /// A pretend painter: what it was told is written in the picture; the "clay" look shows things best.
 struct Painter(Log, Arc<AtomicBool>);
 impl ultron_core::studio::Artist for Painter {

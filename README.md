@@ -252,6 +252,24 @@ well, and the .glb file that is saved doesn't move (the .blend file does). Movin
 | [TripoSR](https://huggingface.co/fernandotonon/QtMeshEditor-triposr-onnx) | works out the 3D shape and colours | MIT |
 | [CLIP ViT-B/32](https://huggingface.co/Xenova/clip-vit-base-patch32) | says how well a picture shows some words: judges the practice, finds your photos | MIT |
 
+### 45,000 ready-made models: the 3D library
+
+Ask him to *find* a model instead of making one: he knows 45,000 models made by artists, 8,400 of them animated.
+
+| Say | What happens |
+|---|---|
+| "Find me a 3D model of a dragon", "trouve-moi un modèle 3D de dragon" | the best match comes into Blender, with its real colours and textures |
+| "Find a walking horse in the library", "import a castle in Blender" | animated models come first when you ask for one that moves, and they play at once |
+| "Another one" | the next match (up to 12) |
+| "Make a video of it" | films it, as with his own models |
+
+- **What leaves this PC:** the catalogue is inside Ultron and is searched here, without the internet. Only the file of the chosen model is downloaded, 1 to 15 MB, from Hugging Face: they see which
+  file is taken, never what you said. He asks once before the first one; *Settings > 3D library* turns it off. A file that is already here isn't downloaded again (`data\blender\library`).
+- **The artists:** the models belong to them. Nearly all are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): you may use and change them, also in something you sell, if you name the artist. Ultron says
+  the name each time and keeps it in `data\blender\library\credits.txt`. Models that can't be used freely (non-commercial, share-alike) are not in the catalogue.
+- **Where it comes from:** the catalogue was made from [Objaverse](https://huggingface.co/datasets/allenai/objaverse) and the descriptions of [Cap3D](https://huggingface.co/datasets/tiange/Cap3D), both under
+  [ODC-By 1.0](https://opendatacommons.org/licenses/by/1-0/).
+
 ### He remembers what he makes, and learns from it
 
 Every model with the words you used, and every photo you give him (for a model, or with *Add files* in the Training window), is kept on this PC in `data\studio` and `data\studio.db`.

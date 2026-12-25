@@ -37,7 +37,9 @@ def family(o):
 
 
 def box(o):
-    pts = [k.matrix_world @ Vector(c) for k in family(o) if solid(k) for c in k.bound_box] or [o.matrix_world.translation]
+    deps = bpy.context.evaluated_depsgraph_get() if any(m.type == "ARMATURE" for k in family(o) if solid(k) for m in k.modifiers) else None
+    here = lambda k: k.evaluated_get(deps) if deps else k  # a skeleton moves its mesh
+    pts = [k.matrix_world @ Vector(c) for k in family(o) if solid(k) for c in here(k).bound_box] or [o.matrix_world.translation]
     return Vector(map(min, zip(*pts))), Vector(map(max, zip(*pts)))
 
 
@@ -254,6 +256,49 @@ def do_sculpt(a):
         tree.links.new(paints.outputs["Color"], b.inputs["Base Color"])
     free_place(o)
     pick([o])
+
+
+def moves(o):
+    """Its own animation, or the one of its shape."""
+    keys = getattr(o.data, "shape_keys", None)
+    return [x.animation_data.action for x in (o, keys) if x and x.animation_data and x.animation_data.action]
+
+
+def do_bring(a):
+    """A model from the library (core/src/library.rs), a .glb file: 2 m at its longest, on the ground, playing if it is animated."""
+    sc = bpy.context.scene
+    before, rate = set(bpy.data.objects), (sc.render.fps, sc.render.fps_base)
+    bpy.ops.import_scene.gltf(filepath=a["path"])
+    new = [o for o in bpy.data.objects if o not in before]
+    for o in [o for o in new if o.type in ("CAMERA", "LIGHT")]:
+        new.remove(o)
+        bpy.data.objects.remove(o, do_unlink=True)
+    sc.render.fps, sc.render.fps_base = rate
+    if not any(solid(o) and not o.hide_get() for o in new):
+        raise Problem("the model is empty")
+    root = put_in(None, a["name"])
+    root["ultron_shape"] = "model"
+    for o in new:
+        if o.parent is None:
+            o.parent = root
+    runs = [m.frame_range for o in new for m in moves(o)]
+    if runs:
+        first, last = int(min(r[0] for r in runs)), int(math.ceil(max(r[1] for r in runs)))
+        sc.frame_start, sc.frame_end = max(0, first), max(first + 1, min(last, first + 480))
+        sc.frame_set(sc.frame_start)
+    bpy.context.view_layer.update()
+    low, high = box(root)
+    size = max(high - low)
+    if not 1e-9 < size < 1e12:
+        raise Problem("the model is empty")
+    k = 2 / size
+    root.scale = (k, k, k)
+    root.location = (-(low.x + high.x) / 2 * k, -(low.y + high.y) / 2 * k, -low.z * k)
+    bpy.context.view_layer.update()
+    free_place(root)
+    pick([root])
+    if runs:
+        playing(True)
 
 
 MOTIONS = ("fly", "spin", "bounce", "float", "swim", "walk", "dance", "shake", "sway", "grow", "alive", "none")
@@ -726,7 +771,7 @@ def do_render(a):
 def do_film(a):
     """The animation as a small video."""
     sc = bpy.context.scene
-    if not any(x.animation_data and x.animation_data.action for x in sc.objects):
+    if not any(moves(x) for x in sc.objects):
         raise Problem("nothing moves in the scene yet")
     first, last = sc.frame_start, sc.frame_end
     prepare_render(range(first, last + 1, max(1, (last - first) // 12)))
@@ -799,7 +844,7 @@ def scene():
                          **({"part_of": o.parent.name} if o.parent else {})} for o in objs[-40:]]}
 
 
-ACTIONS = {"add": do_add, "build": do_build, "sculpt": do_sculpt, "motion": do_motion, "paint": do_paint, "change": do_change, "copy": do_copy, "delete": do_delete, "smooth": do_smooth,
+ACTIONS = {"add": do_add, "build": do_build, "sculpt": do_sculpt, "bring": do_bring, "motion": do_motion, "paint": do_paint, "change": do_change, "copy": do_copy, "delete": do_delete, "smooth": do_smooth,
            "modify": do_modify, "animate": do_animate, "scene": do_scene, "view": do_view, "fresh": do_fresh, "render": do_render, "film": do_film,
            "save": do_save, "export": do_export, "undo": do_undo, "redo": do_redo, "info": lambda a: None}
 QUIET = {"info", "undo", "redo", "save", "export", "view", "render", "film"}  # no undo step of their own
