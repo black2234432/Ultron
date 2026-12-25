@@ -121,10 +121,10 @@ pub fn file_name(words: &str) -> String {
 const DREAM: &str = "Lykon/dreamshaper-8/resolve/a7e52b98680b1ba8ff7bce97c7f9f2e2e5337917/unet/diffusion_pytorch_model.fp16.safetensors";
 const HYPER: &str = "ByteDance/Hyper-SD/resolve/bc08d970a87c74c71209491d64e3525845698863/Hyper-SD15-4steps-lora.safetensors";
 const MOTION: &str = "ByteDance/AnimateDiff-Lightning/resolve/027c893eec01df7330f5d4b733bc9485ee02e8b2/animatediff_lightning_2step_diffusers.safetensors";
-/// (where on Hugging Face, the name here until it is made ready, MB)
-const ORIGINALS: [(&str, &str, u64); 3] = [(DREAM, "dream.safetensors", 1640), (HYPER, "hyper.safetensors", 257), (MOTION, "motion.safetensors", 866)];
+/// (where on Hugging Face, the name here until it is made ready, MB, the makers that need it)
+const ORIGINALS: [(&str, &str, u64, &[&str]); 3] = [(DREAM, "dream.safetensors", 1640, &[IMAGE, VIDEO]), (HYPER, "hyper.safetensors", 257, &[IMAGE]), (MOTION, "motion.safetensors", 866, &[VIDEO])];
 /// The two makers: the start of their file names. A new version of their training gets a new number.
-pub const IMAGE: &str = "image-1";
+pub const IMAGE: &str = "image-2";
 pub const VIDEO: &str = "video-1";
 /// The graphs, the recipes for the weights, and what Ultron was trained on (see README).
 const PACK: &[u8] = include_bytes!("../data/pictures.zip");
@@ -134,12 +134,16 @@ pub fn dir(root: &Path) -> PathBuf {
 }
 /// The makers are ready to work.
 pub fn ready(root: &Path) -> bool {
-    [IMAGE, VIDEO].iter().all(|m| dir(root).join(format!("{m}.bin")).is_file())
+    [IMAGE, VIDEO].iter().all(|m| made(root, m))
+}
+fn made(root: &Path, maker: &str) -> bool {
+    dir(root).join(format!("{maker}.bin")).is_file()
 }
 /// What is still to download before the first picture (one download for pictures and videos).
 pub fn missing(root: &Path) -> Vec<Part> {
     let part = |url: String, dest: PathBuf, mb: u64| Part { group: "pictures", label: "my painter (pictures and videos)".into(), url, dest: dest.clone(), mb, kind: Kind::File, done_when: vec![dest] };
-    let mut todo: Vec<Part> = if ready(root) { vec![] } else { ORIGINALS.iter().map(|(url, name, mb)| part(format!("https://huggingface.co/{url}"), dir(root).join(name), *mb)).collect() };
+    let mut todo: Vec<Part> = ORIGINALS.iter().filter(|(.., makers)| makers.iter().any(|m| !made(root, m)))
+        .map(|(url, name, mb, _)| part(format!("https://huggingface.co/{url}"), dir(root).join(name), *mb)).collect();
     todo.extend(sculptor::painter_parts(root));
     todo.retain(|p| !p.done());
     todo
@@ -164,6 +168,12 @@ pub fn prepare(root: &Path, threads: usize, stop: &Stop) -> anyhow::Result<()> {
         }
         if out.is_file() { continue }
         let recipe = String::from_utf8(file(&format!("{maker}.txt"))?)?;
+        // an older version of this maker is no longer used: its place on the disk is needed
+        let kind = maker.split('-').next().unwrap_or(maker);
+        for old in std::fs::read_dir(&dir)?.flatten() {
+            let name = old.file_name().to_string_lossy().into_owned();
+            if name.starts_with(&format!("{kind}-")) && !name.starts_with(&format!("{maker}.")) { let _ = std::fs::remove_file(old.path()); }
+        }
         let mut from = from.iter().map(|f| Tensors::open(&dir.join(f))).collect::<anyhow::Result<Vec<_>>>()?;
         let mut learned: Vec<Learned<Box<dyn ReadSeek>>> = vec![];
         if maker == IMAGE {
@@ -174,7 +184,7 @@ pub fn prepare(root: &Path, threads: usize, stop: &Stop) -> anyhow::Result<()> {
         }
         weights::cook(&recipe, &mut from, &mut learned, &out, threads, &mut |_, _| !stop.now())?;
     }
-    for (_, name, _) in ORIGINALS {
+    for (_, name, ..) in ORIGINALS {
         let _ = std::fs::remove_file(dir.join(name));
     }
     Ok(())
@@ -185,6 +195,20 @@ impl<T: Read + Seek> ReadSeek for T {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_what_is_missing_is_downloaded() {
+        let t = tempfile::tempdir().unwrap();
+        let names = || missing(t.path()).iter().filter_map(|p| p.dest.file_name()?.to_str().map(String::from)).filter(|n| ORIGINALS.iter().any(|o| o.1 == n)).collect::<Vec<_>>();
+        assert_eq!(names(), ["dream.safetensors", "hyper.safetensors", "motion.safetensors"]);
+        std::fs::create_dir_all(dir(t.path())).unwrap();
+        // an older picture maker, and the video maker of today: only the picture maker is made again
+        std::fs::write(dir(t.path()).join("image-1.bin"), "").unwrap();
+        std::fs::write(dir(t.path()).join(format!("{VIDEO}.bin")), "").unwrap();
+        assert_eq!(names(), ["dream.safetensors", "hyper.safetensors"]);
+        std::fs::write(dir(t.path()).join(format!("{IMAGE}.bin")), "").unwrap();
+        assert!(names().is_empty() && ready(t.path()));
+    }
 
     #[test]
     fn what_the_owner_says() {

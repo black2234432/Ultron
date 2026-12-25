@@ -305,6 +305,19 @@ Every model with the words you used, and every photo you give him (for a model, 
 | [AnimateDiff-Lightning](https://huggingface.co/ByteDance/AnimateDiff-Lightning) (ByteDance) | the movement, in 1 or 2 steps | CreativeML OpenRAIL-M |
 | [SDXS-512 DreamShaper](https://huggingface.co/skillsafeai/sdxs-512-dreamshaper-onnx-webgpu) | its reader of words and its decoder, shared with the 3D sculptor | OpenRAIL++ |
 
+**What was trained.** The picture model was trained for 150 steps on requests from
+[open-image-preferences](https://huggingface.co/datasets/data-is-better-together/open-image-preferences-v1) (Apache-2.0),
+with [HPS v2.1](https://huggingface.co/xswu/HPSv2) (Apache-2.0) as the judge. A second judge that took no part in the training,
+[PickScore](https://huggingface.co/yuvalkirstain/PickScore_v1), then compared before and after on requests the model had never seen:
+
+| Test | Before | After | The trained picture wins |
+|---|---|---|---|
+| All 150 steps, full strength (48 requests) | 21.57 | 21.51 | 42 %: not used |
+| Step 50 at a quarter of its strength (152 other requests) | 21.53 | 21.67 (+0.14 +- 0.05) | **65 %: this one is in Ultron** |
+
+At full strength it had learned to please its own judge, with loud colours and too many details. The gain that is left is small but real.
+The video model was **not** trained: it is used as its authors made it.
+
 ## Change the dashboard by asking
 
 - **Without any AI:** colours (red, blue, green, purple, pink, orange, yellow, gold, cyan, white, or `#12ab9f`), hiding and showing cards ("hide the calendar card"), "undo" and "reset the dashboard".
