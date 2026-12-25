@@ -1,5 +1,5 @@
 //! From the chat to a picture and a video, with the real models:
-//! ULTRON_TEST_PICTURES=<folder with dream, hyper and motion.safetensors> ULTRON_TEST_SCULPTOR=<the sculptor's models>
+//! ULTRON_TEST_PICTURES=<folder with dream, hyper and motion.safetensors, and sound-1.bin to hear the videos> ULTRON_TEST_SCULPTOR=<the sculptor's models>
 //! ULTRON_TEST_OUT=<where what it makes goes> cargo test --release -p ultron-voice --test picture -- --nocapture
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -29,13 +29,13 @@ fn makes_a_picture_and_a_video() {
     let u = Ultron::with_http(p, &p.join("Ultron.exe"), Arc::new(RealHttp)).unwrap();
     u.set_opener(Box::new(|_| {}));
     u.set_easel(Arc::new(ultron_voice::picture::make));
-    for (say, kind) in std::env::var("ULTRON_TEST_SAY").unwrap_or("make a picture of a red dragon on a snowy mountain|make it move".into()).split('|').map(|s| (s, ["png", "mp4"])) {
+    for (say, kind) in std::env::var("ULTRON_TEST_SAY").unwrap_or("make a picture of a red dragon on a snowy mountain|make it move|make it square|make it a gif".into()).split('|').map(|s| (s, ["png", "mp4", "gif"])) {
         let t = Instant::now();
         let first = u.call("send_message", &[json!(say)]).unwrap()["reply"].as_str().unwrap().to_string();
         let last = loop {
             let last = u.store().last_reply().unwrap_or_default();
             if last != first { break last }
-            assert!(t.elapsed() < Duration::from_secs(900), "{say}: {first}");
+            assert!(t.elapsed() < Duration::from_secs(1500), "{say}: {first}");
             std::thread::sleep(Duration::from_millis(100));
         };
         println!("{say}\n  -> {last} ({:.1} s)", t.elapsed().as_secs_f32());

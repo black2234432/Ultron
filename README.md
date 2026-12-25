@@ -303,7 +303,7 @@ Every model with the words you used, and every photo you give him (for a model, 
 - **Once, 3.0 GB to download** from Hugging Face, for pictures and videos together. Ultron asks first. He then makes the models ready for this PC, which leaves 2.6 GB on the disk (keep 6 GB free for that moment).
   After that everything happens on your PC: your words and pictures never leave it.
 - **Sound: 1.8 GB more**, once, only if you ask for sound. It leaves 0.7 GB on the disk. From then on videos have sound unless you say "without sound".
-- **How long:** about half a minute to a minute for a picture, @@TIME@@ These are estimates for an 8th generation i5, from tests with that kind of processor imitated on another computer.
+- **How long:** about half a minute to a minute for a picture, about 6 minutes for a 3-second video, about 15 for 10 seconds. These are estimates for an 8th generation i5, from tests with that kind of processor imitated on another computer.
 - **Memory:** 1.5 GB for a picture, 2 GB for a video. With less than 12 GB in the PC the brain sleeps meanwhile and wakes up afterwards.
 - **What works well:** animals, landscapes, portraits, objects. Text in a picture, hands and several people together often come out wrong. In a video fast movement can bend the shapes, and a thing you asked for is sometimes missing: say "another one".
 - **Long videos:** he makes 2 seconds, then goes on from the last frames, again and again. The subject stays the same, but the movement gets calmer with time, and small things (the light, a mountain behind) slowly change.

@@ -216,11 +216,10 @@ fn dream(job: &Job, words: Vec<f32>) -> anyhow::Result<Vec<f32>> {
         }).collect();
         let mut new = turn(&steps(x, &on)?, FRAMES);
         same_looks(&mut new, look, one);
-        for (i, v) in new[..KNOWN * 4 * one].iter().enumerate() {
-            let k = (i / (4 * one) + 1) as f32 / (KNOWN + 1) as f32;
-            all[known + i] = all[known + i] * (1.0 - k) + v * k;
-        }
-        all.extend(&new[KNOWN * 4 * one..]);
+        // it takes over in the middle of the frames both have: a fade would show two pictures at once, and what
+        // `moved` finds between the two makes the change a movement
+        all.truncate(known + KNOWN / 2 * 4 * one);
+        all.extend(&new[KNOWN / 2 * 4 * one..]);
         part += 1;
     }
     all.truncate(n * 4 * one);
