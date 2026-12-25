@@ -282,6 +282,29 @@ Every model with the words you used, and every photo you give him (for a model, 
 - **What it is not:** the AI models themselves aren't retrained (that needs a big graphics card). In a test of 10 things the practised pictures were a little better, mostly by fixing things cut off
   by the edge; your "I like it" matters more. *Forget everything* erases all of it, except the saved `.glb` files.
 
+## Pictures and videos from words
+
+| Say | What happens |
+|---|---|
+| "Make a picture of a castle at sunset", "draw me a fox", "fais-moi une image d'un chat noir" | a 512x512 picture, saved in `data\pictures` and opened |
+| "Make a video of a horse running on a beach", "fais une vidéo d'un robot qui danse" | a 2-second silent video (512x320), saved in `data\videos` and opened |
+| "Make it move", after a picture | that picture comes to life: gentle movement, and the camera comes closer |
+| "Another one", "stop" | the same words again, a different result; cancel |
+
+- **Once, 3.0 GB to download** from Hugging Face, for pictures and videos together. Ultron asks first. He then makes the models ready for this PC, which leaves 2.6 GB on the disk (keep 6 GB free for that moment).
+  After that everything happens on your PC: your words and pictures never leave it.
+- **How long:** about half a minute to a minute for a picture, two to four minutes for a video. These are estimates for an 8th generation i5, from tests with that kind of processor imitated on another computer.
+- **Memory:** 1.5 GB for a picture, 2 GB for a video. With less than 12 GB in the PC the brain sleeps meanwhile and wakes up afterwards.
+- **What works well:** animals, landscapes, portraits, objects. Text in a picture, hands and several people together often come out wrong. In a video fast movement can bend the shapes, and a thing you asked for is sometimes missing: say "another one".
+- **What he refuses:** naked or sexual pictures, and gore.
+
+| Model | Job | Licence |
+|---|---|---|
+| [DreamShaper 8](https://huggingface.co/Lykon/dreamshaper-8) | draws | CreativeML OpenRAIL-M (forbids harmful uses) |
+| [Hyper-SD](https://huggingface.co/ByteDance/Hyper-SD) (ByteDance) | makes it draw in 4 steps instead of 25 | see its page |
+| [AnimateDiff-Lightning](https://huggingface.co/ByteDance/AnimateDiff-Lightning) (ByteDance) | the movement, in 1 or 2 steps | CreativeML OpenRAIL-M |
+| [SDXS-512 DreamShaper](https://huggingface.co/skillsafeai/sdxs-512-dreamshaper-onnx-webgpu) | its reader of words and its decoder, shared with the 3D sculptor | OpenRAIL++ |
+
 ## Change the dashboard by asking
 
 - **Without any AI:** colours (red, blue, green, purple, pink, orange, yellow, gold, cyan, white, or `#12ab9f`), hiding and showing cards ("hide the calendar card"), "undo" and "reset the dashboard".
