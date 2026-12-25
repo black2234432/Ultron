@@ -264,6 +264,22 @@ jobs:
           New-Item -ItemType Directory -Force window-shots | Out-Null
           Copy-Item data\blender\models\sculpt.* window-shots
           Write-Output "most memory used: $([math]::Round($p.PeakWorkingSet64 / 1MB)) MB"
+      # the real painter in the real .exe: download its models, make them ready, then a picture and a video from words
+      - name: A picture and a video from words (release)
+        timeout-minutes: 30
+        working-directory: ${{ github.workspace }}
+        run: |
+          foreach ($what in '--picture', '--video') {
+            $p = Start-Process -PassThru -NoNewWindow -FilePath ultron-rs\target\release\ultron.exe -ArgumentList $what, '"a horse running on a beach"'
+            $done = $p.WaitForExit(840000)
+            Get-Content data\picture-check.txt
+            if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "still running after 14 minutes: stopped"; exit 1 }
+            if (-not (Select-String -Quiet -Path data\picture-check.txt -Pattern '^saved: ')) { exit 1 }
+            Write-Output "most memory used: $([math]::Round($p.PeakWorkingSet64 / 1MB)) MB"
+          }
+          New-Item -ItemType Directory -Force window-shots | Out-Null
+          Copy-Item data\check.png, data\check.mp4 window-shots
+          Remove-Item -Recurse models\pictures
       - name: Never a silent failure (release)
         timeout-minutes: 4
         working-directory: ${{ github.workspace }}

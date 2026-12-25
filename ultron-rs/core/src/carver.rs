@@ -21,7 +21,7 @@ pub(super) struct Carver {
     /// practice stops: the owner is here
     pub pause: Stop,
     /// one at a time at the models: a model for the owner, or practice
-    desk: Mutex<()>,
+    pub(super) desk: Mutex<()>,
 }
 impl Carver {
     pub fn new(root: &Path) -> anyhow::Result<Self> {
@@ -239,6 +239,7 @@ impl Ultron {
             *self.carver.last.lock() = id.map(|id| (now(), id));
         }
         self.shelf.forget();
+        self.easel.forget();
         self.store.log("3d", &format!("3D model: {name}"));
         // into Blender when it is there; else the file is opened by what Windows opens 3D files with
         let raw = link.dir().join("model.mesh");
@@ -316,7 +317,7 @@ impl Ultron {
         Ok(Made { mesh, words, look, old: None })
     }
 
-    fn sculpt_wake(&self, rested: bool) {
+    pub(super) fn sculpt_wake(&self, rested: bool) {
         if rested {
             if let Some(me) = self.me.upgrade() {
                 std::thread::Builder::new().name("brain-load".into()).spawn(move || me.brain.wake()).ok();

@@ -45,6 +45,10 @@ pub fn missing(root: &Path, words: bool) -> Vec<Part> {
                dest: dest.clone(), mb: *mb, kind: Kind::File, done_when: vec![dest] }
     }).filter(|p| !p.done()).collect()
 }
+/// What the maker of pictures shares with the sculptor: the reader of words, and the decoder (picture.rs).
+pub fn painter_parts(root: &Path) -> Vec<Part> {
+    missing(root, true).into_iter().filter(|p| p.url.contains(SDXS) && !p.url.ends_with(PAINTER)).collect()
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Want {

@@ -232,6 +232,27 @@ fn sculpt(root: &Path, what: &str, threads: usize, say: &mut dyn FnMut(&str)) ->
     Ok(())
 }
 
+/// `--picture`, `--video`: one picture or video, timed.
+fn paint(root: &Path, words: &str, video: bool, threads: usize, say: &mut dyn FnMut(&str)) -> Result<(), String> {
+    use ultron_core::{picture, sculptor};
+    if picture::refused(words) {
+        return Err("I won't make that".into());
+    }
+    let t = std::time::Instant::now();
+    let todo = picture::missing(root);
+    ultron_core::setup::run(&todo, &Default::default())?;
+    say(&format!("downloaded: {} files in {:.0} s", todo.len(), t.elapsed().as_secs_f32()));
+    let (t, stop) = (std::time::Instant::now(), sculptor::Stop::default());
+    picture::prepare(root, threads, &stop).map_err(|e| format!("{e:#}"))?;
+    say(&format!("ready: {:.0} s", t.elapsed().as_secs_f32()));
+    let t = std::time::Instant::now();
+    let out = root.join("data").join(if video { "check.mp4" } else { "check.png" });
+    let job = picture::Job { dir: &picture::dir(root), sculptor: &sculptor::dir(root), words: &picture::told(words, video), video, seed: 7, start: None, out: &out, threads, stop: &stop };
+    ultron_voice::picture::make(&job).map_err(|e| format!("{e:#}"))?;
+    say(&format!("saved: {} in {:.0} s, {threads} threads", out.display(), t.elapsed().as_secs_f32()));
+    Ok(())
+}
+
 fn speed_check(root: &Path, core: &Ultron, started: std::time::Instant, say: &mut dyn FnMut(&str)) {
     use ultron_core::specs;
     let here = specs::Specs::detect();
@@ -456,6 +477,23 @@ fn main() {
         }
         return;
     }
+    // `Ultron.exe --picture "a red dragon"`, `--video "a horse running"`: the same for the painter -> data\check.png or .mp4,
+    // and data\picture-check.txt
+    if let Some(i) = args.iter().position(|a| a == "--picture" || a == "--video") {
+        let file = root.join("data").join("picture-check.txt");
+        let _ = std::fs::write(&file, "");
+        let mut say = |line: &str| {
+            println!("{line}");
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&file) {
+                let _ = std::io::Write::write_all(&mut f, format!("{line}\r\n").as_bytes());
+            }
+        };
+        let words = args.get(i + 1).map_or("a red dragon", String::as_str);
+        if let Err(e) = paint(&root, words, args[i] == "--video", core.brain().threads(), &mut say) {
+            say(&format!("no picture: {e}"));
+        }
+        return;
+    }
     // `Ultron.exe --voice-test [--pitch 0.78] [--metal 0.5] [--lang fr] [--text "..."] [--clean] [--compare] [--no-play]`:
     // hear the voice with other settings without starting Ultron (samples in data\voice_samples)
     if args.iter().any(|a| a == "--voice-test") {
@@ -516,6 +554,8 @@ fn main() {
     // 3D models from words and photos (models\sculptor, downloaded the first time, when the owner says yes)
     core.set_sculptor(Arc::new(ultron_voice::sculptor::make));
     core.set_artist(Arc::new(ultron_voice::sculptor::Painter));
+    // pictures and videos from words (models\pictures, downloaded the first time, when the owner says yes)
+    core.set_easel(Arc::new(ultron_voice::picture::make));
     // the deep voice (models\voices\*.onnx: Piper, espeak-ng and ONNX Runtime inside the program)
     core.voice().set_loader(Box::new(ultron_voice::load));
     // the ears: the microphone (listen.device), Whisper (models\whisper), "Ultron" (models\wake), voice ID (models\voiceid)

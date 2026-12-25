@@ -144,6 +144,7 @@ impl Ultron {
         let moves = m.animated || mover.is_some();
         *self.shelf.last.lock() = Some(Shown { at: now(), want, found, i });
         self.carver.last.lock().take();
+        self.easel.forget();
         let mut said = match sent {
             Ok(_) => ts(lang, format!("{credit} is in Blender, sir."), format!("{credit} est dans Blender, monsieur.")),
             Err(blender::Fail::NotFound) => {

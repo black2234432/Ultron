@@ -64,11 +64,11 @@ pub fn make(dir: &Path, from: &Want, picture: &Path, threads: usize, stop: &Stop
     Ok(mesh)
 }
 
-fn e(e: impl std::fmt::Display) -> anyhow::Error {
+pub(crate) fn e(e: impl std::fmt::Display) -> anyhow::Error {
     anyhow!("{e}")
 }
 
-fn run(s: &mut Session, inputs: Vec<(&str, ort::value::DynValue)>, output: &str) -> anyhow::Result<Vec<f32>> {
+pub(crate) fn run(s: &mut Session, inputs: Vec<(&str, ort::value::DynValue)>, output: &str) -> anyhow::Result<Vec<f32>> {
     let inputs: Vec<(String, ort::value::DynValue)> = inputs.into_iter().map(|(n, v)| (n.to_string(), v)).collect();
     let out = s.run(inputs).map_err(e)?;
     Ok(out.get(output).with_context(|| format!("no {output}"))?.try_extract_tensor::<f32>().map_err(e)?.1.to_vec())
@@ -206,7 +206,7 @@ fn edge(im: &RgbaImage) -> f32 {
 }
 
 /// Normal noise (splitmix64 and Box-Muller).
-fn noise(mut seed: u64, n: usize) -> Vec<f32> {
+pub(crate) fn noise(mut seed: u64, n: usize) -> Vec<f32> {
     let mut next = || {
         seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = seed;
@@ -215,6 +215,12 @@ fn noise(mut seed: u64, n: usize) -> Vec<f32> {
         ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
     };
     (0..n).map(|_| ((-2.0 * (1.0 - next()).ln()).sqrt() * (std::f64::consts::TAU * next()).cos()) as f32).collect()
+}
+
+/// Words -> what the painters understand: 77 x 768 numbers.
+pub(crate) fn read(dir: &Path, words: &str, threads: usize) -> anyhow::Result<Vec<f32>> {
+    let ids = tokens(&std::fs::read_to_string(dir.join(VOCAB))?, &std::fs::read_to_string(dir.join(MERGES))?, words)?;
+    run(&mut session(&dir.join(TEXT), threads)?, vec![("input_ids", Tensor::from_array(([1usize, 77], ids)).map_err(e)?.into_dyn())], "last_hidden_state")
 }
 
 /// CLIP's word pieces: 77 numbers.
