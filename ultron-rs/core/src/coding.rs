@@ -21,6 +21,11 @@ pub struct Coding {
     pub(super) since: Mutex<Option<f64>>,
 }
 
+/// Enough memory and cores for it here? (The tests' coding brain is a pretend one: it fits everywhere.)
+fn fits_here() -> bool {
+    cfg!(test) || gemma::fits(&Specs::detect())
+}
+
 impl Ultron {
     fn coder_file(&self) -> PathBuf {
         self.root.join("models").join(FILE)
@@ -51,7 +56,7 @@ impl Ultron {
 
     /// Downloads the coding brain in the background, if it is wanted and not there yet.
     pub fn coder_get(&self, lang: &'static str) {
-        if !self.coder_on() || self.coder_file().is_file() || !gemma::fits(&Specs::detect()) || self.coding.busy.swap(true, Ordering::SeqCst) {
+        if !self.coder_on() || self.coder_file().is_file() || !fits_here() || self.coding.busy.swap(true, Ordering::SeqCst) {
             return;
         }
         let Some(me) = self.me.upgrade() else { return };
@@ -90,7 +95,7 @@ impl Ultron {
         if !coder::asks(text, follows) {
             return None;
         }
-        let coder = Some(self.coder_file()).filter(|f| self.coder_on() && f.is_file() && gemma::fits(&Specs::detect()));
+        let coder = Some(self.coder_file()).filter(|f| self.coder_on() && f.is_file() && fits_here());
         // the owner's code, if it was given to Ultron in Training, and the question is about it
         let files: Vec<_> = if coder::mine(text) { self.teacher.learn.find(text, 3).into_iter().filter(|f| f.own).collect() } else { vec![] };
         let first = coder.is_some() && !self.brain.coding();

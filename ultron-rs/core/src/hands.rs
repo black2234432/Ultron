@@ -782,7 +782,11 @@ mod tests {
         for (app, title) in [("explorer.exe", "Run"), ("explorer.exe", "Exécuter"), ("WindowsTerminal.exe", "x"), ("conhost.exe", "C:\\"), ("regedit.exe", "Registry")] {
             assert!(asks("", typed(0, "calc", false), &view(app, title, vec![item("edit", "Open:")])), "{app}");
         }
-        assert!(asks("", Act::Keys("win+r".into(), keys_of("win+r").unwrap()), &note) && asks("", Act::Keys("delete".into(), vec![0x2E]), &note));
+        // the box that runs any command; on a Mac, the bin and "any program"
+        for k in if cfg!(target_os = "macos") { &["cmd+backspace", "cmd+space", "cmd+q"][..] } else { &["win+r"] } {
+            assert!(asks("", Act::Keys((*k).into(), keys_of(k).unwrap()), &note), "{k}");
+        }
+        assert!(asks("", Act::Keys("delete".into(), vec![0x2E]), &note));
         assert_eq!(check("", &Act::Keys("ctrl+s".into(), keys_of("ctrl+s").unwrap()), &note), Gate::Go);
         let sure = view("explorer.exe", "Delete File", vec![item("text", "Are you sure?"), item("button", "Yes")]);
         assert!(asks("", Act::Click(1, Click::Left), &sure));
