@@ -325,6 +325,6 @@ mod tests {
     fn detects_this_machine() {
         let s = Specs::detect();
         assert!(s.physical_cores >= 1 && s.logical_cores >= s.physical_cores && s.ram_gb > 0.5, "{s:?}");
-        assert_eq!(report(&s, &recommend(&s), Path::new(".")).len(), 6 + MODELS.len());
+        assert_eq!(report(&s, &recommend(&s), Path::new(".")).len(), 7 + MODELS.len());
     }
 }
