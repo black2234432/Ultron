@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# the brain on a graphics card, if the PC has one and it is quicker (needs the Vulkan SDK to build; the Windows build has it)
+card = ["ultron-brain/card"]
+
 [dependencies]
 serde_json = "1.0.157"
 chrono = "0.4"
@@ -21,4 +25,5 @@ wasm-bindgen-cli-support = "=0.2.130"
 
 # choosing the files Ultron learns from
 [target."cfg(windows)".dependencies]
+ultron-setup = { version = "0.1.0", path = "../setup" }  # ultron.exe --uninstall
 rfd = { version = "0.18.0", default-features = false }

@@ -358,10 +358,26 @@ async fn call(app: AppHandle, state: tauri::State<'_, State>, method: String, ar
 }
 
 fn main() {
+    // `Ultron.exe --uninstall [--yes]`: Windows' Settings > Apps > Ultron > Uninstall (Ultron-Setup.exe puts him in that list)
+    #[cfg(windows)]
+    if std::env::args().any(|a| a == "--uninstall") {
+        let dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default();
+        return ultron_setup::uninstall(&dir, std::env::args().any(|a| a == "--yes"));
+    }
+    let args: Vec<String> = std::env::args().collect();
+    // `Ultron.exe --try-card <model> <threads> <context>`: another Ultron tries the brain on the graphics card (brain/src/card.rs)
+    if let Some(i) = args.iter().position(|a| a == "--try-card") {
+        let n = |k: usize, or: usize| args.get(i + k).and_then(|v| v.parse().ok()).unwrap_or(or);
+        let done = ultron_brain::card::try_here(Path::new(args.get(i + 1).map(String::as_str).unwrap_or("")), n(2, 4), n(3, 2048) as u32);
+        if let Err(e) = &done { eprintln!("the card: {e:#}") }
+        std::process::exit(done.is_err() as i32);
+    }
     let root = find_root();
     log_panics(&root);
     failsafe::watch_crashes(&root.join("data").join("ultron.log"), owner_started());
-    let args: Vec<String> = std::env::args().collect();
+    if ultron_core::settings::Settings::load(&root).is_ok_and(|s| !s.bool("brain.card", true)) {
+        ultron_brain::card::ALLOWED.store(false, Ordering::Relaxed);
+    }
     // `Ultron.exe --check-crash`: a crash on purpose, which must end up in data\ultron.log
     if args.iter().any(|a| a == "--check-crash") {
         unsafe { std::ptr::write_volatile(std::hint::black_box(8 as *mut u8), 1) };

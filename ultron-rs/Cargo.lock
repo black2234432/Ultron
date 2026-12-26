@@ -6031,6 +6031,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "ultron-brain",
  "ultron-core",
+ "ultron-setup",
  "ultron-voice",
  "wasm-bindgen-cli-support",
 ]
@@ -6088,6 +6089,15 @@ dependencies = [
  "windows",
  "windows-sys 0.101.0",
  "zip",
+]
+
+[[package]]
+name = "ultron-setup"
+version = "0.1.0"
+dependencies = [
+ "tauri-winres",
+ "tempfile",
+ "windows",
 ]
 
 [[package]]

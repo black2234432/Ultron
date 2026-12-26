@@ -106,9 +106,26 @@ jobs:
         timeout-minutes: 5
         continue-on-error: true
         run: cargo test -p ultron-core --test pc_web -- --ignored --nocapture
+      # for the brain on a graphics card (feature "card"): the compiler of its small programs, and Vulkan's headers
+      - name: Cache the Vulkan SDK
+        uses: actions/cache@v4
+        with:
+          path: C:\VulkanSDK
+          key: vulkan-sdk-1.4.313.2
+      - name: Get the Vulkan SDK
+        timeout-minutes: 10
+        run: |
+          $v = '1.4.313.2'
+          if (-not (Test-Path "C:\VulkanSDK\$v\Bin\glslc.exe")) {
+            curl.exe -sSfL --retry 3 -o "$env:RUNNER_TEMP\vulkan.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+            Start-Process -Wait -FilePath "$env:RUNNER_TEMP\vulkan.exe" -ArgumentList '--accept-licenses --default-answer --confirm-command install'
+          }
+          if (-not (Test-Path "C:\VulkanSDK\$v\Bin\glslc.exe")) { exit 1 }
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$v"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$v\Bin"
       - name: Build ultron.exe (release)
-        timeout-minutes: 40
-        run: cargo build --release -p ultron
+        timeout-minutes: 45
+        run: cargo build --release -p ultron --features card
       # the spec detector on GitHub's machine: what it has and the brain it would pick (data\specs-check.txt)
       - name: The spec detector (release)
         timeout-minutes: 3
@@ -341,6 +358,9 @@ jobs:
           $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
           $needs = & $dumpbin.FullName /dependents package\ultron.exe | Select-String '^\s+(\S+\.dll)$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
           Write-Output "ultron.exe needs: $($needs -join ', ')"
+          # a PC whose graphics driver has no Vulkan must still start him: only loaded when a card is used
+          $all = (& $dumpbin.FullName /dependents package\ultron.exe) -join "`n"
+          if ($all -notmatch '(?s)delay load dependencies:.*vulkan-1\.dll') { Write-Output "vulkan-1.dll isn't loaded late"; exit 1 }
           Get-ChildItem package | Select-Object Name, Length | Format-Table | Out-String | Write-Output
           $missing = $needs | Where-Object { $_ -match '^(vcruntime|msvcp|vcomp|concrt)' -and -not (Test-Path "package\$_") }
           if ($missing) { Write-Output "not in the package: $missing"; exit 1 }
@@ -349,4 +369,66 @@ jobs:
           name: ultron-windows
           path: package
           if-no-files-found: error
-
+      # one double-click: Ultron-Setup.exe holds the package, and needs nothing itself (static runtime)
+      - name: Ultron-Setup.exe
+        timeout-minutes: 10
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          ULTRON_PACKAGE: ${{ github.workspace }}\package
+        run: |
+          cargo build --release -p ultron-setup --target-dir target/setup
+          New-Item -ItemType Directory -Force ..\setup-package | Out-Null
+          Copy-Item target\setup\release\ultron-setup.exe ..\setup-package\Ultron-Setup.exe
+          Get-ChildItem ..\setup-package | Select-Object Name, Length | Format-Table | Out-String | Write-Output
+      # install, start, update a running Ultron with the owner's files in place, uninstall: the owner's files never move
+      - name: Install, update, uninstall
+        timeout-minutes: 6
+        working-directory: ${{ github.workspace }}
+        run: |
+          $setup = "$PWD\setup-package\Ultron-Setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP 'Ultron installed'
+          $log = "$dir\data\ultron.log"
+          $app = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Ultron'
+          $link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Ultron.lnk'
+          function Ran($exe, $what) {
+            $p = Start-Process -PassThru -FilePath $exe -ArgumentList $what
+            if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; Write-Output "$what : still running"; exit 1 }
+            if ($p.ExitCode -ne 0) { Write-Output "$what : code $($p.ExitCode)"; exit 1 }
+          }
+          function Ready { foreach ($i in 1..40) { Start-Sleep 1; if (Select-String -Quiet -Path $log -Pattern 'dashboard ready after' -ErrorAction SilentlyContinue) { return $true } }; return $false }
+          function Same($a, $b) { (Get-FileHash $a).Hash -eq (Get-FileHash $b).Hash }
+          # what the owner has already: his settings (no downloads in this test), a memory, a key, a model
+          foreach ($f in @{ 'config\settings.yaml' = "setup:`n  auto: false`n"; 'data\mine.txt' = 'my memory'; 'secrets\key.txt' = 'my key'; 'models\mine.gguf' = 'my model' }.GetEnumerator()) {
+            New-Item -ItemType Directory -Force (Split-Path "$dir\$($f.Key)") | Out-Null
+            Set-Content -Path "$dir\$($f.Key)" -Value $f.Value
+          }
+          function Mine { ((Get-Content "$dir\data\mine.txt") -eq 'my memory') -and ((Get-Content "$dir\secrets\key.txt") -eq 'my key') -and ((Get-Content "$dir\models\mine.gguf") -eq 'my model') }
+          # a first install: every file, the shortcut, the list of apps, and he starts
+          Ran $setup "--yes --to `"$dir`""
+          foreach ($f in Get-ChildItem package) { if (-not (Same $f.FullName "$dir\$($f.Name)")) { Write-Output "$($f.Name) isn't the same"; exit 1 } }
+          if (-not (Test-Path $link)) { Write-Output "no shortcut on the desktop"; exit 1 }
+          Get-ItemProperty $app | Select-Object DisplayName, DisplayVersion, InstallLocation, UninstallString | Format-List | Out-String | Write-Output
+          if (-not (Ready)) { Write-Output "Ultron didn't start"; Get-Content $log; exit 1 }
+          Write-Output "installed and started"
+          # an update while he runs: found without being told where, closed, replaced, started again
+          $old = Get-Process ultron | Where-Object { $_.Path -eq "$dir\ultron.exe" }
+          if (-not $old) { Write-Output "Ultron isn't running"; exit 1 }
+          Set-Content "$dir\vcomp140.dll" 'an old file'
+          Remove-Item $log
+          Ran $setup '--yes'
+          if (-not $old.HasExited) { Write-Output "the old Ultron is still there"; exit 1 }
+          if (-not (Same package\vcomp140.dll "$dir\vcomp140.dll")) { Write-Output "an old file wasn't replaced"; exit 1 }
+          if (-not (Ready)) { Write-Output "Ultron didn't start after the update"; Get-Content $log; exit 1 }
+          if (-not (Mine)) { Write-Output "the update touched the owner's files"; exit 1 }
+          Write-Output "updated and started, the owner's files are the same"
+          # uninstall: the program goes, the owner's files stay
+          Ran "$dir\ultron.exe" '--uninstall --yes'
+          Start-Sleep 3
+          if ((Test-Path "$dir\ultron.exe") -or (Test-Path $link) -or (Test-Path $app)) { Write-Output "something is left"; Get-ChildItem $dir; exit 1 }
+          if (-not (Mine)) { Write-Output "uninstalling touched the owner's files"; exit 1 }
+          Write-Output "uninstalled, the owner's files are still there"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ultron-Setup
+          path: setup-package
+          if-no-files-found: error

@@ -821,11 +821,11 @@ pub fn gemma_info(g: &Value) {
         bx.set_checked(on); // Ultron turned it off himself: it didn't start
     }
     set_text("#gemmaInfo", &match g.opt_num("percent") {
-        Some(p) => format!("Downloading: {}% of 3.1 GB. The usual brain answers meanwhile.", js_num(p)),
+        Some(p) => format!("Downloading: {}% of 2.6 GB. The usual brain answers meanwhile.", js_num(p)),
         None if on && g.on("using") => "Awake, on this PC. Turn it off to go back to the usual brain.".into(),
         None if on => "Waking up…".into(),
-        None if g.on("downloaded") => "Downloaded. Gemma for everything, not only code, with 0.8 GB more memory.".into(),
-        None => "Gemma for everything, not only code. 3.1 GB to download once, and 0.8 GB more memory.".into(),
+        None if g.on("downloaded") => "Downloaded. Better answers, a little quicker, with 0.7 GB more memory than the usual brain.".into(),
+        None => "Better answers, a little quicker. 2.6 GB to download once, and 0.7 GB more memory than the usual brain.".into(),
     });
 }
 
@@ -836,11 +836,11 @@ pub fn coder_info(c: &Value) {
         bx.set_checked(c.on("on"));
     }
     set_text("#coderInfo", &match c.opt_num("percent") {
-        Some(p) => format!("Downloading: {}% of 3.1 GB. The usual brain writes the code meanwhile.", js_num(p)),
+        Some(p) => format!("Downloading: {}% of 2.6 GB. The usual brain writes the code meanwhile.", js_num(p)),
         None if c.on("using") => "Awake now. The usual brain comes back for your other questions.".into(),
         None if c.on("on") && c.on("downloaded") => "Ready: it writes and fixes your code, on this PC.".into(),
         None if c.on("downloaded") => "Off: the usual brain writes the code.".into(),
-        None => "Writes and fixes your code, on this PC. 3.1 GB, downloaded once at your first coding question.".into(),
+        None => "Writes and fixes your code, on this PC. 2.6 GB, downloaded once at your first coding question.".into(),
     });
 }
 

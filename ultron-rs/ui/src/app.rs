@@ -302,6 +302,7 @@ pub async fn tick() {
 
 /// A timer or reminder went off.
 fn on_event(ev: &Value) {
+    crate::face::about(match ev.str("type").as_str() { "timer_done" | "reminder" => "reminder", "calendar" => "calendar", _ => "" });
     crate::talk::chime();
     crate::talk::toast(&ev.str("text"));
     crate::talk::speak(ev.str("text"), ev.str("lang"));

@@ -1,5 +1,5 @@
 //! Ultron's avatar in the small bar (the dashboard closed): a soft little thing with two eyes, another one for each thing
-//! he does. A ghost waits, a brain thinks, a camera makes your video; one melts into the next.
+//! he does. A ghost waits, a brain thinks, a camera makes your video, a bell rings for your timer; one melts into the next.
 //!
 //! The outlines, where the eyes sit, and how he blinks, looks around and hops come from Open Bot Avatar by Dominik Scholz
 //! (https://github.com/dominikscholz/open-bot-avatar, MIT, see docs/licenses/open-bot-avatar.txt). Drawing them is Ultron's
@@ -18,10 +18,12 @@ use wasm_bindgen::{Clamped, JsCast};
 use web_sys::{CanvasRenderingContext2d as Ctx, HtmlCanvasElement, ImageData, Path2d};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Shape { Ghost, Cat, Shield, Bunny, Chat, Brain, Magnifier, Question, Controller, Camera, Palette, Egg, Book, Rocket, Brush, Cloud, Sprout, Star }
+enum Shape { Ghost, Cat, Shield, Bunny, Chat, Brain, Magnifier, Question, Controller, Camera, Palette, Egg, Book, Rocket, Brush, Cloud, Sprout, Star,
+             Hat, Mug, Bulb, Headphones, Bell, Phone, Calendar, Umbrella, Barbell, Bull }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Doing { Waiting, Dozing, Locked, Listening, Talking, Thinking, Searching, Asking, Pc, Video, Picture, Model, Library, Blender, Design, Download, Learning, Done }
+enum Doing { Waiting, Dozing, Locked, Listening, Talking, Thinking, Searching, Asking, Pc, Video, Picture, Model, Library, Blender, Design, Download, Learning, Done,
+             Coding, Briefing, Home, Music, Ringing, Phoning, Planning, Weather, Waking, Trouble }
 use Doing::*;
 
 /// The outline in a box of 100 by 100, and the eyes: x, y, the distance between them, their size.
@@ -46,6 +48,17 @@ fn outline(s: Shape) -> (&'static str, [f64; 4]) {
         Shape::Cloud => ("M24 76C14 76 9 69 9 61C9 52 15 46 23 45.5C25 33 36 24 49 24C61 24 70 31 73 41C83 41 91 49 91 59C91 69 83 76 74 76Z", [50.0, 54.0, 17.0, 1.15]),
         Shape::Sprout => ("M49.5 19H50.5A3 3 0 0 1 53.5 22V46H46.5V22A3 3 0 0 1 49.5 19ZM49 38C36 41 22.5 36 17.6 23.4A1.4 1.4 0 0 1 18.4 21.6C29 17.5 41.5 21.5 49 34ZM51 30C57 14.5 72 8.5 82.6 11.8A1.4 1.4 0 0 1 83.5 13.4C80.5 27.5 66 35.5 51 34ZM24 44H76A4 4 0 0 1 80 48V54A4 4 0 0 1 76 58H24A4 4 0 0 1 20 54V48A4 4 0 0 1 24 44ZM24 56H76L71 84C70.4 87.5 68 90 64.5 90H35.5C32 90 29.6 87.5 29 84Z", [50.0, 71.0, 16.0, 1.05]),
         Shape::Star => ("M53.7 17.95L62 31.2Q64.1 34.6 68 35.6L83.1 39.3Q89.9 41 85.4 46.4L75.4 58.3Q72.8 61.4 73.1 65.4L74.2 81Q74.7 88 68.2 85.4L53.7 79.5Q50 78 46.3 79.5L31.8 85.4Q25.3 88 25.8 81L26.9 65.4Q27.2 61.4 24.6 58.3L14.6 46.4Q10.1 41 16.9 39.3L32 35.6Q35.9 34.6 38 31.2L46.3 17.95Q50 12 53.7 17.95Z", [50.0, 52.0, 16.0, 1.1]),
+        Shape::Hat => ("M50 72C72 72 92 75 92 80C92 85 72 87 50 87C28 87 8 85 8 80C8 75 28 72 50 72ZM50 14.73C60.78 18.98 67.14 27.15 69.44 38L77.5 76Q78 80 74 80L26 80Q22 80 22.5 76L30.56 38C32.86 27.15 39.22 18.98 50 14.73ZM41.58 19.5C44.5 17.2 47.97 15.34 52 14C62 10.5 72 9 81 11A3.2 3.2 0 0 1 81 17.4C75.5 18.2 67.96 31 69.44 38L64 30L56 22L48 20Z", [50.0, 54.0, 15.0, 1.05]),
+        Shape::Mug => ("M22 20H62C67 20 70 23 70 28V72C70 80 64 86 56 86H28C20 86 14 80 14 72V28C14 23 17 20 22 20ZM68 36C80 34 87 42 87 53C87 64 80 72 68 70ZM69 45L69 61C75.5 62 79 58.5 79 53C79 47.5 76 44 69 45Z", [42.0, 49.0, 16.0, 1.15]),
+        Shape::Bulb => ("M36 72V66C36 60 18 55 18 40A32 32 0 0 1 82 40C82 55 64 60 64 66V72ZM36 68H64V77A4 4 0 0 1 60 81H40A4 4 0 0 1 36 77ZM43 78H57V84A4 4 0 0 1 53 88H47A4 4 0 0 1 43 84Z", [50.0, 40.0, 17.0, 1.2]),
+        Shape::Barbell => ("M12 41H12A4 4 0 0 1 16 45V55A4 4 0 0 1 12 59H12A4 4 0 0 1 8 55V45A4 4 0 0 1 12 41ZM18 29H18A4 4 0 0 1 22 33V67A4 4 0 0 1 18 71H18A4 4 0 0 1 14 67V33A4 4 0 0 1 18 29ZM26 17H26A5 5 0 0 1 31 22V78A5 5 0 0 1 26 83H26A5 5 0 0 1 21 78V22A5 5 0 0 1 26 17ZM38 33H62A10 10 0 0 1 72 43V57A10 10 0 0 1 62 67H38A10 10 0 0 1 28 57V43A10 10 0 0 1 38 33ZM74 17H74A5 5 0 0 1 79 22V78A5 5 0 0 1 74 83H74A5 5 0 0 1 69 78V22A5 5 0 0 1 74 17ZM82 29H82A4 4 0 0 1 86 33V67A4 4 0 0 1 82 71H82A4 4 0 0 1 78 67V33A4 4 0 0 1 82 29ZM88 41H88A4 4 0 0 1 92 45V55A4 4 0 0 1 88 59H88A4 4 0 0 1 84 55V45A4 4 0 0 1 88 41Z", [50.0, 50.0, 15.0, 1.05]),
+        Shape::Bull => ("M40 28L60 28C70 28 76 36 76 48L76 62C76 74 66 84 50 84C34 84 24 74 24 62L24 48C24 36 30 28 40 28ZM32 40C22 38 15 32 15 24C15 18 18 13 22 10C25 8 28 10 27 13C25 18 24 22 28 26C31 29 36 30 42 30ZM58 30C64 30 69 29 72 26C76 22 75 18 73 13C72 10 75 8 78 10C82 13 85 18 85 24C85 32 78 38 68 40ZM29 55C23 56 17 55 12 52C9 50 8 47 10 45C14 41 22 40 28 42ZM72 42C78 40 86 41 90 45C92 47 91 50 88 52C83 55 77 56 71 55Z", [50.0, 52.0, 17.0, 1.15]),
+        // Ultron's own, in the same way
+        Shape::Headphones => ("M50 29A27 27 0 1 1 50 83A27 27 0 1 1 50 29ZM10 50A40 40 0 0 1 90 50L80 50A30 30 0 0 0 20 50ZM14 46H18A7 7 0 0 1 25 53V67A7 7 0 0 1 18 74H14A7 7 0 0 1 7 67V53A7 7 0 0 1 14 46ZM82 46H86A7 7 0 0 1 93 53V67A7 7 0 0 1 86 74H82A7 7 0 0 1 75 67V53A7 7 0 0 1 82 46Z", [50.0, 55.0, 16.0, 1.1]),
+        Shape::Bell => ("M50 9A7 7 0 0 1 57 16L57 18C70 21 78 32 78 46V60L86 69C89 73 87 78 82 78H18C13 78 11 73 14 69L22 60V46C22 32 30 21 43 18L43 16A7 7 0 0 1 50 9ZM39 74H61A11 14 0 0 1 39 74Z", [50.0, 48.0, 17.0, 1.15]),
+        Shape::Phone => ("M34 40H66C74 40 78 46 80 54L86 78C87 84 84 88 78 88H22C16 88 13 84 14 78L20 54C22 46 26 40 34 40ZM20 14H80A12 12 0 0 1 92 26V33A6 6 0 0 1 86 39H76A6 6 0 0 1 70 33H30A6 6 0 0 1 24 39H14A6 6 0 0 1 8 33V26A12 12 0 0 1 20 14ZM39 28H61V46H39Z", [50.0, 64.0, 18.0, 1.1]),
+        Shape::Calendar => ("M24 20H76A10 10 0 0 1 86 30V76A10 10 0 0 1 76 86H24A10 10 0 0 1 14 76V30A10 10 0 0 1 24 20ZM32 7A6 6 0 0 1 38 13V26H26V13A6 6 0 0 1 32 7ZM68 7A6 6 0 0 1 74 13V26H62V13A6 6 0 0 1 68 7Z", [50.0, 52.0, 18.0, 1.2]),
+        Shape::Umbrella => ("M50 10A42 42 0 0 1 92 52C92 57 87 57 84 54C79 49 73 49 69 54C66 57 58 57 55 54V78A13 13 0 0 1 29 78A5 5 0 0 1 39 78A3 3 0 0 0 45 78V54C42 57 34 57 31 54C27 49 21 49 16 54C13 57 8 57 8 52A42 42 0 0 1 50 10Z", [50.0, 35.0, 17.0, 1.1]),
     }
 }
 
@@ -69,6 +82,16 @@ fn shape(d: Doing) -> Shape {
         Download => Shape::Cloud,
         Learning => Shape::Sprout,
         Done => Shape::Star,
+        Coding => Shape::Hat,
+        Briefing => Shape::Mug,
+        Home => Shape::Bulb,
+        Music => Shape::Headphones,
+        Ringing => Shape::Bell,
+        Phoning => Shape::Phone,
+        Planning => Shape::Calendar,
+        Weather => Shape::Umbrella,
+        Waking => Shape::Barbell,
+        Trouble => Shape::Bull,
     }
 }
 
@@ -161,6 +184,23 @@ fn pose(d: Doing, t: f64, age: f64, level: f64) -> Pose {
         Learning => Pose { yaw: 0.2 * wave(4.0, 0.0), roll: 0.09 * wave(2.0, 0.0), sy: 1.0 + 0.05 * wave(2.0, 0.0), look: (0.3 * wave(2.0, 0.0), -0.3), ..rest },
         // one whole turn, then happy hops
         Done => { let (air, land) = hop(0.92); Pose { yaw: -0.1 - TAU * (1.0 - smooth(age / 1.1)), roll: 0.08 * wave(1.84, 0.0), lift: -6.0 * air, sy: 1.0 - 0.1 * land, sx: 1.0 + 0.08 * land, arc: 1.0, open: 1.0, look: (0.0, 0.0), ..rest } }
+        // spells: the hat nods over the lines he writes
+        Coding => Pose { yaw: 0.22 * wave(3.4, 0.0), roll: 0.1 * wave(1.7, 0.0), pitch: 0.28, lift: 1.2 * wave(0.85, 0.0), ..busy },
+        // a sip every four seconds
+        Briefing => { let sip = smooth((age % 4.0 - 1.6) / 0.5) * (1.0 - smooth((age % 4.0 - 3.0) / 0.5)); Pose { roll: -0.24 * sip, lift: -3.0 * sip, arc: if sip > 0.5 { 1.0 } else { 0.0 }, ..rest } }
+        // on, off, on
+        Home => { let (air, land) = hop(1.6); Pose { yaw: 0.2 * wave(3.2, 0.0), lift: -4.0 * air, sy: 1.0 + 0.05 * air - 0.07 * land, sx: 1.0 + 0.04 * air + 0.05 * land, ..rest } }
+        // in time, eyes closed now and then
+        Music => { let (air, land) = hop(0.56); Pose { yaw: 0.25 * wave(4.48, 0.0), roll: 0.14 * wave(1.12, 0.0), lift: -2.5 * air, sy: 1.0 - 0.06 * land, sx: 1.0 + 0.05 * land, arc: if t % 9.0 > 5.0 { 1.0 } else { 0.0 }, look: (0.0, 0.0), ..rest } }
+        Ringing => { let on = if age % 1.6 < 1.0 { 1.0 } else { 0.25 }; Pose { yaw: -0.1, roll: 0.24 * on * wave(0.25, 0.0), lift: -2.0 * on, look: (0.0, 0.0), open: 1.0, ..rest } }
+        Phoning => { let on = if age % 2.0 < 1.1 { 1.0 } else { 0.0 }; Pose { yaw: 0.15 * wave(3.0, 0.0), roll: 0.07 * on * wave(0.17, 0.0), lift: -2.5 * on, ..rest } }
+        // down the days of the week
+        Planning => Pose { yaw: 0.12 * wave(4.0, 0.0), pitch: 0.2 + 0.1 * wave(2.0, 0.0), roll: 0.04 * wave(4.0, 1.0), look: (((t * 0.8).fract() * 7.0).floor() / 3.0 - 1.0, 0.1), ..rest },
+        // in the wind
+        Weather => Pose { yaw: 0.3 * wave(3.7, 0.0), roll: 0.13 * wave(2.9, 0.0) + 0.06 * wave(1.1, 1.0), lift: -2.0 + 2.0 * wave(2.9, 1.0), look: (0.3 * wave(3.7, 0.0), -0.7), ..rest },
+        // up with an effort, down
+        Waking => { let up = smooth(age % 2.4 / 1.1) * (1.0 - smooth((age % 2.4 - 1.7) / 0.5)); Pose { yaw: -0.12, roll: 0.03 * up * wave(0.16, 0.0), lift: 3.0 - 8.0 * up, sy: 0.94 + 0.08 * up, sx: 1.05 - 0.06 * up, look: (0.0, -0.4 * up), open: 1.0 - 0.45 * up, ..rest } }
+        Trouble => Pose { yaw: 0.4 * wave(1.3, 0.0) * if age % 3.0 < 1.3 { 1.0 } else { 0.0 }, pitch: 0.3, look: (0.0, 0.5), ..rest },
     }
 }
 
@@ -368,8 +408,32 @@ fn paint(out: &mut [u8], side: usize, f: &[f32], fur: &[f32], eyes: [f64; 4], p:
 thread_local! {
     /// until when he is glad that a job is finished
     static DONE: Cell<f64> = const { Cell::new(0.0) };
+    /// what he has just talked about, and until when it shows
+    static ABOUT: Cell<Option<(Doing, f64)>> = const { Cell::new(None) };
     /// the long job he is on
     static JOB: Cell<Option<Doing>> = const { Cell::new(None) };
+}
+
+/// What an answer is about, from its action ("weather", "timer finished", "calendar read"...).
+fn topic(action: &str) -> Option<Doing> {
+    let has = |words: &[&str]| words.iter().any(|w| action.contains(w));
+    Some(match action {
+        "" | "locked" => return None,
+        a if a.starts_with("code") => Coding,
+        a if a.starts_with("home") => Home,
+        _ if has(&["weather"]) => Weather,
+        _ if has(&["briefing"]) => Briefing,
+        _ if has(&["calendar"]) => Planning,
+        _ if has(&["timer", "reminder"]) => Ringing,
+        _ if has(&["phone"]) => Phoning,
+        _ if has(&["playing", "playlist", "Spotify", "♥", "♫", "music", "song"]) => Music,
+        _ => return None,
+    })
+}
+
+/// He has just answered: the avatar of what it is about, while he says it and a few seconds more.
+pub fn about(action: &str) {
+    ABOUT.set(topic(action).map(|d| (d, perf_now() + 6000.0)));
 }
 
 /// A long job, and what the bar says about it.
@@ -382,6 +446,7 @@ fn told(w: &Value) -> Option<(Doing, String)> {
         "blender" => (Blender, "Working in Blender"),
         "design" => (Design, "Changing the dashboard"),
         "learning" => (Learning, "Learning"),
+        "coding" => (Coding, "Writing your code"),
         "download" => return Some((Download, match w.opt_num("percent") { Some(p) => format!("Downloading… {}%", p.round()), None => "Downloading…".into() })),
         _ => return None,
     };
@@ -391,7 +456,8 @@ fn told(w: &Value) -> Option<(Doing, String)> {
 /// The refresh every second: is he on a long job?
 pub fn work(s: &Value) {
     let job = told(s.at("working")).or_else(|| s.at("training").on("on").then(|| (Learning, "Learning…".into())));
-    let was = body_has("working");
+    // code is written while you wait for the answer: nothing to celebrate afterwards
+    let was = body_has("working") && JOB.get() != Some(Coding);
     body_toggle("working", job.is_some());
     set_text("#barWork", job.as_ref().map_or("", |j| &j.1));
     if was && job.is_none() && !s.on("locked") {
@@ -403,14 +469,21 @@ pub fn work(s: &Value) {
 fn doing(now: f64) -> Doing {
     let state = app().state.borrow();
     if app().listening.get() || body_has("listening") { Listening }
-    else if body_has("speaking") { Talking }
+    else if body_has("speaking") {
+        // the avatar of what he talks about moves its mouth
+        match ABOUT.get() { Some((d, _)) => { ABOUT.set(Some((d, now + 2500.0))); d } None => Talking }
+    }
     else if state.on("locked") { Locked }
     else if body_has("hands-ask") { Asking }
     else if body_has("searching") { Searching }
-    else if body_has("thinking") || body_has("understanding") { Thinking }
+    else if body_has("thinking") || body_has("understanding") { if JOB.get() == Some(Coding) { Coding } else { Thinking } }
     else if body_has("hands") { Pc }
     else if let Some(job) = JOB.get() { job }
+    else if let Some((d, _)) = ABOUT.get().filter(|(_, until)| now < *until) { d }
     else if now < DONE.get() { Done }
+    else if state.at("brain").str("status") == "error" { Trouble }
+    else if state.at("brain").str("status") == "loading" { Waking }
+    else if state.at("music").on("playing") { Music }
     else { Waiting }
 }
 
@@ -453,7 +526,8 @@ impl Face {
         let mut what = doing(now);
         if what == Waiting && (self.doing == Dozing || (self.doing == Waiting && now - self.since > DOZE)) { what = Dozing }
         let melting = now - self.changed < MELT + 60.0;
-        let quiet = matches!(what, Waiting | Dozing | Locked) && !melting;
+        // music can play for hours: he dances at half the speed too
+        let quiet = matches!(what, Waiting | Dozing | Locked | Music) && !melting;
         // "reduce motion": he only changes with what he does
         let still = still();
         if still && what == self.doing && self.last > 0.0 { return }
@@ -487,7 +561,7 @@ impl Face {
             self.pose = Pose { open: 1.0, yaw: -0.28, ..pose(what, 0.0, 9.0, 0.4) };
             self.eyes = eyes;
         } else {
-            let to = pose(what, t, age, level);
+            let to = pose(if body_has("speaking") && what != Listening { Talking } else { what }, t, age, level);
             // a blink and a whole turn are too quick to follow
             self.pose = Pose { open: to.open, yaw: if what == Done { to.yaw } else { self.pose.towards(to, ease).yaw }, ..self.pose.towards(to, ease) };
             for (a, b) in self.eyes.iter_mut().zip(eyes) { *a += (b - *a) * ease }
@@ -518,7 +592,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const ALL: [Doing; 18] = [Waiting, Dozing, Locked, Listening, Talking, Thinking, Searching, Asking, Pc, Video, Picture, Model, Library, Blender, Design, Download, Learning, Done];
+    const ALL: [Doing; 28] = [Coding, Briefing, Home, Music, Ringing, Phoning, Planning, Weather, Waking, Trouble, Waiting, Dozing, Locked, Listening, Talking, Thinking, Searching, Asking, Pc, Video, Picture, Model, Library, Blender, Design, Download, Learning, Done];
 
     #[test]
     fn what_the_bar_says() {
@@ -527,6 +601,16 @@ mod tests {
         assert_eq!(told(&json!({"what": "download", "percent": null})).unwrap().1, "Downloading…");
         assert_eq!(told(&json!({"what": "design"})).unwrap().1, "Changing the dashboard…");
         assert!(told(&Value::Null).is_none());
+        assert_eq!(told(&json!({"what": "coding", "seconds": 4.0})).unwrap().0, Coding);
+    }
+
+    #[test]
+    fn what_he_talks_about() {
+        for (action, d) in [("weather", Weather), ("briefing", Briefing), ("calendar read", Planning), ("timer finished", Ringing), ("reminder", Ringing), ("sent to phone", Phoning),
+                            ("now playing", Music), ("playlist", Music), ("♥ saved", Music), ("home", Home), ("code · from your files", Coding)] {
+            assert_eq!(topic(action), Some(d), "{action}");
+        }
+        for action in ["", "locked", "dashboard", "memory saved", "from my studies"] { assert_eq!(topic(action), None, "{action}") }
     }
 
     #[test]

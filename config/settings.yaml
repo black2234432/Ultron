@@ -21,6 +21,9 @@ brain:
   # Rust version: pick the brain, threads and context that fit this PC (ultron.exe --check-specs shows the choice).
   # false = use exactly model_file, threads and context above.
   auto: true
+  # A graphics card with memory of its own (NVIDIA, AMD, Intel Arc) runs the brain if it is quicker than the processor.
+  # Ultron tries it once, apart, and keeps the best (ultron.exe --check says which). false = never.
+  card: true
 
 ai:
   # Who answers, in this order. ChatGPT first; when its credit runs out (or its key is refused, or it's busy),

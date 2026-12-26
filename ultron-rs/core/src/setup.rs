@@ -6,6 +6,7 @@
 use crate::specs::{self, Plan, Specs};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,6 +21,8 @@ pub const SPK_NAME: &str = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx";
 pub enum Kind {
     /// saved as `dest`
     File,
+    /// the same, and only if its SHA-256 is this one
+    Checked(&'static str),
     /// only these bytes of it (from, up to), saved as `dest`
     Piece(u64, u64),
     /// a .tar.bz2 unpacked into `dest` (a folder), flat, keeping only the names that end with one of these
@@ -74,18 +77,23 @@ pub fn extra_voices(root: &Path) -> Vec<Part> {
     EXTRA_VOICES.iter().flat_map(|n| voice_parts(&models, n, &format!("the voice {n}"))).filter(|p| !p.done()).collect()
 }
 
+/// The files of a brain.
+pub fn brain_parts(models: &Path, m: &specs::Model) -> Vec<Part> {
+    let per = ((m.size_gb * 1024.0) as u64 / m.parts.len() as u64).max(1);
+    let files = m.parts.iter().map(|p| (*p, *p, per)).chain(m.extra.iter().map(|(from, here)| (*from, *here, 57)));
+    files.enumerate().map(|(i, (from, here, mb))| {
+        let dest = models.join(here);
+        Part { group: "brain", label: format!("my brain ({})", m.label), url: format!("{HF}/{}/resolve/{}/{from}", m.repo, m.rev),
+               dest: dest.clone(), mb, kind: m.sha256.get(i).map_or(Kind::File, |s| Kind::Checked(s)), done_when: vec![dest] }
+    }).collect()
+}
+
 /// Everything Ultron can use, for this PC and these settings (done or not).
 pub fn parts(root: &Path, settings: &crate::settings::Settings, plan: &Plan) -> Vec<Part> {
     let models = root.join("models");
     let mut out = vec![];
     // the brain: the one that fits this PC (a model of your own named in settings is never replaced)
-    let m = plan.model;
-    let per = ((m.size_gb * 1024.0) as u64 / m.parts.len() as u64).max(1);
-    for p in m.parts {
-        let dest = models.join(p);
-        out.push(Part { group: "brain", label: format!("my brain ({})", m.label), url: format!("{HF}/{}/resolve/main/{p}", m.repo),
-                        dest: dest.clone(), mb: per, kind: Kind::File, done_when: vec![dest] });
-    }
+    out.extend(brain_parts(&models, plan.model));
     // the voices
     for (lang, default) in [("en", "en_GB-alan-medium.onnx"), ("fr", "fr_FR-tom-medium.onnx")] {
         let file = settings.str(&format!("voice.{lang}"), default);
@@ -120,6 +128,17 @@ pub fn missing(root: &Path, settings: &crate::settings::Settings, plan: &Plan) -
 }
 
 pub const STOPPED: &str = "stopped";
+pub const DAMAGED: &str = "the file arrived damaged";
+
+fn sha256(path: &Path) -> std::io::Result<String> {
+    let (mut f, mut h, mut buf) = (std::fs::File::open(path)?, Sha256::new(), vec![0u8; 1 << 20]);
+    loop {
+        match f.read(&mut buf)? {
+            0 => return Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect()),
+            n => h.update(&buf[..n]),
+        }
+    }
+}
 
 type Hook = Box<dyn Fn(&Value) + Send + Sync>;
 
@@ -156,7 +175,7 @@ fn client() -> Result<reqwest::blocking::Client, String> {
 pub fn fetch(part: &Part, tick: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), String> {
     let name = part.dest.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let tmp = match part.kind {
-        Kind::File | Kind::Piece(..) => part.dest.with_file_name(format!("{name}.part")),
+        Kind::File | Kind::Checked(_) | Kind::Piece(..) => part.dest.with_file_name(format!("{name}.part")),
         Kind::TarBz2(_) => part.dest.with_file_name(format!("{name}.tar.bz2.part")),
     };
     if let Some(d) = tmp.parent() {
@@ -201,6 +220,13 @@ pub fn fetch(part: &Part, tick: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), 
         return Err("download cut off".into());
     }
     match &part.kind {
+        Kind::Checked(sha) => {
+            if sha256(&tmp).map_err(|e| e.to_string())? != *sha {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(DAMAGED.into());
+            }
+            std::fs::rename(&tmp, &part.dest).map_err(|e| e.to_string())?
+        }
         Kind::File | Kind::Piece(..) => std::fs::rename(&tmp, &part.dest).map_err(|e| e.to_string())?,
         Kind::TarBz2(keep) => {
             unpack(&tmp, &part.dest, keep)?;
@@ -361,6 +387,10 @@ pub fn health(root: &Path, settings: &crate::settings::Settings, s: &Specs, plan
     let (using, note) = specs::pick_model(&root.join("models"), &configured, plan);
     out.push(format!("brain: {} ({})", using, ok(root.join("models").join(&using).is_file())));
     out.push(format!("  best for this PC: {} ({})", plan.model.label, plan.why));
+    out.push(match specs::card() {
+        Some(c) => format!("graphics card: {} ({:.1} GB of its own): {}", c.name, c.gb, specs::card_says(&root.join("models").join(&using))),
+        None => "graphics card: none with memory of its own (the processor does the work)".into(),
+    });
     // who answers: ChatGPT, then Claude, then this PC (nothing is sent: this only reads the saved keys)
     let clouds = crate::cloud::Clouds::new(root, &serde_json::to_value(settings.get("ai")).unwrap_or(Value::Null), Arc::new(crate::net::RealHttp));
     let order: Vec<String> = clouds.status().as_array().map(|a| a.iter().map(|v| {
@@ -434,7 +464,8 @@ mod tests {
         let todo = missing(dir.path(), &s, &laptop());
         let urls: Vec<&str> = todo.iter().map(|p| p.url.as_str()).collect();
         assert_eq!(urls, vec![
-            "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF/resolve/66a399f68ddd113b06dff02fca9523e55465d11d/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf",
+            "https://huggingface.co/unsloth/gemma-4-E2B-it-qat-GGUF/resolve/66a399f68ddd113b06dff02fca9523e55465d11d/mtp-gemma-4-E2B-it.gguf",
             "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx",
             "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx.json",
             "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/tom/medium/fr_FR-tom-medium.onnx",
@@ -499,7 +530,7 @@ mod tests {
         let sp = Specs::detect();
         let lines = health(dir.path(), &s, &sp, &plan);
         assert!(lines.iter().any(|l| l.starts_with("brain: qwen2.5-3b-instruct-q4_k_m.gguf (MISSING)")), "{lines:?}");
-        assert!(lines.iter().any(|l| l.starts_with("downloads: 8 missing")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("downloads: 9 missing")), "{lines:?}");
         assert!(lines.iter().any(|l| l.starts_with("Spotify: not connected: no Client ID yet")));
         std::fs::create_dir_all(dir.path().join("secrets")).unwrap();
         std::fs::write(dir.path().join("secrets/spotify.json"), r#"{"client_id": "abc"}"#).unwrap();

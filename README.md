@@ -6,8 +6,13 @@ A private voice assistant for Windows, in red and black liquid glass. It speaks 
 
 ## Install (once)
 
-1. On GitHub, open **Actions** → *Windows build and tests* → the latest green run → download **ultron-windows**. Unzip it: you get **`ultron.exe`** and a few Microsoft `.dll` files it needs to start.
-2. Put them all together in a folder of their own, for example **`C:\Ultron`**, and double-click `ultron.exe`. (Updating? Close Ultron first, then replace the files; keep `data`, `config`, `models` and `secrets`.) If Windows says a file such as `VCRUNTIME140.dll` is missing, see [Troubleshooting](#troubleshooting). Ultron downloads what it needs by itself (the AI brain that fits your PC, its voices, speech recognition, the wake word and voice ID, about 3 GB) and tells you in the chat how far it is. You can talk to it meanwhile.
+1. On GitHub, open **Actions** → *Windows build and tests* → the latest green run → download **Ultron-Setup** and unzip it: there is one file, **`Ultron-Setup.exe`**.
+2. **Double-click it** and say Yes. Windows may show a blue "Windows protected your PC" window, because the file has no paid signature: click **More info**, then **Run anyway**.
+   - *First time:* Ultron goes into `C:\Ultron`, with an icon on the desktop and in the Start menu, and starts.
+   - *Update:* the same double-click. It finds the Ultron you have, closes him, replaces only his program and starts him again. Your conversations, memories, settings, keys and models stay. If something goes wrong, the old version is put back.
+   - *Remove him:* Windows Settings → Apps → Ultron → Uninstall. It asks before touching anything that is yours.
+
+   Ultron downloads what he needs by himself (the AI brain that fits your PC, his voices, speech recognition, the wake word and voice ID, about 3.5 GB) and tells you in the chat how far he is. You can talk to him meanwhile. Prefer no installer? **ultron-windows**, on the same page, has the files alone: put them in a folder of their own and start `ultron.exe`.
 3. *(Optional)* To start Ultron with Windows, click the **⚙** gear at the top of the dashboard and turn on **Start with Windows**.
 
 A double-click opens the whole dashboard. When Ultron starts with Windows, he is a small bar at the top of the screen: click it. If he can't start, a message window says why.
@@ -39,8 +44,12 @@ Ultron runs only once: if it already started with Windows, double-clicking `ultr
 | making a video / a picture / a 3D model | a camera / a palette / an egg |
 | in his 3D library / in Blender / changing the dashboard | a book / a rocket / a paint brush |
 | downloading / learning / finished | a cloud / a sprout / a happy star |
+| playing music / writing your code / telling you the day's news | headphones / a wizard's hat / a mug |
+| ringing for a timer or a reminder / answering your phone / in your calendar | a bell / a phone / a calendar |
+| telling you the weather / at work in your home | an umbrella / a light bulb |
+| waking his brain up / stopped by a problem | a barbell / a cross little bull |
 
-During a long job the bar also says what it is and for how long. With "reduce motion" on in Windows, the avatar stays still. The shapes and movements come from [Open Bot Avatar](https://github.com/dominikscholz/open-bot-avatar) by Dominik Scholz ([MIT](docs/licenses/open-bot-avatar.txt)); drawing them is Ultron's own Rust.
+During a long job the bar also says what it is and for how long. With "reduce motion" on in Windows, the avatar stays still. The shapes and movements come from [Open Bot Avatar](https://github.com/dominikscholz/open-bot-avatar) by Dominik Scholz ([MIT](docs/licenses/open-bot-avatar.txt)); the headphones, bell, phone, calendar and umbrella are Ultron's own, and so is the Rust that draws them all.
 
 ### Things you can type (French or English)
 
@@ -139,25 +148,28 @@ messages go to that company to get the answer.
 **"Local only" is on when you install Ultron** (Settings, first line): no online AI is asked anything, even with a key saved. Turn it off to use
 your keys. Questions about your own files are always answered on this laptop, whatever this setting says.
 
-## Gemma for everything (optional)
+## The brain on this PC
 
-Settings → **Gemma brain**. Ultron already uses Gemma for code (below). Turn this on to use it for everything (3.1 GB from Hugging Face, downloaded once for both). Turn it off and his usual brain is back in a few seconds.
-Both run only on this laptop: nothing you say leaves it.
+With 8 GB of memory or more, Ultron thinks with **Gemma 4 E2B**, in the version Google trained to be small (2.6 GB, downloaded once from Hugging Face). A second, tiny brain guesses the next words and Gemma only checks them: the answers are the same, sooner. A smaller PC gets Qwen2.5.
+If you had the Qwen brain, it keeps answering until the new one is there. Both run only on this laptop: nothing you say leaves it.
 
-| | Usual brain (Qwen2.5 3B) | Gemma 4 E2B |
+| Measured on the same 4 processor cores | Before (Qwen2.5 3B) | Now (Gemma 4 E2B with its helper) |
 |---|---|---|
 | Ultron's own exam (136 questions) | about 86% | about 94% |
-| Memory while awake | about 3.6 GB | about 4.4 GB |
+| Words written per second | 8.4 | about 10 |
+| Memory while awake | about 3.6 GB | about 4.3 GB |
 
-Gemma translates, sums up and reads your files better. It needs 8 GB of memory: if the PC gets slow, close the browser or go back to the usual brain.
-To get the space back, turn **Gemma brain** and **Coding brain** off and delete `models\gemma-4-E2B-it-Q4_K_M.gguf`.
+**A graphics card with memory of its own** (an NVIDIA GeForce, an AMD Radeon, 4 GB or more for Gemma) can run the brain several times quicker. Ultron looks for one by himself. The first time, he tries it apart from himself for a minute or two, so a bad driver can't close him, and uses it only if it is clearly quicker. `ultron.exe --check` says what he found. The graphics inside an Intel processor (UHD 620) borrow the PC's own memory: the processor stays quicker, so they aren't used. To never use the card: `card: false` under `brain:` in `config\settings.yaml`.
+
+If the PC gets slow, close the browser, or turn off Settings → **Gemma brain**: the lighter one is back in a few seconds (downloaded first if you never had it).
+An older `models\gemma-4-E2B-it-Q4_K_M.gguf` (3.1 GB) isn't used any more: you can delete it.
 
 ## Coding
 
 Ask in your own words, by voice, typing or phone: "Write a Rust function that...", "Corrige ce code : ...", "make me a web page with...". Then go on: "make it faster", "ajoute des commentaires", "continue".
 The code appears in a box with a **Copy** button; he says the explanation aloud, never the code.
 
-- **Coding brain** (Settings → **Coding brain**, on by default): Gemma 4 E2B, the best at code of the small brains I tried, better than one made only for code. Ultron downloads it once, at your first coding question (3.1 GB), and uses it only for code: his usual brain comes back for everything else. Changing places takes some seconds, because 8 GB of memory has no room for both.
+- **Coding brain** (Settings → **Coding brain**, on by default): Gemma 4 E2B, the best at code of the small brains I tried, better than one made only for code. On an 8 GB PC it is also his main brain, so he starts at once. If you turned **Gemma brain** off, he downloads it at your first coding question (2.6 GB) and uses it only for code; changing places takes some seconds, because 8 GB of memory has no room for both.
 - **He learns your code**: add your files in the **Training** panel (`.rs`, `.py`, `.js`, `.html`...). Then "in my project, what does `load_all` do?" is answered from them, and only by the brain on this PC.
 - **He checks before he shows you**: if Rust, Python or Node.js is installed on the PC, its compiler reads the code (without running it), and Ultron corrects what it refuses.
 - With **Local only** on (the default), it all stays on this laptop. Try the code yourself before you trust it: it can still be wrong, above all long programs.

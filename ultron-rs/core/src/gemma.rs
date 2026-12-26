@@ -1,15 +1,13 @@
-//! The optional brain (Settings > Gemma): Gemma 4 E2B, Apache 2.0. It scored better than the usual one in the exam
-//! (brain/tests/exam.rs), and it writes the best code (coding.rs), but it takes about 0.8 GB more memory, so the owner chooses. Turned on: downloaded once, checked,
-//! then used. Turned off: the usual brain is back; the file stays, for the next time. It runs on this PC like the other.
+//! The main brain of an 8 GB PC (Settings > Gemma brain): Gemma 4 E2B, Apache 2.0. Google trained it to work in 4 bits, and a small
+//! helper guesses the next words for it to check (brain/src/lib.rs): better answers than the 3B in the exams, and quicker.
+//! A PC that has another brain keeps it until this one is downloaded and checked. Turned off, or if it doesn't start:
+//! the best of the other brains is back. The files stay. It runs on this PC, like the others.
 use super::*;
-use crate::setup::{Kind, Part};
-use sha2::{Digest, Sha256};
-use std::io::Read;
+use crate::setup::Part;
 
-pub const FILE: &str = "gemma-4-E2B-it-Q4_K_M.gguf";
-/// This exact file, always the same: a fixed version, and its fingerprint.
-pub const URL: &str = "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q4_K_M.gguf";
-pub const SHA256: &str = "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8";
+pub const FILE: &str = "gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf";
+/// The one before (3.1 GB), which nothing uses any more.
+const BEFORE: &str = "gemma-4-E2B-it-Q4_K_M.gguf";
 /// Set while it wakes up: still there at the next start means Ultron was closed, or fell, in the middle.
 const TRYING: &str = "gemma_trying";
 
@@ -30,51 +28,45 @@ pub fn at_start(root: &Path, prefs: &Prefs) -> bool {
     if prefs.get_bool(TRYING) {
         prefs.mark("gemma", json!(false));
     }
-    prefs.get_bool("gemma") && root.join("models").join(FILE).is_file()
+    prefs.get_bool("gemma") && files(root).iter().all(Part::done)
 }
 
-fn sha256(path: &Path) -> std::io::Result<String> {
-    let (mut f, mut h, mut buf) = (std::fs::File::open(path)?, Sha256::new(), vec![0u8; 1 << 20]);
-    loop {
-        match f.read(&mut buf)? {
-            0 => return Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect()),
-            n => h.update(&buf[..n]),
-        }
-    }
+pub fn files(root: &Path) -> Vec<Part> {
+    specs::MODELS.iter().filter(|m| m.key == specs::GEMMA).flat_map(|m| setup::brain_parts(&root.join("models"), m)).collect()
 }
 
-/// Downloads the file next to its place, and puts it there only if it is the right one.
-pub fn download(models: &Path, url: &str, sha: &str, tick: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), String> {
-    // the coding brain (coding.rs) is the same file: one download at a time, and the second finds it there
+/// Downloads what isn't there yet; a file is only used if it is the right one.
+pub fn download(files: &[Part], tick: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), String> {
+    // the coding brain (coding.rs) is the same one: one download at a time, and the second finds it there
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock();
-    if models.join(FILE).is_file() {
-        return Ok(());
+    let all: u64 = files.iter().filter(|p| !p.done()).map(|p| p.mb << 20).sum();
+    let mut before = 0;
+    for p in files {
+        if !p.done() {
+            setup::fetch(p, &mut |done, _| tick((before + done).min(all), all))?;
+            before += p.mb << 20;
+        }
     }
-    let new = models.join(format!("{FILE}.new"));
-    let part = Part { group: "gemma", label: "Gemma".into(), url: url.into(), dest: new.clone(), mb: 2963, kind: Kind::File, done_when: vec![new.clone()] };
-    if !new.is_file() {
-        setup::fetch(&part, tick)?;
-    }
-    if sha256(&new).map_err(|e| e.to_string())? != sha {
-        let _ = std::fs::remove_file(&new);
-        return Err("the file arrived damaged".into());
-    }
-    std::fs::rename(&new, models.join(FILE)).map_err(|e| e.to_string())
+    Ok(())
 }
 
 impl Ultron {
     fn gemma_file(&self) -> PathBuf {
         self.root.join("models").join(FILE)
     }
-    fn gemma_on(&self) -> bool {
+    pub(super) fn gemma_on(&self) -> bool {
         self.prefs.get_bool("gemma")
+    }
+
+    fn gemma_there(&self) -> bool {
+        files(&self.root).iter().all(Part::done)
     }
 
     /// For the dashboard: is it on, is it there, how far is the download.
     pub fn gemma_state(&self) -> Value {
         let using = self.brain.path() == self.gemma_file();
-        json!({"on": self.gemma_on(), "downloaded": self.gemma_file().is_file(), "percent": *self.gemma.percent.lock(),
+        json!({"on": self.gemma_on(), "downloaded": self.gemma_there(), "percent": *self.gemma.percent.lock(),
                "using": using && self.brain.status() == "ready"})
     }
 
@@ -82,7 +74,7 @@ impl Ultron {
     fn usual_brain(&self) -> PathBuf {
         let configured = self.settings.str("brain.model_file", "qwen2.5-3b-instruct-q4_k_m.gguf");
         let models = self.root.join("models");
-        models.join(if self.settings.bool("brain.auto", true) { specs::pick_model(&models, &configured, &self.plan).0 } else { configured })
+        models.join(if self.settings.bool("brain.auto", true) { specs::pick_model(&models, &configured, &specs::choose(&Specs::detect(), false)).0 } else { configured })
     }
 
     fn gemma_say(&self, text: &str) {
@@ -95,7 +87,10 @@ impl Ultron {
             self.prefs.mark(TRYING, json!(false));
             self.gemma_say("I was closed while the Gemma brain was waking up, sir, so I'm back on my usual brain. You can turn Gemma on again in Settings.");
         }
-        if self.gemma_on() {
+        // not there yet: downloaded here, unless it comes with the setup's downloads (which then call gemma_changed), or nothing
+        // may be downloaded by itself (setup: {auto: false})
+        let here = || self.settings.bool("setup.auto", true) && !setup::missing(&self.root, &self.settings, &self.plan).iter().any(|p| p.group == "brain");
+        if self.gemma_on() && (self.gemma_there() || here()) {
             self.gemma_changed();
         }
     }
@@ -109,7 +104,7 @@ impl Ultron {
         std::thread::Builder::new().name("gemma".into()).spawn(move || {
             loop {
                 let on = me.gemma_on();
-                if on { me.gemma_use(URL, SHA256) } else { me.brain.switch(me.usual_brain()) }
+                if on { me.gemma_use(files(&me.root)) } else { me.brain.switch(me.usual_brain()) }
                 if on == me.gemma_on() {
                     me.gemma.busy.store(false, Ordering::SeqCst);
                     // moved between the two lines above: once more
@@ -120,12 +115,12 @@ impl Ultron {
     }
 
     /// Downloads it if it isn't there, then wakes it up. Anything wrong: the usual brain again, and the owner is told.
-    fn gemma_use(&self, url: &str, sha: &str) {
+    fn gemma_use(&self, files: Vec<Part>) {
         let already = self.brain.path() == self.gemma_file();
-        if !self.gemma_file().is_file() {
+        if !files.iter().all(Part::done) {
             *self.gemma.percent.lock() = Some(0);
-            self.gemma_say("I'm downloading the Gemma brain, sir (3.1 GB, once). I keep answering with my usual brain meanwhile.");
-            let got = download(&self.root.join("models"), url, sha, &mut |done, all| {
+            self.gemma_say("I'm downloading a better brain, sir: Gemma 4 (2.6 GB, once). I keep answering with my usual one meanwhile.");
+            let got = download(&files, &mut |done, all| {
                 *self.gemma.percent.lock() = Some(done * 100 / all.max(1));
                 self.gemma_on()
             });
@@ -135,8 +130,12 @@ impl Ultron {
                 Err(e) if e == setup::STOPPED => return,
                 Err(e) => {
                     self.store.log("setup", &format!("Gemma: {e}"));
+                    if e != setup::DAMAGED {
+                        // no internet, a full disk...: it stays wanted
+                        return self.gemma_say(&format!("I couldn't download the Gemma brain, sir: {e}. I'll go on from where I stopped at my next start."));
+                    }
                     self.prefs.mark("gemma", json!(false));
-                    return self.gemma_say(&format!("I couldn't download the Gemma brain, sir: {e}. Turn it on again in Settings and I'll go on from where I stopped."));
+                    return self.gemma_say(&format!("I couldn't download the Gemma brain, sir: {e}. Turn it on again in Settings and I'll try once more."));
                 }
             }
         }
@@ -154,7 +153,8 @@ impl Ultron {
         }
         if self.brain.status() == "ready" {
             if !already {
-                self.gemma_say("The Gemma brain is awake, sir. If the PC feels slow, turn it off in Settings: my usual brain comes back.");
+                let old = if self.root.join("models").join(BEFORE).is_file() { format!(" I don't use models\\{BEFORE} any more: you can delete it (3.1 GB).") } else { String::new() };
+                self.gemma_say(&format!("The Gemma brain is awake, sir. If the PC feels slow, turn it off in Settings: my usual brain comes back.{old}"));
             }
             return;
         }
@@ -169,7 +169,8 @@ impl Ultron {
 mod tests {
     use super::*;
     use crate::brain::{Engine, Gen, Msg};
-    use std::io::Write;
+    use crate::setup::Kind;
+    use std::io::{Read, Write};
 
     struct Named(String);
     impl Engine for Named {
@@ -188,6 +189,9 @@ mod tests {
         u.brain.set_loader(Box::new(named));
         u.brain.set_waker(named);
         u
+    }
+    fn there(u: &Ultron, what: &str) {
+        for p in files(&u.root) { std::fs::write(p.dest, what).unwrap(); }
     }
     fn wait(what: impl Fn() -> bool) {
         let t = std::time::Instant::now();
@@ -214,7 +218,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let u = ultron(dir.path());
         u.brain.load_async();
-        std::fs::write(u.gemma_file(), "x").unwrap();
+        there(&u, "x");
         u.prefs.set("gemma", json!(true));
         u.gemma_changed();
         wait(|| said(&u, "Gemma brain is awake") && !u.gemma.busy.load(Ordering::SeqCst));
@@ -239,7 +243,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let u = ultron(dir.path());
         u.brain.load_async();
-        std::fs::write(u.gemma_file(), "broken").unwrap();
+        there(&u, "broken");
         u.prefs.set("gemma", json!(true));
         u.gemma_changed();
         wait(|| said(&u, "couldn't start") && u.brain.model_name() == "usual" && u.brain.status() == "ready");
@@ -252,13 +256,19 @@ mod tests {
         let u = ultron(dir.path());
         u.brain.load_async();
         let url = serve(b"the brain");
+        // the fingerprints of "the brain" and of something else
+        let file = |sha| { let p = files(&u.root).remove(0); vec![Part { url: url.clone(), kind: Kind::Checked(sha), ..p }] };
+        const RIGHT: &str = "2eb51631257258fe17ace1a8bac25572cb5e9e126d222c5f14e431e45ddbf84d";
         u.prefs.set("gemma", json!(true));
-        u.gemma_use(&url, SHA256);
+        u.gemma_use(file("00"));
         assert!(said(&u, "arrived damaged") && !u.gemma_on() && !u.gemma_file().exists());
         // turned off during the download: it stops, without a word
-        assert_eq!(download(&dir.path().join("models"), &url, "", &mut |_, _| false), Err(setup::STOPPED.into()));
+        assert_eq!(download(&file(RIGHT), &mut |_, _| false), Err(setup::STOPPED.into()));
+        // no internet: he goes on at the next start
         u.prefs.set("gemma", json!(true));
-        u.gemma_use(&url, &Sha256::digest(b"the brain").iter().map(|b| format!("{b:02x}")).collect::<String>());
+        u.gemma_use(vec![Part { url: "http://127.0.0.1:9/g".into(), ..file(RIGHT).remove(0) }]);
+        assert!(said(&u, "at my next start") && u.gemma_on());
+        u.gemma_use(file(RIGHT));
         assert!(said(&u, "is awake") && u.brain.path() == u.gemma_file());
         assert!(fits(&Specs { ram_gb: 7.9, avx2: true, ..Specs::detect() }) && !fits(&Specs { ram_gb: 5.9, avx2: true, ..Specs::detect() }));
     }

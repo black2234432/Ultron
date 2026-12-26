@@ -208,11 +208,13 @@ impl Ultron {
     /// Like `new`, with another way to reach Spotify, Telegram and Google (tests: a fake internet).
     pub fn with_http(root: &Path, exe: &Path, http: Arc<dyn Http>) -> anyhow::Result<Arc<Self>> {
         let settings = Settings::load(root)?;
+        let specs = Specs::detect();
+        let auto = settings.bool("brain.auto", true);
         let defaults: Map<String, Value> = json!({
             "speak": settings.bool("ui.speak_replies", true), "sounds": true, "briefing": true,
             "phone_briefing": false, "brief_time": "07:30", "use_pc": false,
             "home_on": false, "home_sync": true, "home_think": true, "home_lend": "off",
-            "local_only": true, "gemma": false, "coder": true, "library": false, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
+            "local_only": true, "gemma": auto && specs::recommend(&specs).model.key == specs::GEMMA, "coder": true, "library": false, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
         }).as_object().unwrap().clone();
         let prefs = Prefs::new(root.join("data").join("prefs.json"), defaults);
         let store = Storage::open(&root.join("data").join("ultron.db"))?;
@@ -228,17 +230,17 @@ impl Ultron {
         let mut threads = settings.get("brain.threads").as_u64().map(|n| n as usize);
         let mut context = settings.i64("brain.context", 2048) as u32;
         // brain.auto (default on): the spec detector picks the brain and its settings for this PC
-        let specs = Specs::detect();
-        let plan = specs::recommend(&specs);
+        let gemma = gemma::at_start(root, &prefs);
+        let plan = specs::choose(&specs, prefs.get_bool("gemma"));
         let mut model = configured.clone();
         let mut note = None;
-        if settings.bool("brain.auto", true) {
+        if auto {
             (model, note) = specs::pick_model(&root.join("models"), &configured, &plan);
             threads = Some(plan.threads);
             context = plan.context;
         }
-        // the optional brain, if the owner turned it on and it is there (gemma.rs)
-        if gemma::at_start(root, &prefs) {
+        // Gemma, if it is wanted and there (gemma.rs), also on a PC that could have a bigger one
+        if gemma {
             (model, note) = (gemma::FILE.into(), None);
         }
         let brain = Brain::new(root.join("models").join(&model), threads, context);
@@ -387,6 +389,7 @@ impl Ultron {
                     let configured = self.settings.str("brain.model_file", "qwen2.5-3b-instruct-q4_k_m.gguf");
                     let (model, _) = specs::pick_model(&self.root.join("models"), &configured, &self.plan);
                     self.brain.installed(self.root.join("models").join(model));
+                    if self.gemma_on() { self.gemma_changed(); }
                 }
                 let ears = groups.iter().any(|g| *g != "brain");
                 let msg = match (groups.contains(&"brain"), ears) {

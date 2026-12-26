@@ -122,7 +122,9 @@ impl Ultron {
     pub(super) fn working(&self) -> Value {
         let (what, since) = *self.modeler.doing.lock();
         let seconds = (now() - since).max(0.0).round();
-        if self.setup_busy.load(Ordering::SeqCst) {
+        if let Some(since) = *self.coding.since.lock() {
+            json!({"what": "coding", "seconds": (now() - since).max(0.0).round()})
+        } else if self.setup_busy.load(Ordering::SeqCst) {
             json!({"what": "download", "percent": self.setup.get()["percent"]})
         } else if self.modeler.busy.load(Ordering::SeqCst) {
             json!({"what": what, "seconds": seconds})

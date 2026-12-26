@@ -235,9 +235,13 @@ pub fn render_messages(msgs: &[Value]) {
     let mut added = false;
     for m in msgs {
         let id = m.num("id");
+        let fresh = a.last_msg_id.get() > 0.0; // not the old ones, when the window opens
         a.last_msg_id.set(a.last_msg_id.get().max(id));
         if !a.shown.borrow_mut().insert(id as i64) {
             continue;
+        }
+        if fresh && m.str("source") == "phone" {
+            crate::face::about("phone");
         }
         let who = if m.str("role") == "user" {
             format!("You · {}", match m.str("source").as_str() { "voice" => "🎙 voice", "phone" => "📱 phone", _ => "⌨ typed" })

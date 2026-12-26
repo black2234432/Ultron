@@ -5,11 +5,17 @@ edition.workspace = true
 license.workspace = true
 description = "Runs Ultron's local model (GGUF) with llama.cpp"
 
+[features]
+# the brain on a graphics card (src/card.rs): llama.cpp's Vulkan part. Building it needs the Vulkan SDK
+card = ["llama-cpp-2/vulkan"]
+
 [dependencies]
+serde_json = "1.0.157"
 chrono = "0.4.46"
 anyhow = "1.0.105"
 # Linux/macOS: llama.cpp's own thread pool. Windows: OpenMP (below), as llama.cpp's own Windows builds do.
-llama-cpp-2 = { version = "0.1.161", default-features = false }
+# "common": llama.cpp's own code for a helper model that guesses the next words (see Llama::quick)
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["common"] }
 llama-cpp-sys-2 = "0.1.161" # same build llama-cpp-2 uses: only for llama.cpp's own CPU report
 ultron-core = { version = "0.1.0", path = "../core" }
 # newer models describe their chat format with a template that llama.cpp's simple reader doesn't know
@@ -20,9 +26,8 @@ minijinja-contrib = { version = "2", features = ["pycompat"] }
 # On Windows llama.cpp's own thread pool collapses with several threads (4 threads: 49 s to read a prompt that
 # 1 thread reads in 4 s). OpenMP's vcomp140.dll comes with the Visual C++ runtime that ultron.exe already needs.
 [target.'cfg(windows)'.dependencies]
-llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["openmp"] }
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["openmp", "common"] }
 
 [dev-dependencies]
 tempfile = "3"
 regex = "1.13.2"
-serde_json = "1.0.157"

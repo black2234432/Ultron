@@ -5,7 +5,7 @@
 use serde_json::{json, Value};
 use std::path::Path;
 
-/// One brain Ultron knows how to download (scripts\download_models.py has the same list).
+/// One brain Ultron knows how to download.
 #[derive(Debug, PartialEq)]
 pub struct Model {
     pub key: &'static str,
@@ -13,8 +13,14 @@ pub struct Model {
     /// the file to load (for a model in parts: its first part; llama.cpp finds the others next to it)
     pub file: &'static str,
     pub repo: &'static str,
+    /// the version of the repo: "main", or one that never changes
+    pub rev: &'static str,
     /// every file to download
     pub parts: &'static [&'static str],
+    /// what goes with them: the file on Hugging Face, its name here
+    pub extra: &'static [(&'static str, &'static str)],
+    /// the fingerprints of the parts, then of the extra files (none: not checked)
+    pub sha256: &'static [&'static str],
     /// file size on disk, in GB
     pub size_gb: f64,
     /// total memory it needs to run comfortably, in GB
@@ -23,16 +29,84 @@ pub struct Model {
     pub min_cores: usize,
 }
 
+/// The key of the brain for an 8 GB PC. The owner can turn it off (ultron.rs, gemma.rs): then it is the best of the others.
+pub const GEMMA: &str = "gemma";
+
 /// From the lightest to the smartest.
 pub const MODELS: &[Model] = &[
     Model { key: "1.5b", label: "Qwen2.5 1.5B", file: "qwen2.5-1.5b-instruct-q4_k_m.gguf", repo: "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
-            parts: &["qwen2.5-1.5b-instruct-q4_k_m.gguf"], size_gb: 1.1, min_ram_gb: 0.0, min_cores: 0 },
+            rev: "main", parts: &["qwen2.5-1.5b-instruct-q4_k_m.gguf"], extra: &[], sha256: &[], size_gb: 1.1, min_ram_gb: 0.0, min_cores: 0 },
     Model { key: "3b", label: "Qwen2.5 3B", file: "qwen2.5-3b-instruct-q4_k_m.gguf", repo: "Qwen/Qwen2.5-3B-Instruct-GGUF",
-            parts: &["qwen2.5-3b-instruct-q4_k_m.gguf"], size_gb: 2.1, min_ram_gb: 6.0, min_cores: 2 },
+            rev: "main", parts: &["qwen2.5-3b-instruct-q4_k_m.gguf"], extra: &[], sha256: &[], size_gb: 2.1, min_ram_gb: 6.0, min_cores: 2 },
+    // made for 4 bits by Google ("QAT"), with a small helper that guesses the next words: the best of the small brains in both exams
+    // (brain/tests/exam.rs and code.rs), and quicker than the 3B
+    Model { key: GEMMA, label: "Gemma 4 E2B", file: "gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf", repo: "unsloth/gemma-4-E2B-it-qat-GGUF",
+            rev: "66a399f68ddd113b06dff02fca9523e55465d11d", parts: &["gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf"],
+            extra: &[("mtp-gemma-4-E2B-it.gguf", "gemma-4-E2B-it-qat-UD-Q4_K_XL.helper")],
+            sha256: &["e531007218dfab990486a5de7676a6932d6ea8dea233d1f698d7c21cf8a16889", "586f2460b909008640981ec34060aa864e03c144fbabfb3173c4335087e4aae0"],
+            size_gb: 2.5, min_ram_gb: 8.0, min_cores: 2 },
     Model { key: "7b", label: "Qwen2.5 7B", file: "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf", repo: "Qwen/Qwen2.5-7B-Instruct-GGUF",
-            parts: &["qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf", "qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf"],
+            rev: "main", parts: &["qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf", "qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf"], extra: &[], sha256: &[],
             size_gb: 4.7, min_ram_gb: 14.0, min_cores: 6 },
 ];
+
+/// A graphics card with memory of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Card {
+    pub name: String,
+    pub gb: f64,
+}
+
+/// The best one of this PC, if it has 2 GB or more of its own. The processor's own graphics (Intel UHD...) borrow the PC's
+/// memory: they don't count. `ULTRON_CARD="name,4"` for tests.
+pub fn card() -> Option<Card> {
+    if let Some((name, gb)) = std::env::var("ULTRON_CARD").ok().as_deref().and_then(|v| v.rsplit_once(',')) {
+        return Some(Card { name: name.into(), gb: gb.parse().ok()? });
+    }
+    cards().into_iter().filter(|c| c.gb >= 1.9).max_by(|a, b| a.gb.total_cmp(&b.gb))
+}
+#[cfg(windows)]
+fn cards() -> Vec<Card> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
+    let mut out = vec![];
+    // SAFETY: plain questions to Windows; every answer is checked
+    unsafe {
+        let Ok(all) = CreateDXGIFactory1::<IDXGIFactory1>() else { return out };
+        let mut i = 0;
+        while let Ok(a) = all.EnumAdapters1(i) {
+            i += 1;
+            let Ok(d) = a.GetDesc1() else { continue };
+            if d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0 {
+                let n = d.Description.iter().position(|c| *c == 0).unwrap_or(d.Description.len());
+                out.push(Card { name: String::from_utf16_lossy(&d.Description[..n]).trim().into(), gb: d.DedicatedVideoMemory as f64 / 1024f64.powi(3) });
+            }
+        }
+    }
+    out
+}
+#[cfg(not(windows))]
+fn cards() -> Vec<Card> {
+    vec![]
+}
+/// Can programs use the card at all? (Vulkan comes with its driver)
+pub fn vulkan() -> bool {
+    !cfg!(windows) || std::env::var_os("SystemRoot").is_some_and(|r| Path::new(&r).join("System32").join("vulkan-1.dll").is_file())
+}
+/// Where the brain writes down how the card did with a model (brain/src/card.rs).
+pub fn card_notes(model: &Path) -> std::path::PathBuf {
+    model.with_extension("card")
+}
+/// The same, in words.
+pub fn card_says(model: &Path) -> String {
+    let v: Value = std::fs::read_to_string(card_notes(model)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    match (v["use"].as_bool(), v["card_seconds"].as_f64(), v["processor_seconds"].as_f64()) {
+        _ if !vulkan() => "not used: its driver has no Vulkan (update it)".into(),
+        (Some(true), Some(c), Some(p)) => format!("my brain runs on it, {:.1} times quicker than on the processor", p / c.max(0.01)),
+        (Some(false), Some(c), Some(p)) => format!("tried, but the processor is about as quick ({p:.1} s, the card {c:.1} s)"),
+        (Some(false), ..) => "tried, but it didn't work with my brain: I use the processor".into(),
+        _ => "not used by this brain".into(),
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Specs {
@@ -107,11 +181,16 @@ impl Plan {
 
 /// The smartest brain that runs comfortably, and the settings to go with it.
 pub fn recommend(s: &Specs) -> Plan {
+    choose(s, true)
+}
+
+/// The same; `gemma` false: any but Gemma.
+pub fn choose(s: &Specs, gemma: bool) -> Plan {
     let ram = s.ram_gb.round(); // "7.9 GB" in Windows is an 8 GB laptop
     let model = if !s.avx2 {
         &MODELS[0]
     } else {
-        MODELS.iter().rev().find(|m| ram >= m.min_ram_gb && s.physical_cores >= m.min_cores).unwrap_or(&MODELS[0])
+        MODELS.iter().rev().find(|m| (gemma || m.key != GEMMA) && ram >= m.min_ram_gb && s.physical_cores >= m.min_cores).unwrap_or(&MODELS[0])
     };
     // llama.cpp runs best on the real cores (not the hyper-threads), up to 8
     let threads = s.physical_cores.clamp(2, 8);
@@ -122,7 +201,7 @@ pub fn recommend(s: &Specs) -> Plan {
     } else {
         let bigger = MODELS.iter().find(|m| m.min_ram_gb > model.min_ram_gb);
         let limit = match bigger {
-            Some(b) if ram >= b.min_ram_gb => format!(" ({} would need {} cores to answer quickly)", b.label, b.min_cores),
+            Some(b) if b.key != GEMMA && ram >= b.min_ram_gb => format!(" ({} would need {} cores to answer quickly)", b.label, b.min_cores),
             _ => String::new(),
         };
         format!("{ram:.0} GB of memory and {} cores: {} fits with room for everything else{limit}", s.physical_cores, model.label)
@@ -131,7 +210,7 @@ pub fn recommend(s: &Specs) -> Plan {
 }
 
 fn downloaded(models_dir: &Path, m: &Model) -> bool {
-    m.parts.iter().all(|p| models_dir.join(p).is_file())
+    m.parts.iter().chain(m.extra.iter().map(|e| &e.1)).all(|p| models_dir.join(p).is_file())
 }
 
 /// The brain to load: the recommended one if it is downloaded, else the best downloaded one that still fits,
@@ -143,8 +222,7 @@ pub fn pick_model(models_dir: &Path, configured: &str, plan: &Plan) -> (String, 
     }
     let fits = |m: &Model| m.min_ram_gb <= plan.model.min_ram_gb;
     if let Some(m) = MODELS.iter().rev().filter(|m| fits(m)).find(|m| downloaded(models_dir, m)) {
-        let note = (m.key != plan.model.key).then(|| format!(
-            "{} would suit this PC better: python scripts\\download_models.py --auto", plan.model.label));
+        let note = (m.key != plan.model.key).then(|| format!("{} would suit this PC better", plan.model.label));
         return (m.file.to_string(), note);
     }
     if models_dir.join(configured).is_file() {
@@ -161,6 +239,10 @@ pub fn report(s: &Specs, plan: &Plan, models_dir: &Path) -> Vec<String> {
     let mut out = vec![
         format!("processor: {} ({} cores, {} threads, AVX2 {})", s.cpu, s.physical_cores, s.logical_cores, if s.avx2 { "yes" } else { "no" }),
         format!("memory: {:.1} GB ({:.1} GB free now)", s.ram_gb, s.free_ram_gb),
+        match card() {
+            Some(c) => format!("graphics card: {} ({:.1} GB of its own)", c.name, c.gb),
+            None => "graphics card: none with memory of its own (the processor does the work)".into(),
+        },
         format!("system: {}", s.os),
         format!("best brain: {} ({}), {} threads, context {}", plan.model.label, plan.model.file, plan.threads, plan.context),
         format!("best ears: Whisper {}", plan.whisper),
@@ -185,7 +267,9 @@ mod tests {
     fn tiers() {
         // your laptop: i5 with 4 cores, 8 GB (Windows shows 7.9)
         let p = recommend(&pc(7.9, 4, true));
-        assert_eq!((p.model.key, p.threads, p.context, p.whisper), ("3b", 4, 2048, "small"));
+        assert_eq!((p.model.key, p.threads, p.context, p.whisper), (GEMMA, 4, 2048, "small"));
+        assert_eq!(choose(&pc(7.9, 4, true), false).model.key, "3b");
+        assert_eq!(recommend(&pc(6.0, 4, true)).model.key, "3b");
         assert_eq!(recommend(&pc(4.0, 2, true)).model.key, "1.5b");
         assert_eq!(recommend(&pc(4.0, 2, true)).whisper, "base");
         assert_eq!(recommend(&pc(16.0, 6, true)).model.key, "7b");
@@ -194,7 +278,7 @@ mod tests {
         assert_eq!(recommend(&pc(32.0, 8, false)).model.key, "1.5b");
         // lots of memory but only 2 cores (GitHub's machine): the 7B would be too slow
         let p = recommend(&pc(16.0, 2, true));
-        assert_eq!((p.model.key, p.whisper), ("3b", "base"));
+        assert_eq!((p.model.key, p.whisper), (GEMMA, "base"));
         assert!(p.why.contains("Qwen2.5 7B would need 6 cores"), "{}", p.why);
         assert_eq!(recommend(&pc(8.0, 1, true)).model.key, "1.5b");
     }
@@ -209,14 +293,23 @@ mod tests {
         std::fs::write(d.join("qwen2.5-1.5b-instruct-q4_k_m.gguf"), "x").unwrap();
         let (f, note) = pick_model(d, "qwen2.5-3b-instruct-q4_k_m.gguf", &plan);
         assert_eq!(f, "qwen2.5-1.5b-instruct-q4_k_m.gguf");
-        assert!(note.unwrap().contains("Qwen2.5 3B would suit"));
+        assert!(note.unwrap().contains("Gemma 4 E2B would suit"));
         std::fs::write(d.join("qwen2.5-3b-instruct-q4_k_m.gguf"), "x").unwrap();
-        assert_eq!(pick_model(d, "x", &plan), ("qwen2.5-3b-instruct-q4_k_m.gguf".into(), None));
-        // the 7B is there but too big for 8 GB: still the 3B
-        std::fs::write(d.join(MODELS[2].parts[0]), "x").unwrap();
-        std::fs::write(d.join(MODELS[2].parts[1]), "x").unwrap();
+        assert_eq!(pick_model(d, "x", &choose(&pc(7.9, 4, true), false)), ("qwen2.5-3b-instruct-q4_k_m.gguf".into(), None));
         assert_eq!(pick_model(d, "x", &plan).0, "qwen2.5-3b-instruct-q4_k_m.gguf");
-        assert_eq!(pick_model(d, "x", &recommend(&pc(16.0, 6, true))).0, MODELS[2].file);
+        // Gemma counts with her helper, unless she is turned off
+        let g = MODELS.iter().find(|m| m.key == GEMMA).unwrap();
+        std::fs::write(d.join(g.file), "x").unwrap();
+        assert_eq!(pick_model(d, "x", &plan).0, "qwen2.5-3b-instruct-q4_k_m.gguf");
+        std::fs::write(d.join(g.extra[0].1), "x").unwrap();
+        assert_eq!(pick_model(d, "x", &plan), (g.file.into(), None));
+        assert_eq!(pick_model(d, "x", &choose(&pc(7.9, 4, true), false)).0, "qwen2.5-3b-instruct-q4_k_m.gguf");
+        std::fs::remove_file(d.join(g.file)).unwrap();
+        // the 7B is there but too big for 8 GB: still the 3B
+        std::fs::write(d.join(MODELS[3].parts[0]), "x").unwrap();
+        std::fs::write(d.join(MODELS[3].parts[1]), "x").unwrap();
+        assert_eq!(pick_model(d, "x", &plan).0, "qwen2.5-3b-instruct-q4_k_m.gguf");
+        assert_eq!(pick_model(d, "x", &recommend(&pc(16.0, 6, true))).0, MODELS[3].file);
         // a 4 GB PC with only the 3B: it still runs, with a warning
         std::fs::remove_file(d.join("qwen2.5-1.5b-instruct-q4_k_m.gguf")).unwrap();
         let (f, note) = pick_model(d, "x", &recommend(&pc(4.0, 2, true)));

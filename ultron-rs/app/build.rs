@@ -5,6 +5,11 @@ use std::process::Command;
 
 fn main() {
     build_dashboard();
+    if std::env::var_os("CARGO_FEATURE_CARD").is_some() && std::env::var("CARGO_CFG_WINDOWS").is_ok() {
+        // Vulkan comes with the graphics card's driver: a PC without it must still start Ultron
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:vulkan-1.dll");
+        println!("cargo:rustc-link-arg-bins=delayimp.lib");
+    }
     tauri_build::build()
 }
 

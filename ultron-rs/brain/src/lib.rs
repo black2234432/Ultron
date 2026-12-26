@@ -1,7 +1,9 @@
 //! Ultron's local model, run with llama.cpp: the same .gguf file and settings as the Python version
 //! (llama-cpp-python). `load` is handed to `ultron_core::brain::Brain::set_loader`.
+pub mod card;
+
 use anyhow::{bail, Context as _};
-use llama_cpp_2::context::params::LlamaContextParams;
+use llama_cpp_2::context::params::{LlamaContextParams, LlamaContextType};
 use llama_cpp_2::context::LlamaContext;
 use llama_cpp_2::token::LlamaToken;
 use llama_cpp_2::llama_backend::LlamaBackend;
@@ -9,6 +11,7 @@ use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::{LlamaChatMessage, LlamaChatTemplate, LlamaModel};
 use llama_cpp_2::sampling::LlamaSampler;
+use llama_cpp_2::speculative::{MtpSpeculative, MtpSpeculativeParams};
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -27,9 +30,31 @@ fn backend() -> anyhow::Result<&'static LlamaBackend> {
         .as_ref().map_err(|e| anyhow::anyhow!("llama.cpp didn't start: {e}"))
 }
 
+/// The model's working memory, alone or with its helper.
+enum Session {
+    Alone(LlamaContext<'static>),
+    /// The helper guesses a few words, the model checks them all in one go: reading several is hardly slower than
+    /// writing one. Only words the model would have said itself are kept, so the answers don't change.
+    Helped(Box<MtpSpeculative<'static>>),
+}
+
+impl Session {
+    fn ctx(&mut self) -> &mut LlamaContext<'static> {
+        match self {
+            Session::Alone(c) => c,
+            Session::Helped(h) => h.target_context_mut(),
+        }
+    }
+}
+
+/// How many words the helper guesses at once, and how sure it must be of each.
+const GUESSES: (i32, f32) = (3, 0.6);
+
 pub struct Llama {
     /// Leaked on load so the context can borrow it; given back in `drop`, after the context.
     model: &'static LlamaModel,
+    /// A very small model made to guess what `model` says next (leaked and given back the same way).
+    helper: Option<&'static LlamaModel>,
     template: Option<LlamaChatTemplate>,
     ctx: u32,
     threads: usize,
@@ -38,15 +63,20 @@ pub struct Llama {
     lent: usize,
     /// Kept between answers: what the model has already read (the system prompt, the conversation so far)
     /// is not read again, only what is new.
-    session: Option<LlamaContext<'static>>,
+    session: Option<Session>,
     read: Vec<LlamaToken>,
+    /// on the graphics card: where that is written down (card.rs)
+    card: Option<std::path::PathBuf>,
+    on_card: bool,
 }
 
 impl Drop for Llama {
     fn drop(&mut self) {
         self.session = None; // the context goes first: it points into the model
-        // SAFETY: `model` came from Box::leak in `load` and nothing borrows it any more.
-        unsafe { drop(Box::from_raw(self.model as *const LlamaModel as *mut LlamaModel)) };
+        // SAFETY: they came from Box::leak in `load` and nothing borrows it any more.
+        for m in self.helper.take().into_iter().chain([self.model]) {
+            unsafe { drop(Box::from_raw(m as *const LlamaModel as *mut LlamaModel)) };
+        }
     }
 }
 
@@ -87,17 +117,51 @@ pub fn shared(a: &[LlamaToken], b: &[LlamaToken]) -> usize {
     a.iter().zip(b).take_while(|(x, y)| x == y).count()
 }
 
+/// The helper of a model: `<name>.helper` next to it.
+pub fn helper_of(path: &Path) -> std::path::PathBuf {
+    path.with_extension("helper")
+}
+
 /// Loads a .gguf model (a few seconds for the 3B model on an i5).
 pub fn load(path: &Path, threads: usize, ctx: u32) -> anyhow::Result<Box<dyn Engine>> {
     if !path.exists() {
         bail!("{} is missing", path.display());
     }
-    let model = LlamaModel::load_from_file(backend()?, path, &LlamaModelParams::default())
+    if let Some(notes) = card::wanted(path, threads, ctx) {
+        card::answering(&notes, true);
+        match load_on(path, threads, ctx, true) {
+            Ok(mut brain) => {
+                eprintln!("[brain] on the graphics card");
+                brain.card = Some(notes);
+                return Ok(Box::new(brain));
+            }
+            Err(e) => {
+                card::answering(&notes, false);
+                eprintln!("[brain] not on the graphics card this time: {e:#}");
+            }
+        }
+    }
+    card::switch(BACKEND.get().is_some());
+    Ok(Box::new(load_on(path, threads, ctx, false)?))
+}
+
+fn load_on(path: &Path, threads: usize, ctx: u32, on_card: bool) -> anyhow::Result<Llama> {
+    backend()?;
+    let params = || -> anyhow::Result<_> {
+        if !on_card { return Ok(LlamaModelParams::default().with_n_gpu_layers(0)) }
+        let card = card::device().context("llama.cpp doesn't see the card")?;
+        Ok(LlamaModelParams::default().with_devices(&[card])?.with_n_gpu_layers(999))
+    };
+    let model = LlamaModel::load_from_file(backend()?, path, &params()?)
         .with_context(|| format!("couldn't read {}", path.file_name().unwrap_or_default().to_string_lossy()))?;
     let template = model.chat_template(None).ok();
     let cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(threads);
     let model: &'static LlamaModel = Box::leak(Box::new(model));
-    Ok(Box::new(Llama { model, template, ctx, threads, batch_threads: cpus.max(threads), lent: 0, session: None, read: Vec::new() }))
+    let side = helper_of(path);
+    // without its helper a model says the same things, only slower
+    let helper = side.is_file().then(|| LlamaModel::load_from_file(backend()?, &side, &params()?).map_err(anyhow::Error::from)
+        .map(|m| &*Box::leak(Box::new(m)))).and_then(|h| h.map_err(|e| eprintln!("[brain] the helper didn't load: {e}")).ok());
+    Ok(Llama { model, helper, template, ctx, threads, batch_threads: cpus.max(threads), lent: 0, session: None, read: Vec::new(), card: None, on_card })
 }
 
 impl Llama {
@@ -119,6 +183,34 @@ impl Llama {
 }
 
 impl Llama {
+    /// With the helper when there is one and it fits; otherwise the model writes alone.
+    fn with_helper(&self, main: LlamaContext<'static>, params: LlamaContextParams) -> anyhow::Result<Session> {
+        let Some(helper) = self.helper else { return Ok(Session::Alone(main)) };
+        let made = helper.new_context_with_ctx_other(backend()?, params.clone().with_context_type(LlamaContextType::Mtp), &main);
+        match made {
+            Ok(side) => {
+                let how = MtpSpeculativeParams { n_max: GUESSES.0, n_min: 0, p_min: GUESSES.1 };
+                match MtpSpeculative::new(main, side, how) {
+                    Ok(h) => Ok(Session::Helped(Box::new(h))),
+                    Err(e) => {
+                        eprintln!("[brain] without the helper: {e}");
+                        Ok(Session::Alone(self.model.new_context(backend()?, params).context("no memory for the model")?))
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("[brain] without the helper: {e}");
+                Ok(Session::Alone(main))
+            }
+        }
+    }
+
+    /// The next answer reads everything again.
+    fn forget(&mut self) {
+        self.session = None;
+        self.read.clear();
+    }
+
     fn answer(&mut self, tokens: &[LlamaToken], gen: &Gen) -> anyhow::Result<String> {
         if self.session.is_none() || self.lent != gen.threads {
             self.session = None;
@@ -126,20 +218,24 @@ impl Llama {
             let (one, many) = if gen.threads > 0 { (gen.threads, gen.threads) } else { (self.threads, self.batch_threads) };
             let params = LlamaContextParams::default()
                 .with_n_ctx(NonZeroU32::new(self.ctx))
+                // (when llama.cpp knows a card but this model isn't on it, nothing goes there)
+                .with_offload_kqv(self.on_card)
+                .with_op_offload(self.on_card)
                 .with_n_batch(self.ctx)
                 .with_n_threads(one as i32)
                 .with_n_threads_batch(many as i32);
-            self.session = Some(self.model.new_context(backend()?, params).context("no memory for the model")?);
+            let main = self.model.new_context(backend()?, params.clone()).context("no memory for the model")?;
+            self.session = Some(self.with_helper(main, params)?);
             self.read.clear();
         }
         let model = self.model;
-        let ctx = self.session.as_mut().expect("just made");
+        let session = self.session.as_mut().expect("just made");
         let vocab = model.vocab();
 
         // what the model already read stays; at least the last token is read again, for its next-word guess
         let mut keep = shared(&self.read, tokens).min(tokens.len() - 1);
-        if !ctx.clear_kv_cache_seq(Some(0), Some(keep as u32), None)? {
-            ctx.clear_kv_cache();
+        if !session.ctx().clear_kv_cache_seq(Some(0), Some(keep as u32), None)? {
+            session.ctx().clear_kv_cache();
             keep = 0;
         }
         self.read.truncate(keep);
@@ -157,7 +253,8 @@ impl Llama {
             for (i, tok) in part.iter().enumerate() {
                 batch.add(*tok, (keep + b * bite + i) as i32, &[0], b * bite + i + 1 == new.len())?;
             }
-            ctx.decode(&mut batch).context("the model couldn't read the question")?;
+            session.ctx().decode(&mut batch).context("the model couldn't read the question")?;
+            if let Session::Helped(h) = session { h.process(&batch)? }
             self.read.extend_from_slice(part);
         }
 
@@ -173,22 +270,62 @@ impl Llama {
         ]);
 
         let mut out: Vec<u8> = Vec::new();
-        let mut batch = LlamaBatch::new(1, 1);
-        let mut idx = last as i32;
-        for _ in 0..gen.max_tokens {
+        let mut batch = LlamaBatch::new(1 + GUESSES.0 as usize, 1);
+        if let Session::Helped(h) = session { h.begin(&self.read)? }
+        let mut left = gen.max_tokens;
+        if left == 0 {
+            return Ok(String::new());
+        }
+        let mut tok = sampler.sample(session.ctx(), last as i32); // also accepts it (repeat penalty)
+        'talk: loop {
             if gives_way() {
                 bail!(INTERRUPTED);
             }
-            let tok = sampler.sample(ctx, idx); // also accepts it (repeat penalty)
             if vocab.is_eog(tok) {
                 break;
             }
             out.extend(vocab.token_to_piece(tok, false, None));
+            left -= 1;
+            if left == 0 {
+                break;
+            }
+            let mut guess = match session {
+                Session::Helped(h) => h.draft(self.read.len() as i32, tok, &self.read)?,
+                Session::Alone(_) => vec![],
+            };
+            let guessed = !guess.is_empty();
+            guess.truncate((left as usize).min((self.ctx as usize).saturating_sub(self.read.len() + 2)));
             batch.clear();
-            batch.add(tok, self.read.len() as i32, &[0], true)?;
-            ctx.decode(&mut batch).context("the model stopped mid-sentence")?;
+            for (i, t) in [tok].iter().chain(&guess).enumerate() {
+                batch.add(*t, (self.read.len() + i) as i32, &[0], true)?;
+            }
+            session.ctx().decode(&mut batch).context("the model stopped mid-sentence")?;
+            if let Session::Helped(h) = session { h.process(&batch)? }
             self.read.push(tok);
-            idx = 0;
+            // the guesses that are what the model says itself are kept, up to the first that isn't
+            let mut right = 0;
+            for i in 0..=guess.len() {
+                tok = sampler.sample(session.ctx(), i as i32);
+                if guess.get(i) != Some(&tok) {
+                    break;
+                }
+                right += 1;
+                self.read.push(tok);
+                if vocab.is_eog(tok) {
+                    break 'talk;
+                }
+                out.extend(vocab.token_to_piece(tok, false, None));
+                left -= 1;
+                if left == 0 {
+                    break 'talk;
+                }
+            }
+            if let Session::Helped(h) = session {
+                if guessed { h.accept(right as u16)? }
+                if right < guess.len() {
+                    h.target_context_mut().clear_kv_cache_seq(Some(0), Some(self.read.len() as u32), None)?;
+                }
+            }
         }
         Ok(String::from_utf8_lossy(&out).trim().to_string())
     }
@@ -201,10 +338,11 @@ impl Engine for Llama {
         if tokens.is_empty() || tokens.len() + gen.max_tokens as usize > self.ctx as usize {
             bail!("the conversation is {} ({} tokens)", ultron_core::brain::TOO_LONG, tokens.len());
         }
+        if let Some(c) = &self.card { card::answering(c, true) }
         let answer = self.answer(&tokens, gen);
+        if let Some(c) = &self.card { card::answering(c, false) }
         if answer.as_ref().is_err_and(|e| e.to_string() != INTERRUPTED) {
-            self.session = None; // start clean next time
-            self.read.clear();
+            self.forget(); // start clean next time
         }
         answer
     }
@@ -228,11 +366,14 @@ pub fn system_info() -> String {
 pub fn check(path: &Path, threads: usize, ctx: u32, say: &mut dyn FnMut(&str)) -> anyhow::Result<()> {
     say(&format!("model:   {}", path.display()));
     say(&format!("threads: {threads}, context: {ctx}"));
-    backend()?;
     say(&format!("cpu:     {}", system_info()));
     let t = Instant::now();
     let mut engine = load(path, threads, ctx)?;
     say(&format!("loaded in {:.1}s", t.elapsed().as_secs_f32()));
+    say(&match ultron_core::specs::card() {
+        Some(c) => format!("card:    {} ({:.1} GB): {}", c.name, c.gb, ultron_core::specs::card_says(path)),
+        None => "card:    none with memory of its own".into(),
+    });
     let messages = Brain::messages("Hello, who are you?", "en", &[], &[], &chrono::Local::now());
     let t = Instant::now();
     engine.chat(&messages, &Gen { max_tokens: 1, ..CHAT })?;

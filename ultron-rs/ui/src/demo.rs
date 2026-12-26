@@ -127,7 +127,7 @@ impl Demo {
             ai: (false, false, false),
             prefs: json!({"speak": true, "sounds": true, "briefing": true, "phone_briefing": true, "brief_time": "07:30",
                           "lock_on_start": false, "autostart": true, "use_pc": false,
-                          "local_only": true, "gemma": false, "coder": true, "library": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true, "home_on": param("home").is_some(), "home_sync": true, "home_think": true, "home_lend": "little"}),
+                          "local_only": true, "gemma": true, "coder": true, "library": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true, "home_on": param("home").is_some(), "home_sync": true, "home_think": true, "home_lend": "little"}),
             skins: vec![no_skin()],
             made: json!({"models": 3, "photos": 1, "liked": 1, "drawn": 15, "works": [
                 {"id": 4, "name": "IMG_2031", "liked": 0, "photo": true, "look": "", "small": ""}, {"id": 3, "name": "<i>castle</i>", "liked": 0, "photo": false, "look": "sculpture", "small": ""},
@@ -204,7 +204,7 @@ impl Demo {
                          {"text": "Unknown voice → ignored", "ts": now - 6000.0}, {"text": "Started with Windows", "ts": now - 9800.0}],
             "phone": {"connected": self.phone, "problem": null},
             "calendar": {"connected": self.gcal, "problem": null, "events": if self.gcal { self.events.clone() } else { vec![] }},
-            "brain": {"status": "ready", "model": "qwen2.5-3b-instruct-q4_k_m", "source": next, "next": next,
+            "brain": {"status": param("brain").unwrap_or("ready".into()), "model": "qwen2.5-3b-instruct-q4_k_m", "source": next, "next": next,
                       "gemma": {"on": self.prefs["gemma"], "downloaded": true, "percent": null, "using": self.prefs["gemma"]},
                       "coder": {"on": self.prefs["coder"], "downloaded": true, "percent": null, "using": false}},
             "memory_count": 12,
@@ -267,7 +267,10 @@ impl Demo {
         let text = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or("").to_string();
         let ok = json!({"ok": true});
         match method {
-            "get_state" => self.state(num(0)),
+            "get_state" => {
+                if let Some(a) = param("about") { crate::face::about(&a) }
+                self.state(num(0))
+            }
             "send_message" => {
                 let (now, id) = (now(), self.msgs.len() as i64 + 1);
                 let source = if text(1).is_empty() { "typed".to_string() } else { text(1) };

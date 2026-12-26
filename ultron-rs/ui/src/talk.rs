@@ -275,6 +275,7 @@ pub async fn send(text: String, source: &str) {
             if r.on("ok") {
                 *a.lang.borrow_mut() = r.str("lang");
                 let action = r.str("action");
+                crate::face::about(&action);
                 if action == "dashboard" && mode() != "full" {
                     spawn(crate::app::expand(true));
                 } else if action == "collapse" {

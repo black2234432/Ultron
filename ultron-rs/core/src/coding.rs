@@ -1,7 +1,7 @@
 //! The coding brain (Settings > Coding brain): Gemma 4 E2B, the best of the small brains in the coding exam
 //! (brain/tests/code.rs), better than one made only for code. It answers the questions about programs (coder.rs), and the
 //! usual brain comes back for everything else. Downloaded at the first coding question, once, and checked. Until it is there,
-//! or on a PC too small for it, the usual brain writes the code. (Settings > Gemma brain: Gemma for everything.)
+//! or on a PC too small for it, the usual brain writes the code. On an 8 GB PC it is also the usual brain (gemma.rs), and then nothing has to be swapped.
 use super::*;
 use crate::coder;
 use gemma::FILE;
@@ -17,6 +17,8 @@ pub struct Coding {
     percent: Mutex<Option<u64>>,
     /// counts the coding answers, to know if one came since
     turn: std::sync::atomic::AtomicU64,
+    /// since when he writes code, for his avatar
+    pub(super) since: Mutex<Option<f64>>,
 }
 
 impl Ultron {
@@ -54,16 +56,16 @@ impl Ultron {
         }
         let Some(me) = self.me.upgrade() else { return };
         std::thread::Builder::new().name("coder".into()).spawn(move || {
-            me.coder_fetch(gemma::URL, gemma::SHA256, lang);
+            me.coder_fetch(gemma::files(&me.root), lang);
             me.coding.busy.store(false, Ordering::SeqCst);
         }).ok();
     }
 
-    fn coder_fetch(&self, url: &str, sha: &str, lang: &str) {
+    fn coder_fetch(&self, files: Vec<setup::Part>, lang: &str) {
         *self.coding.percent.lock() = Some(0);
-        self.coder_say("I'm downloading my coding brain, sir (3.1 GB, once). My usual brain writes the code meanwhile. You can stop this in Settings.",
-                       "Je télécharge mon cerveau de code, monsieur (3,1 Go, une seule fois). Mon cerveau habituel écrit le code en attendant. Vous pouvez l'arrêter dans les réglages.", lang);
-        let got = gemma::download(&self.root.join("models"), url, sha, &mut |done, all| {
+        self.coder_say("I'm downloading my coding brain, sir (2.6 GB, once). My usual brain writes the code meanwhile. You can stop this in Settings.",
+                       "Je télécharge mon cerveau de code, monsieur (2,6 Go, une seule fois). Mon cerveau habituel écrit le code en attendant. Vous pouvez l'arrêter dans les réglages.", lang);
+        let got = gemma::download(&files, &mut |done, all| {
             *self.coding.percent.lock() = Some(done * 100 / all.max(1));
             self.coder_on()
         });
@@ -93,7 +95,9 @@ impl Ultron {
         let files: Vec<_> = if coder::mine(text) { self.teacher.learn.find(text, 3).into_iter().filter(|f| f.own).collect() } else { vec![] };
         let first = coder.is_some() && !self.brain.coding();
         if first { self.prefs.mark(TRYING, json!(true)); }
+        *self.coding.since.lock() = Some(super::now());
         let reply = self.brain.code(text, lang, before, &files, coder.as_deref());
+        *self.coding.since.lock() = None;
         if first { self.prefs.mark(TRYING, json!(false)); }
         if self.brain.last_source() == crate::cloud::LOCAL && self.brain.helped().is_none() { self.coder_get(lang); }
         let turn = self.coding.turn.fetch_add(1, Ordering::SeqCst) + 1;
@@ -139,19 +143,19 @@ mod tests {
         // it is there: it takes the place of the usual one, remembers the code, and leaves for anything else
         std::fs::write(u.coder_file(), "x").unwrap();
         u.prefs.set("coder", json!(true));
-        assert_eq!(ask("now make it faster").0, "gemma-4-E2B-it-Q4_K_M 4096 1400 4");
+        assert_eq!(ask("now make it faster").0, "gemma-4-E2B-it-qat-UD-Q4_K_XL 4096 1400 4");
         assert_eq!(u.coder_state(), json!({"on": true, "downloaded": true, "percent": null, "using": true}));
         assert!(ask("Who was Napoleon?").0.starts_with("usual 2048 220"));
         assert!(!u.brain.coding() && !u.prefs.get_bool(TRYING));
         assert_eq!(ask("open Spotify").1 == json!("code"), false);
         // Gemma is the brain for everything: it only gets more room, and keeps it
         u.brain.switch(u.coder_file());
-        assert!(ask("Write a Rust function that adds two numbers").0.starts_with("gemma-4-E2B-it-Q4_K_M 4096 1400") && !u.brain.coding());
-        assert!(ask("Who was Napoleon?").0.starts_with("gemma-4-E2B-it-Q4_K_M 4096 220"));
+        assert!(ask("Write a Rust function that adds two numbers").0.starts_with("gemma-4-E2B-it-qat-UD-Q4_K_XL 4096 1400") && !u.brain.coding());
+        assert!(ask("Who was Napoleon?").0.starts_with("gemma-4-E2B-it-qat-UD-Q4_K_XL 4096 220"));
         u.brain.switch(dir.path().join("models/usual.gguf"));
         // the owner's own code is read, and that stays on this PC
         u.teacher.learn.add("file", "", "main.rs", "main.rs", "fn load_all(folder: &Path) -> Vec<Song> { reads every song of the folder }", 0);
-        assert_eq!(ask("In Rust, what does load_all do with the folder?"), ("gemma-4-E2B-it-Q4_K_M 4096 1400 5".into(), json!("code · from your files")));
+        assert_eq!(ask("In Rust, what does load_all do with the folder?"), ("gemma-4-E2B-it-qat-UD-Q4_K_XL 4096 1400 5".into(), json!("code · from your files")));
         // it can't start: the usual one answers
         std::fs::write(u.coder_file(), "broken").unwrap();
         u.brain.warm();
