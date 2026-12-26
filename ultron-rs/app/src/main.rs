@@ -16,6 +16,8 @@ const DEFAULT_APPS: &str = include_str!("../../../config/apps.yaml");
 /// tauri.conf.json's identifier: how a running Ultron is found
 const IDENTIFIER: &str = "com.ultron.assistant";
 const BAR: (f64, f64) = (360.0, 56.0);
+/// Face ID: the camera, at the top of the screen
+const FACE: (f64, f64) = (300.0, 252.0);
 
 struct State(Arc<Ultron>);
 
@@ -124,24 +126,25 @@ fn bring_to_front(app: &AppHandle, core: &Ultron) {
     }
 }
 
-/// Full dashboard (whole screen) or the small bar centred at the top.
-fn set_mode(app: &AppHandle, core: &Ultron, full: bool) {
+/// Full dashboard (whole screen), or centred at the top: the small bar, or the camera of Face ID.
+fn set_mode(app: &AppHandle, core: &Ultron, mode: &str) {
     let Some(w) = window(app) else { return };
     let Some(m) = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten())
         .or_else(|| w.available_monitors().ok().and_then(|m| m.into_iter().next())) else { return };
     let (pos, size, scale) = (*m.position(), *m.size(), m.scale_factor());
-    if full {
+    if mode == "full" {
         let _ = w.set_always_on_top(false);
         let _ = w.set_position(pos);
         let _ = w.set_size(size);
     } else {
-        let (bw, bh) = ((BAR.0 * scale) as u32, (BAR.1 * scale) as u32);
+        let shape = if mode == "face" { FACE } else { BAR };
+        let (bw, bh) = ((shape.0 * scale) as u32, (shape.1 * scale) as u32);
         let _ = w.set_size(PhysicalSize::new(bw, bh));
         let x = pos.x + (size.width as i32 - bw as i32) / 2;
         let _ = w.set_position(PhysicalPosition::new(x, pos.y + (8.0 * scale) as i32));
         let _ = w.set_always_on_top(true);
     }
-    core.set_mode(if full { "full" } else { "bar" });
+    core.set_mode(mode);
     bring_to_front(app, core);
 }
 
@@ -150,11 +153,12 @@ fn set_mode(app: &AppHandle, core: &Ultron, full: bool) {
 fn on_close(app: &AppHandle, api: &tauri::CloseRequestApi) {
     let Some(state) = app.try_state::<State>() else { return };
     let core = state.0.clone();
-    if core.mode() != "full" {
+    if core.mode() == "bar" {
         return; // the bar: let it close, Ultron quits
     }
     api.prevent_close();
-    set_mode(app, &core, false);
+    let _ = core.call("face_cancel", &[]);
+    set_mode(app, &core, "bar");
     if let Some(w) = window(app) {
         let _ = w.eval("typeof setMode === 'function' && setMode('bar')");
     }
@@ -349,12 +353,18 @@ fn run_js(app: &AppHandle, js: &str) {
 async fn call(app: AppHandle, state: tauri::State<'_, State>, method: String, args: Vec<Value>) -> Result<Value, String> {
     let core = state.0.clone();
     match method.as_str() {
-        "expand" => set_mode(&app, &core, true),
-        "collapse" => set_mode(&app, &core, false),
+        "expand" => set_mode(&app, &core, "full"),
+        "collapse" => set_mode(&app, &core, "bar"),
         "quit" => app.exit(0),
         _ => {}
     }
-    tauri::async_runtime::spawn_blocking(move || core.call(&method, &args)).await.map_err(|e| e.to_string())?
+    let check = method == "face_check";
+    let me = core.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || core.call(&method, &args)).await.map_err(|e| e.to_string())?;
+    if check && me.mode() != "face" && r.as_ref().is_ok_and(|v| v["ok"] == true) {
+        set_mode(&app, &me, "face");
+    }
+    r
 }
 
 fn main() {
@@ -551,6 +561,23 @@ fn main() {
         }
         return;
     }
+    // `Ultron.exe --check-face`: the cameras of this PC, one picture from the one in use, and how fast Face ID's models are
+    // (data\face-check.txt; the picture isn't kept)
+    if args.iter().any(|a| a == "--check-face") {
+        let file = root.join("data").join("face-check.txt");
+        let _ = std::fs::write(&file, "");
+        let mut say = |line: &str| {
+            println!("{line}");
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&file) {
+                let _ = writeln!(f, "{line}");
+            }
+        };
+        let camera = core.settings_get()["camera"].as_str().unwrap_or("").to_string();
+        if let Err(e) = ultron_voice::face::check(&root, &camera, &mut say) {
+            say(&format!("Face ID: {e:#}"));
+        }
+        return;
+    }
     // `Ultron.exe --check-ears [seconds]`: load Whisper, the "Ultron" spotter and voice ID, time them on a sentence
     // said by Ultron's voice, then record you (5 s by default) and write what was understood to data\ears-check.txt
     if let Some(i) = args.iter().position(|a| a == "--check-ears") {
@@ -584,6 +611,8 @@ fn main() {
     core.listener().set_parts(mic.clone(), ultron_voice::ears::whisper_loader());
     let wake_threads = core.gate().wake_cfg["threads"].as_u64().unwrap_or(1).max(1) as usize;
     core.gate().set_parts(ultron_voice::ears::guard_parts(&root, mic, wake_threads));
+    // Face ID: the camera and the models (models\faceid); what they see never leaves this PC, and no picture is kept
+    core.set_face_parts(ultron_voice::face::parts(&root));
     let talk = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
     let open = Shortcut::new(Some(Modifiers::CONTROL), Code::Space);
 
@@ -627,7 +656,10 @@ fn main() {
         // a second start (run while Ultron already runs with Windows) just opens the dashboard
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(state) = app.try_state::<State>() {
-                set_mode(app, &state.0.clone(), true);
+                // Face ID on and closed: the page asks for the face first (hotkey, below)
+                if !state.0.face_needed() {
+                    set_mode(app, &state.0.clone(), "full");
+                }
             }
             wake_page(app);
             run_js(app, "window.ultron && window.ultron.hotkey()");
@@ -689,7 +721,7 @@ fn main() {
                 .resizable(false)
                 .visible(false)
                 .build()?;
-            set_mode(app.handle(), &core, full);
+            set_mode(app.handle(), &core, if !full { "bar" } else if core.face_needed() { "face" } else { "full" });
             if let Some(w) = window(app.handle()) {
                 w.show()?;
             }

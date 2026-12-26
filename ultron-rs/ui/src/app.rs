@@ -130,7 +130,8 @@ pub fn start() {
     APP.with(|a| a.set(Some(me)));
     expose_hooks();
     if demo {
-        set_mode(if param("mode").as_deref() == Some("bar") { "bar" } else { "full" });
+        set_mode(match param("mode").as_deref() { Some("bar") => "bar", Some("face") => "face", _ => "full" });
+        if mode() == "face" { crate::faceid::started(); }
     }
     crate::talk::load_voices();
     crate::render::build_waves();
@@ -166,6 +167,7 @@ pub fn set_mode(m: &str) {
     *app().mode.borrow_mut() = m.to_string();
     body_toggle("mode-bar", m == "bar");
     body_toggle("mode-full", m == "full");
+    body_toggle("mode-face", m == "face");
     if let Api::Demo(d) = &app().api {
         d.borrow_mut().set_mode(m);
     }
@@ -176,17 +178,12 @@ pub async fn expand(greet: bool) {
     if mode() == "full" {
         return;
     }
-    call("expand", vec![]).await;
-    set_mode("full");
-    if !greet {
-        crate::render::scroll_chat();
-        return;
-    }
-    welcome().await;
+    crate::faceid::open(greet).await; // his owner's face first, if Face ID is on
+    crate::render::scroll_chat();
 }
 
 /// "Hello, sir", and the day's briefing the first time today.
-async fn welcome() {
+pub async fn welcome() {
     let g = call("greeting", vec![]).await;
     let st = el("#orbState");
     st.set_text_content(Some(&g.str("text")));
@@ -252,6 +249,8 @@ fn expose_hooks() {
             }
         });
     }).into_js_value());
+    // "Ultron" was heard while he waits for the face
+    set("face", Closure::<dyn FnMut()>::new(|| spawn(crate::faceid::open(false))).into_js_value());
     // an unknown voice: shut the dashboard; after the last strike open it locked (PIN only)
     set("intruder", Closure::<dyn FnMut(JsValue)>::new(|p: JsValue| {
         let p = json_of(&p);
@@ -293,6 +292,9 @@ pub async fn tick() {
     let m = s.str("mode");
     if !m.is_empty() && m != mode() {
         set_mode(&m);
+        if m == "face" {
+            crate::faceid::started();
+        }
     }
     crate::render::render_all(&s);
     for ev in s.list("events") {

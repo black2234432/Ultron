@@ -38,11 +38,13 @@ use std::sync::{Arc, Weak};
 const LOCKED_OK: &[&str] = &[
     "get_state", "ui_timing", "greeting", "send_message", "lock", "unlock", "set_pin", "has_pin", "expand", "collapse", "quit",
     "say", "stop_speaking", "voice_level", "start_listening", "stop_listening", "cancel_listening", "listen_status",
-    "media_button", "volume_set", "volume_mute",
+    "media_button", "volume_set", "volume_mute", "face_check", "face_frame", "face_cancel",
 ];
 
 pub use crate::router::{is_briefing, strip_wake};
 
+#[path = "faceguard.rs"]
+mod faceguard;
 #[path = "modeler.rs"]
 mod modeler;
 #[path = "coding.rs"]
@@ -180,6 +182,8 @@ pub struct Ultron {
     teacher: Teacher,
     /// linked PCs and home devices (home.rs)
     home: home::Home,
+    /// Face ID (faceguard.rs, faceid.rs)
+    face: faceguard::FaceGuard,
 }
 
 fn arg_str(args: &[Value], i: usize) -> String {
@@ -212,7 +216,7 @@ impl Ultron {
         let auto = settings.bool("brain.auto", true);
         let defaults: Map<String, Value> = json!({
             "speak": settings.bool("ui.speak_replies", true), "sounds": true, "briefing": true,
-            "phone_briefing": false, "brief_time": "07:30", "use_pc": false,
+            "phone_briefing": false, "brief_time": "07:30", "use_pc": false, "face_again": "5", "camera": "", "faceid": false,
             "home_on": false, "home_sync": true, "home_think": true, "home_lend": "off",
             "local_only": true, "gemma": auto && specs::recommend(&specs).model.key == specs::GEMMA, "coder": true, "library": false, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
         }).as_object().unwrap().clone();
@@ -225,7 +229,8 @@ impl Ultron {
         })).collect()).unwrap_or_default();
         let weather = Weather::new(cities, settings.i64("weather.refresh_minutes", 15) as u64);
         let has_pin = store.get_setting("pin_hash").is_some();
-        let locked = prefs.get_bool("lock_on_start") && has_pin;
+        let face = prefs.get_bool("faceid") && has_pin;
+        let locked = face || prefs.get_bool("lock_on_start") && has_pin;
         let configured = settings.str("brain.model_file", "qwen2.5-3b-instruct-q4_k_m.gguf");
         let mut threads = settings.get("brain.threads").as_u64().map(|n| n as usize);
         let mut context = settings.i64("brain.context", 2048) as u32;
@@ -251,7 +256,7 @@ impl Ultron {
         let listener = Listener::new(&root.join("models").join("whisper"), &cfg("listen"));
         let gate = Gatekeeper::new(root, &cfg("wake"), &cfg("voice_id"));
         let apps = load_apps(root);
-        let live = Live { mode: "bar".into(), locked, lock_reason: locked.then(|| "start".into()), next_timer: 1, ..Default::default() };
+        let live = Live { mode: "bar".into(), locked, lock_reason: locked.then(|| if face { "face" } else { "start" }.into()), next_timer: 1, ..Default::default() };
         let web = WebSearch::new(&cfg("search"), None);
         let spotify = Spotify::new(&root.join("secrets"), &cfg("spotify"), http.clone());
         let tg = cfg("telegram");
@@ -299,7 +304,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
-            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root),
+            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root), face: faceguard::FaceGuard::new(root),
         }}))
     }
 
@@ -455,9 +460,12 @@ impl Ultron {
     }
 
     pub fn set_mode(&self, mode: &str) {
-        self.live.lock().mode = mode.into();
+        let before = std::mem::replace(&mut self.live.lock().mode, mode.into());
+        if before == "full" && mode != "full" {
+            self.face_closed();
+        }
     }
-    /// "bar" or "full"
+    /// "bar", "full", or "face" (the camera, at the top of the screen)
     pub fn mode(&self) -> String {
         self.live.lock().mode.clone()
     }
@@ -557,6 +565,10 @@ impl Ultron {
         // locked: only what it takes to unlock (PIN, your voice) and harmless controls; the rest waits for the PIN
         if self.live.lock().locked && !LOCKED_OK.contains(&method) {
             return Ok(err("locked"));
+        }
+        self.face_used(method);
+        if let Some(v) = method.starts_with("face_").then(|| self.face_call(method, args)).flatten() {
+            return Ok(v);
         }
         if let Some(v) = method.starts_with("learn_").then(|| self.learn_call(method, args)).flatten() {
             return Ok(v);
@@ -701,6 +713,7 @@ impl Ultron {
     // ------------------------------------------------------------------ state
     pub fn get_state(&self, after: i64) -> Value {
         self.check_due();
+        self.face_idle();
         let t_now = now();
         let (locked, mode, lock_reason, block, timers, events) = {
             let mut l = self.live.lock();
@@ -709,7 +722,14 @@ impl Ultron {
                 v.sort_by(|a, b| a.1.end.total_cmp(&b.1.end));
                 v.into_iter().map(|(id, tm)| json!({"id": id, "label": tm.label, "total": tm.total, "remaining": (tm.end - t_now).max(0.0)})).collect()
             };
-            let events = std::mem::take(&mut l.events);
+            let mut events = std::mem::take(&mut l.events);
+            if l.locked {
+                // closed: that something is due, not what (it is in the chat, for the owner)
+                for e in events.iter_mut().filter(|e| e["type"] != "timer_done") {
+                    let lang = if e["lang"] == "fr" { "fr" } else { "en" };
+                    e["text"] = json!(t(lang, "I have a reminder for you, sir.", "J'ai un rappel pour vous, monsieur."));
+                }
+            }
             (l.locked, l.mode.clone(), l.lock_reason.clone(), l.pin_block_until, timers, events)
         };
         let system = {
@@ -728,14 +748,14 @@ impl Ultron {
             "now": t_now, "mode": mode, "locked": locked,
             "lock_reason": if locked { json!(lock_reason) } else { Value::Null },
             "strikes": self.live.lock().strikes, "max_strikes": self.gate.max_strikes(), "voice_unlock": self.voice_can_unlock(),
-            "guard": self.gate.snapshot(),
+            "guard": self.gate.snapshot(), "face": self.face_state(),
             "has_pin": self.has_pin(),
             "pin_blocked_for": (block - t_now).max(0.0).round(),
             "timers": timers,
             "objectives": if locked { json!([]) } else { json!(self.store.objectives_today()) },
             "reminders": if locked { json!([]) } else { json!(self.store.upcoming_reminders(8)) },
             "messages": if locked { json!([]) } else { json!(self.store.messages_after(after, 60)) },
-            "events": if locked { json!([]) } else { json!(events) },
+            "events": events,
             "weather": self.weather.snapshot(),
             "searches": if locked { json!([]) } else { json!(self.store.recent_searches(4)) },
             "activity": if locked { json!([]) } else {
@@ -960,7 +980,7 @@ impl Ultron {
     fn from_phone(&self, text: &str) -> Option<String> {
         let bare = strip_wake(text);
         let lang = detect_lang(if bare.is_empty() { text } else { &bare });
-        if self.live.lock().locked {
+        if self.barred() {
             return Some(t(lang, "Ultron is locked, sir. Unlock it on the laptop with your PIN.",
                           "Ultron est verrouillé, monsieur. Déverrouillez-le sur l'ordinateur avec votre code PIN.").into());
         }
@@ -982,7 +1002,7 @@ impl Ultron {
 
     pub fn send_message(&self, text: &str, source: &str) -> Value {
         let text = text.trim();
-        if self.live.lock().locked {
+        if self.live.lock().locked && !(from_phone_now() && !self.barred()) {
             return err("locked");
         }
         if text.is_empty() {
@@ -1123,7 +1143,7 @@ impl Ultron {
             }),
             web: &|u| self.open(u),
             question: &|q| tell(q, "yes or no?"),
-            locked: &|| self.live.lock().locked,
+            locked: &|| self.barred(),
         });
         let (msg, action) = match end {
             End::Done(s) => (s, "pc · done"),
@@ -1408,6 +1428,8 @@ impl Ultron {
         l.lock_reason = None;
         l.strikes = 0;
         drop(l);
+        self.face_forgive();
+        self.face_used("");
         self.store.log("security", "Unlocked with PIN");
         ok()
     }
@@ -1433,7 +1455,7 @@ impl Ultron {
 
     fn voice_can_unlock(&self) -> bool {
         let (locked, reason) = { let l = self.live.lock(); (l.locked, l.lock_reason.clone()) };
-        locked && reason.as_deref() != Some("strikes") && self.gate.id_active()
+        locked && reason.as_deref() != Some("strikes") && self.gate.id_active() && !self.face_on()
     }
 
     /// The always-on ear rests while Ultron talks (so it can't hear itself) or is busy.
@@ -1474,8 +1496,12 @@ impl Ultron {
         }
     }
 
-    /// Your voice was recognised: reset the strikes; unlock unless the PIN is required.
+    /// Your voice was recognised: reset the strikes; unlock unless the PIN or the face is required.
     fn owner_heard(&self) -> bool {
+        if self.live.lock().locked && self.face_on() {
+            return false;
+        }
+        *self.face_clock() = now();
         let unlocked = {
             let mut l = self.live.lock();
             l.strikes = 0;
@@ -1507,10 +1533,14 @@ impl Ultron {
         if !self.home_mine(&w.audio) {
             return; // another of the owner's PCs is nearer
         }
+        self.face_idle();
         let seconds = w.audio.len() as f64 / SR as f64;
         if seconds < self.gate.wake_seconds() + 0.7 {
             // just "Ultron": too short to judge the voice; ask for the command, judge both together
             let locked = self.live.lock().locked;
+            if locked && self.face_on() {
+                return self.face_first(String::new());
+            }
             if locked && !self.voice_can_unlock() {
                 return;
             }
@@ -1527,11 +1557,15 @@ impl Ultron {
             return;
         }
         let unlocked = verdict == Some(true) && self.owner_heard();
-        if self.live.lock().locked {
+        let locked = self.live.lock().locked;
+        if locked && !self.face_on() {
             return;
         }
         let (text, lang) = self.listener.transcribe(&w.audio);
         let command = if text.is_empty() { String::new() } else { strip_wake(&text) };
+        if locked {
+            return self.face_first(if command.is_empty() { command } else { text });
+        }
         println!("[guard] wake ({}), voice {score:?}: {text:?}", if w.kws { "kws" } else { "match" });
         self.push_js("wake", json!({"mode": if command.is_empty() { "listen" } else { "command" }, "text": text, "lang": lang,
                                     "unlocked": unlocked}));

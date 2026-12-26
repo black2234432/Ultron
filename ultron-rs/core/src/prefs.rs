@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 use std::path::PathBuf;
 
 pub const KEYS: &[(&str, &str)] = &[("speak", "bool"), ("sounds", "bool"), ("briefing", "bool"),
-    ("phone_briefing", "bool"), ("brief_time", "str"), ("lock_on_start", "bool"), ("use_pc", "bool"),
+    ("phone_briefing", "bool"), ("brief_time", "str"), ("lock_on_start", "bool"), ("face_again", "str"), ("camera", "str"), ("use_pc", "bool"),
     ("local_only", "bool"), ("gemma", "bool"), ("coder", "bool"), ("library", "bool"), ("watch", "bool"), ("study_on", "bool"), ("study_time", "str"), ("study_minutes", "int"), ("study_web", "bool"),
     ("home_on", "bool"), ("home_sync", "bool"), ("home_think", "bool"), ("home_lend", "str")];
 
@@ -56,6 +56,8 @@ impl Prefs {
                 Some(t) => Value::String(t),
                 None => return false,
             },
+            ("str", Value::String(s)) if key == "face_again" && ["always", "5", "15", "start"].contains(&s.as_str()) => value,
+            ("str", Value::String(s)) if key == "camera" && s.len() <= 200 && !s.chars().any(char::is_control) => value,
             ("str", Value::String(s)) if key == "home_lend" && ["off", "little", "full"].contains(&s.as_str()) => value,
             ("int", Value::Number(n)) if n.as_i64().is_some_and(|n| (10..=480).contains(&n)) => value,
             _ => return false,

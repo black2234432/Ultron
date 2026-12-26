@@ -248,7 +248,7 @@ impl Hud {
         if now < self.wait_until {
             return;
         }
-        let hidden = doc().hidden() || body_has("mode-bar") || self.canvas.offset_parent().is_none();
+        let hidden = doc().hidden() || !body_has("mode-full") || self.canvas.offset_parent().is_none();
         if hidden || still() {
             // "reduce motion": the ring stays, still
             if !hidden && self.was_hidden {

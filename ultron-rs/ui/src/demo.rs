@@ -12,6 +12,8 @@ pub struct Demo {
     locked: bool,
     has_pin: bool,
     enrolled: bool,
+    /// when the pretend camera of Face ID opened, and whether it learns
+    face_at: (f64, bool),
     searches: Vec<Value>,
     phone: bool,
     gcal: bool,
@@ -83,8 +85,9 @@ impl Demo {
             json!({"id": id, "role": role, "text": text, "source": source, "action": action, "ts": ts})
         };
         Demo {
-            locked: mode == "lock" || param("locked").is_some(),
+            locked: mode == "lock" || mode == "face" || param("locked").is_some(),
             has_pin: mode != "setup",
+            face_at: (0.0, false),
             mode: String::new(),
             enrolled: param("enrolled").as_deref() != Some("0"),
             searches,
@@ -126,7 +129,7 @@ impl Demo {
             gc_at: 0.0,
             ai: (false, false, false),
             prefs: json!({"speak": true, "sounds": true, "briefing": true, "phone_briefing": true, "brief_time": "07:30",
-                          "lock_on_start": false, "autostart": true, "use_pc": false,
+                          "lock_on_start": false, "face_again": "5", "camera": "", "autostart": true, "use_pc": false,
                           "local_only": true, "gemma": true, "coder": true, "library": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true, "home_on": param("home").is_some(), "home_sync": true, "home_think": true, "home_lend": "little"}),
             skins: vec![no_skin()],
             made: json!({"models": 3, "photos": 1, "liked": 1, "drawn": 15, "works": [
@@ -187,6 +190,15 @@ impl Demo {
         s
     }
 
+    /// A drawn head in front of the pretend camera.
+    fn someone(x: f64, y: f64) -> String {
+        format!("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200' width='320' height='320'%3E%3Crect width='200' height='200' fill='%23241a1c'/%3E\
+            %3Cpath d='M20 200c4-44 36-58 80-58s76 14 80 58z' fill='%23501216'/%3E%3Crect x='82' y='120' width='36' height='34' fill='%23b78468'/%3E\
+            %3Cellipse cx='100' cy='88' rx='41' ry='52' fill='%23cf9a7c'/%3E%3Cpath d='M57 84c-4-40 18-56 44-56s46 16 42 56c-6-24-16-30-42-31-27 1-38 7-44 31z' fill='%231c1213'/%3E\
+            %3Cg transform='translate({x:.1} {y:.1})' fill='%23281617'%3E%3Cellipse cx='84' cy='86' rx='5' ry='4'/%3E%3Cellipse cx='116' cy='86' rx='5' ry='4'/%3E\
+            %3Cpath d='M100 88l-5 18h9M86 119q14 9 28 0' fill='none' stroke='%23704433' stroke-width='3' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E")
+    }
+
     fn state(&self, after: f64) -> Value {
         let now = now();
         let next = self.next_ai();
@@ -210,9 +222,10 @@ impl Demo {
             "memory_count": 12,
             "voice": {"status": "ready", "voices": {"en": "en_GB-alan-medium", "fr": "fr_FR-tom-medium"}},
             "listen": {"status": "ready", "state": "idle", "model": "small"},
+            "face": {"on": param("faceid").is_some(), "learned": param("faceid").is_some(), "ready": true, "pin_only": false},
             "guard": {"status": "ready", "enrolled": self.enrolled, "id_on": self.enrolled, "kws": true, "enrolling": false},
             "lock_reason": if self.locked { json!(Self::reason()) } else { Value::Null },
-            "voice_unlock": self.locked && Self::reason() != "strikes",
+            "voice_unlock": self.locked && param("faceid").is_none() && Self::reason() != "strikes",
             "strikes": 0, "max_strikes": 3,
             "system": {"cpu": 41, "ram_used": 5.6, "ram_total": 7.9}, "speak": param("speak").as_deref() == Some("1"),
             "music": if self.sp { json!({"connected": true, "playing": self.playing, "track": "Instant Crush", "artist": "Daft Punk, Julian Casablancas",
@@ -336,6 +349,28 @@ impl Demo {
                 self.locked = true;
                 Value::Null
             }
+            "face_check" if !self.locked => json!({"ok": false, "error": "open"}),
+            "face_check" | "face_begin" => {
+                self.face_at = (now_ms(), method == "face_begin");
+                ok
+            }
+            "face_frame" => {
+                // ?facet=2 stops the pretend check after 2 seconds
+                let t = param("facet").and_then(|t| t.parse().ok()).unwrap_or((now_ms() - self.face_at.0) / 1000.0);
+                let (say, way, done, x, y) = match t {
+                    t if t < 1.2 => ("look", None, t / 3.6, 0.0, 0.0),
+                    t if t < 2.6 => ("turn", Some("left"), 0.33 + (t - 1.2) / 4.4, 14.0 * (t - 1.2), 0.0),
+                    t if t < 3.4 => ("back", None, 0.66, 0.0, 0.0),
+                    t if t < 4.6 => ("turn", Some("up"), 0.66 + (t - 3.4) / 4.0, 0.0, -10.0 * (t - 3.4)),
+                    _ => ("back", None, 1.0, 0.0, 0.0),
+                };
+                let (no, yes) = (param("face").filter(|_| t >= 2.0), t >= 5.0);
+                if yes && no.is_none() { self.locked = false; }
+                json!({"ok": true, "stage": if no.is_some() { "no" } else if yes { "yes" } else { "look" }, "say": no.unwrap_or(say.into()), "way": way, "done": done,
+                       "left": 2, "learn": self.face_at.1, "picture": Self::someone(x, y)})
+            }
+            "face_cameras" => json!(["Integrated Webcam", "USB Camera"]),
+            "face_forget" | "face_cancel" => ok,
             "unlock" => {
                 self.locked = false;
                 ok

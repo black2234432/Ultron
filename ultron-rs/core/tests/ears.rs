@@ -10,6 +10,8 @@ use ultron_core::guard::{self, build_voiceprint, dtw_start, mfcc, trim, Parts, S
 use ultron_core::listen::{clean_transcript, Endpointer, End, Frames, Mic, Transcriber, FRAME, SR};
 use ultron_core::Ultron;
 
+mod scene;
+
 const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden");
 const REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
@@ -319,6 +321,7 @@ fn three_strikes_then_only_the_pin() {
     assert_eq!((st["locked"].as_bool(), st["strikes"].as_u64()), (Some(false), Some(0)));
 
     // three strangers in a row: only the PIN
+    let other = stranger.clone();
     *voice.lock() = stranger;
     for n in 1..=3 {
         let r = speak(&u);
@@ -338,6 +341,31 @@ fn three_strikes_then_only_the_pin() {
     assert!(log.iter().any(|t| t == "Unknown voice (3/3)"), "{log:?}");
     assert!(log.iter().any(|t| t == "Voice locked: PIN required"));
     assert!(log.iter().any(|t| t == "Unlocked by voice"));
+
+    // Face ID on: the voice comes second
+    let scene = Arc::new(Mutex::new(scene::Scene { who: Some(7), way: None }));
+    scene::install(&u, &scene);
+    assert_eq!(call(&u, "face_begin", json!(["2468"]))["ok"], true);
+    assert_eq!(scene::follow(&u, &scene)["stage"], "yes");
+    assert_eq!(speak(&u)["text"], "What time is it?"); // open, and it's your voice
+    call(&u, "lock", json!([]));
+    let st = call(&u, "get_state", json!([0]));
+    assert_eq!((st["locked"].as_bool(), st["voice_unlock"].as_bool()), (Some(true), Some(false)));
+    assert_eq!(speak(&u)["error"], "locked"); // your voice doesn't open it
+    assert_eq!(call(&u, "face_check", json!([]))["ok"], true);
+    assert_eq!(scene::follow(&u, &scene)["stage"], "yes");
+    // open, but another voice asks: nothing is done, and it closes; then the face again
+    let yours = voice.lock().clone();
+    *voice.lock() = other;
+    let r = speak(&u);
+    assert_eq!((r["reason"].as_str(), r["text"].as_str()), (Some("unknown_voice"), Some("")));
+    assert_eq!(pushed.lock().last().unwrap().0, "intruder");
+    assert_eq!(call(&u, "get_state", json!([0]))["lock_reason"], "voice");
+    *voice.lock() = yours;
+    assert_eq!(speak(&u)["error"], "locked");
+    assert_eq!(call(&u, "face_check", json!([]))["ok"], true);
+    assert_eq!(scene::follow(&u, &scene)["stage"], "yes");
+    assert_eq!(speak(&u)["reason"], "ok");
 
     // voice set-up and forgetting need the PIN
     assert_eq!(call(&u, "voiceid_begin", json!(["1111"]))["error"], "wrong_pin");

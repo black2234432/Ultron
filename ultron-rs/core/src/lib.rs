@@ -24,6 +24,8 @@ pub mod motion;
 pub mod net;
 pub mod oauth;
 pub mod pc;
+pub mod camera;
+pub mod faceid;
 pub mod film;
 pub mod picture;
 pub mod weights;

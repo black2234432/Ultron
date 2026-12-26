@@ -849,8 +849,10 @@ async fn open_settings() {
         return;
     }
     set_text("#setmErr", "");
-    render_settings(&call("settings_get", vec![]).await);
+    let st = call("settings_get", vec![]).await;
+    render_settings(&st);
     body_add(&["setm-open"]);
+    crate::faceid::settings(&st).await;
 }
 
 fn close_settings() {
@@ -919,6 +921,7 @@ pub fn bind_ui() {
     crate::skin::bind();
     crate::learn::bind();
     crate::home::bind();
+    crate::faceid::bind();
     on("#bar", "click", |_| spawn(expand(true)));
     on("#orb", "click", |_| {
         if body_has("speaking") {
@@ -1092,6 +1095,9 @@ pub fn bind_ui() {
         }
         if esc_key && app().listening.get() {
             return call_later("cancel_listening", vec![]);
+        }
+        if esc_key && mode() == "face" {
+            return spawn(crate::faceid::close());
         }
         if esc_key && mode() == "full" {
             if body_has("speaking") { spawn(stop_speaking()); } else { spawn(collapse()); }

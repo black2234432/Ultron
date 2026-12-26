@@ -2,6 +2,7 @@
 //! and the speakers. The rest of the voice (the deep filter, the queue) is `ultron_core::voice`.
 pub mod ears;
 pub mod espeak;
+pub mod face;
 pub mod fbank;
 pub mod kws;
 pub mod mic;

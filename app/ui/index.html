@@ -20,6 +20,13 @@
   <div class="mini-wave" id="barWave"><i></i><i></i><i></i><i></i><i></i><i></i></div>
 </div>
 
+<!-- ============ FACE ID: the camera, at the top of the screen ============ -->
+<div id="faceWin" class="glass">
+  <div class="fc" data-way=""><img alt=""><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="fc-t" cx="60" cy="60" r="56"/><circle class="fc-p" cx="60" cy="60" r="56" pathLength="1"/><path class="fc-ok" d="M40 62l14 14 27-30" pathLength="1"/></svg><i class="fc-way"></i></div>
+  <b id="fwSay">Look at the camera</b><small id="fwSub">Regardez la caméra</small>
+  <button id="fwPin" type="button">PIN</button><button id="fwClose" type="button" title="Close · Fermer">×</button>
+</div>
+
 <!-- ============ FULL DASHBOARD ============ -->
 <div id="dash">
   <div class="bg"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="streak s1"></span><span class="streak s2"></span></div>
@@ -27,6 +34,7 @@
   <header class="glass pill top">
     <div class="logo">ULTRON<small>personal system · v1.0</small></div>
     <div class="chips">
+      <button class="chip" id="chipFace" title="Your face opens Ultron"><i class="dot dim"></i>Face ID</button>
       <button class="chip" id="chipVoice" title="Set up or test your voice ID"><i class="dot dim"></i>Voice ID</button>
       <button class="chip" id="chipSpotify" title="Connect Spotify"><i class="dot dim"></i>Spotify</button>
       <button class="chip" id="chipPhone" title="Your phone, through Telegram"><i class="dot dim"></i>Phone</button>
@@ -174,6 +182,9 @@
     <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" maxlength="8">
     <p class="err" id="pinErr"></p>
     <div class="keypad" id="keypad"></div>
+    <button class="lock-mic" id="lockFace" type="button">
+      <svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9.5v1M15 9.5v1M9 15c1.8 1.4 4.2 1.4 6 0"/></svg>
+      <span>Show my face · Visage</span></button>
     <button class="lock-mic" id="lockMic" type="button">
       <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
       <span>Speak to unlock · Parler</span></button>
@@ -196,6 +207,24 @@
       <button class="vbtn primary" id="vidGo" type="button">Start</button>
     </div>
     <button class="vid-forget" id="vidForget" type="button">Delete my voice ID · Supprimer</button>
+  </div>
+</div>
+
+<!-- ============ FACE ID SET-UP ============ -->
+<div id="fid" class="setup-modal">
+  <div class="glass lock-card vid-card">
+    <div class="fc" data-way=""><img alt=""><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="fc-t" cx="60" cy="60" r="56"/><circle class="fc-p" cx="60" cy="60" r="56" pathLength="1"/><path class="fc-ok" d="M40 62l14 14 27-30" pathLength="1"/></svg><i class="fc-way"></i></div>
+    <h1>FACE ID</h1>
+    <p>ONLY YOUR FACE OPENS ULTRON · SEUL VOTRE VISAGE</p>
+    <div class="vid-prompt" id="fidPrompt"></div>
+    <p class="hint" id="fidHint"></p>
+    <input id="fidPin" class="pin-in" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN">
+    <p class="err" id="fidErr"></p>
+    <div class="vid-btns">
+      <button class="vbtn" id="fidCancel" type="button">Cancel</button>
+      <button class="vbtn primary" id="fidGo" type="button">Start</button>
+    </div>
+    <button class="vid-forget" id="fidForget" type="button">Delete my Face ID · Supprimer</button>
   </div>
 </div>
 
@@ -312,6 +341,9 @@
     <h1>SETTINGS</h1>
     <p>RÉGLAGES · SAVED ON THIS PC</p>
     <div class="set-list">
+      <div class="set-row pick"><span><b>Face ID</b><small id="faceInfo"></small></span><button class="vbtn small" id="setFace" type="button">Set up</button></div>
+      <label class="set-row pick" for="setCam"><span><b>Camera</b><small>The one Face ID looks through.</small></span><select id="setCam"><option value="">Default camera</option></select></label>
+      <label class="set-row pick" for="setAgain"><span><b>Ask for my face again</b><small>After this long without using Ultron.</small></span><select id="setAgain"><option value="always">Every time</option><option value="5">After 5 min</option><option value="15">After 15 min</option><option value="start">Only at the start</option></select></label>
       <label class="set-row" data-key="local_only" for="set_local_only"><span><b>Local only</b><small>Only the brain on this PC answers: ChatGPT, Claude and Grok are never asked. “Use my PC to…” and free designs need this off.</small></span><input type="checkbox" id="set_local_only"><i class="switch"></i></label>
       <label class="set-row" data-key="gemma" for="set_gemma"><span><b>Gemma brain</b><small id="gemmaInfo">Better answers, a little quicker. 2.6 GB to download once, and 0.7 GB more memory than the usual brain.</small></span><input type="checkbox" id="set_gemma"><i class="switch"></i></label>
       <label class="set-row" data-key="coder" for="set_coder"><span><b>Coding brain</b><small id="coderInfo">Writes and fixes your code, on this PC. 2.6 GB, downloaded once at your first coding question.</small></span><input type="checkbox" id="set_coder"><i class="switch"></i></label>
@@ -321,7 +353,7 @@
       <label class="set-row" data-key="phone_briefing" for="set_phone_briefing"><span><b>Briefing on your phone</b><small>Sent by Telegram every morning at <input class="set-time" id="setTime" type="time" value="07:30">.</small></span><input type="checkbox" id="set_phone_briefing"><i class="switch"></i></label>
       <label class="set-row" data-key="speak" for="set_speak"><span><b>Speak replies</b><small>Read answers aloud with the deep voice.</small></span><input type="checkbox" id="set_speak"><i class="switch"></i></label>
       <label class="set-row" data-key="sounds" for="set_sounds"><span><b>Sounds</b><small>Chimes for timers and reminders, beeps while listening.</small></span><input type="checkbox" id="set_sounds"><i class="switch"></i></label>
-      <label class="set-row" data-key="lock_on_start" for="set_lock_on_start"><span><b>Start locked</b><small>Your voice or PIN after every start.</small></span><input type="checkbox" id="set_lock_on_start"><i class="switch"></i></label>
+      <label class="set-row" data-key="lock_on_start" for="set_lock_on_start"><span><b>Start locked</b><small>Your voice or PIN after every start. (Face ID always starts locked.)</small></span><input type="checkbox" id="set_lock_on_start"><i class="switch"></i></label>
       <label class="set-row" data-key="use_pc" for="set_use_pc"><span><b>Use this PC when I ask</b><small>“Use my PC to…”: Ultron moves the mouse and types. What the window in front says goes to your internet AI. Esc stops it.</small></span><input type="checkbox" id="set_use_pc"><i class="switch"></i></label>
     </div>
     <p class="err" id="setmErr"></p>

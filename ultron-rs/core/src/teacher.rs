@@ -366,7 +366,7 @@ impl Ultron {
             }
         }
         // nobody in front of the PC, or locked: not now (it may still come within its 20 minutes)
-        if seen.idle < 300.0 && !self.live.lock().locked && !self.hands.running() {
+        if seen.idle < 300.0 && !self.barred() && !self.hands.running() {
             for r in l.due(m) {
                 self.do_routine(&r);
             }

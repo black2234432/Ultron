@@ -88,6 +88,18 @@ pub fn brain_parts(models: &Path, m: &specs::Model) -> Vec<Part> {
     }).collect()
 }
 
+/// Face ID's four models (MIT and Apache-2.0).
+const FACE: [(&str, &str, &str, &str, u64); 4] = [
+    ("opencv/face_detection_yunet", "3cc26e7f1014a5ee5d74a42acee58bafc9d0a310", "face_detection_yunet_2023mar.onnx",
+     "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4", 1),
+    ("t9749/mediapipe-face-landmarker-onnx", "5c3cc92b90fee044d05504404ed52983b3fd8eab", "face_landmarks_detector.onnx",
+     "3cdfb2d9d9b3cfea1420e399e4a580b020083f91440ca68d3682bd0f2626a2e3", 5),
+    ("garciafido/minifasnet-v2-anti-spoofing-onnx", "d29c87568ca9b5662da803b10f217c4db20b142b", "minifasnet_v2.onnx",
+     "d7b3cd9ba8a7ceb13baa8c4720902e27ca3112eff52f926c08804af6b6eecc7b", 2),
+    ("opencv/face_recognition_sface", "3d7082438a6e4551e840c9b2bb60b71e8da4b524", "face_recognition_sface_2021dec.onnx",
+     "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79", 37),
+];
+
 /// Everything Ultron can use, for this PC and these settings (done or not).
 pub fn parts(root: &Path, settings: &crate::settings::Settings, plan: &Plan) -> Vec<Part> {
     let models = root.join("models");
@@ -114,6 +126,12 @@ pub fn parts(root: &Path, settings: &crate::settings::Settings, plan: &Plan) -> 
                     kind: Kind::TarBz2(["tokens.txt", "bpe.model", ".int8.onnx", "README.md"].map(String::from).to_vec()) });
     let spk = models.join("voiceid").join(SPK_NAME);
     // (sic: sherpa-onnx's release tag is spelled "recongition")
+    // Face ID's models: finding a face, its 468 points, photo or real, and whose it is (voice/src/face.rs)
+    for (repo, rev, file, sha, mb) in FACE {
+        let dest = models.join("faceid").join(file);
+        out.push(Part { group: "faceid", label: "Face ID".into(), url: format!("{HF}/{repo}/resolve/{rev}/{file}"),
+                        dest: dest.clone(), mb, kind: Kind::Checked(sha), done_when: vec![dest] });
+    }
     out.push(Part { group: "voiceid", label: "voice ID".into(), url: format!("{SHERPA}/speaker-recongition-models/{SPK_NAME}"),
                     dest: spk.clone(), mb: 28, kind: Kind::File, done_when: vec![spk] });
     out
@@ -472,6 +490,10 @@ mod tests {
             "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/tom/medium/fr_FR-tom-medium.onnx.json",
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-small.tar.bz2",
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
+            "https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/face_detection_yunet_2023mar.onnx",
+            "https://huggingface.co/t9749/mediapipe-face-landmarker-onnx/resolve/5c3cc92b90fee044d05504404ed52983b3fd8eab/face_landmarks_detector.onnx",
+            "https://huggingface.co/garciafido/minifasnet-v2-anti-spoofing-onnx/resolve/d29c87568ca9b5662da803b10f217c4db20b142b/minifasnet_v2.onnx",
+            "https://huggingface.co/opencv/face_recognition_sface/resolve/3d7082438a6e4551e840c9b2bb60b71e8da4b524/face_recognition_sface_2021dec.onnx",
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
         ]);
         // with the 1.5B already there (lighter than the best one): the brain counts as there
@@ -530,7 +552,7 @@ mod tests {
         let sp = Specs::detect();
         let lines = health(dir.path(), &s, &sp, &plan);
         assert!(lines.iter().any(|l| l.starts_with("brain: qwen2.5-3b-instruct-q4_k_m.gguf (MISSING)")), "{lines:?}");
-        assert!(lines.iter().any(|l| l.starts_with("downloads: 9 missing")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("downloads: 13 missing")), "{lines:?}");
         assert!(lines.iter().any(|l| l.starts_with("Spotify: not connected: no Client ID yet")));
         std::fs::create_dir_all(dir.path().join("secrets")).unwrap();
         std::fs::write(dir.path().join("secrets/spotify.json"), r#"{"client_id": "abc"}"#).unwrap();

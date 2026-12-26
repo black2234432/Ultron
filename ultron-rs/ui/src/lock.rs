@@ -26,10 +26,11 @@ pub fn render_lock(s: &Value) {
             let sub = match s.str("lock_reason").as_str() {
                 "strikes" => format!("VOICE NOT RECOGNISED {} TIMES · VOIX NON RECONNUE", js_num(mx)),
                 "voice" => "UNKNOWN VOICE · VOIX INCONNUE".into(),
+                "face" => "WAITING FOR YOUR FACE · VOTRE VISAGE".into(),
                 "start" => "SECURE START · DÉMARRAGE SÉCURISÉ".into(),
                 _ => "LOCKED BY OWNER · VERROUILLÉ".into(),
             };
-            let hint = if a.listening.get() { "LISTENING… · J'ÉCOUTE…" } else if s.on("voice_unlock") { "SAY “ULTRON” OR ENTER PIN · DITES « ULTRON »" } else { "ENTER PIN TO UNLOCK · ENTREZ LE CODE PIN" };
+            let hint = if a.listening.get() { "LISTENING… · J'ÉCOUTE…" } else if body_has("face-ok") { "SHOW YOUR FACE OR ENTER PIN · VISAGE OU CODE PIN" } else if s.on("voice_unlock") { "SAY “ULTRON” OR ENTER PIN · DITES « ULTRON »" } else { "ENTER PIN TO UNLOCK · ENTREZ LE CODE PIN" };
             if s.num("pin_blocked_for") > 0.0 {
                 set_text("#pinErr", &format!("TOO MANY TRIES · WAIT {}s", js_num(s.num("pin_blocked_for"))));
             }

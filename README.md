@@ -12,7 +12,7 @@ A private voice assistant for Windows, in red and black liquid glass. It speaks 
    - *Update:* the same double-click. It finds the Ultron you have, closes him, replaces only his program and starts him again. Your conversations, memories, settings, keys and models stay. If something goes wrong, the old version is put back.
    - *Remove him:* Windows Settings → Apps → Ultron → Uninstall. It asks before touching anything that is yours.
 
-   Ultron downloads what he needs by himself (the AI brain that fits your PC, his voices, speech recognition, the wake word and voice ID, about 3.5 GB) and tells you in the chat how far he is. You can talk to him meanwhile. Prefer no installer? **ultron-windows**, on the same page, has the files alone: put them in a folder of their own and start `ultron.exe`.
+   Ultron downloads what he needs by himself (the AI brain that fits your PC, his voices, speech recognition, the wake word, voice ID and Face ID, about 3.5 GB) and tells you in the chat how far he is. You can talk to him meanwhile. Prefer no installer? **ultron-windows**, on the same page, has the files alone: put them in a folder of their own and start `ultron.exe`.
 3. *(Optional)* To start Ultron with Windows, click the **⚙** gear at the top of the dashboard and turn on **Start with Windows**.
 
 A double-click opens the whole dashboard. When Ultron starts with Windows, he is a small bar at the top of the screen: click it. If he can't start, a message window says why.
@@ -82,6 +82,22 @@ During a long job the bar also says what it is and for how long. With "reduce mo
 | *anything else* | the AI answers (ChatGPT, Claude or Grok if you added a key, otherwise the brain on this laptop) |
 
 To add apps or websites Ultron can open, edit **`config\apps.yaml`** in Notepad. Other settings (cities, model, PIN rules) are in **`config\settings.yaml`**.
+
+## Only your face: Face ID
+
+Your face opens Ultron. A small window slides down at the top of the screen and shows you in a circle; look at the camera, then turn your head the two ways he asks (left, right or up, others each time). The ring fills, a check mark appears, and the dashboard opens.
+
+**Set it up once** (20 seconds, in good light): click **Face ID** at the top of the dashboard, type your PIN, then look ahead, left, right and up. No picture is kept: only numbers, in `data\faceid.json`, on this PC. Nothing goes to the internet.
+
+**Why a photo doesn't open it.** An iPhone has a depth sensor; an ordinary webcam doesn't. So Ultron measures depth from movement: when a head turns, the nose moves in front of the cheeks, which a photo or a screen never does, however it is held. Four things must all be right: your face from the front *and* from the side, real depth, the moves he asked for (a film of you doesn't know them), and a model that spots screens. Three faces refused: only the PIN opens then, even after a restart.
+
+**What it can't stop:** a realistic mask made to look like you, or a program that replaces the camera with a computer-made face that moves live. It is not as strong as Apple's sensor. An identical twin may pass too.
+
+**Then your voice.** Once open, voice ID (below) says who is talking: another voice is ignored, and Ultron closes; he wants your face again. With Face ID on, your voice alone no longer opens him. Say "Ultron, what time is it?" while he is closed, and he looks at your face first, then answers. Your own phone (Telegram) still gets answers while he waits for your face.
+
+In **Settings**: which camera (the first one by default), and when to ask again (every time, after 5 or 15 minutes without using him, or only at the start). `ultron.exe --check-face` tests the camera and writes `data\face-check.txt`.
+
+The four small models (45 MB, downloaded once from Hugging Face, `models\faceid`): [YuNet](https://huggingface.co/opencv/face_detection_yunet) finds the face, [MediaPipe's face mesh](https://huggingface.co/t9749/mediapipe-face-landmarker-onnx) its points, [MiniFASNet](https://huggingface.co/garciafido/minifasnet-v2-anti-spoofing-onnx) spots photos and screens, [SFace](https://huggingface.co/opencv/face_recognition_sface) tells whose face it is.
 
 ## Only your voice: wake word and voice ID
 
@@ -574,6 +590,7 @@ Everything stays on your laptop:
 
 - `data\ultron.db`: chat, objectives, reminders, memory and your PIN (stored as a secure hash, never in plain text)
 - `data\voiceprint.npz`: your voice ID (numbers describing your voice, not a recording)
+- `data\faceid.json`: your Face ID (numbers describing your face, not a picture)
 - `data\prefs.json`: the settings you change with the ⚙ gear
 - `data\ultron.log`: what Ultron did and any error, for troubleshooting (the previous one is kept as `ultron.old.log`)
 - `secrets\`: the Spotify, Telegram and Google login tokens (delete the folder to disconnect them all)
@@ -613,6 +630,7 @@ Ultron is written in Rust: one `ultron.exe`, no Python to install. The dashboard
 - **Ultron doesn't hear you** (microphone error): Windows **Settings → Privacy → Microphone** → turn on *Allow desktop apps to access your microphone*. Check the right microphone is the default one in Windows sound settings.
 - **"Voice input not installed"** in the footer: run `ultron.exe --setup` (it downloads Whisper, about 360 MB).
 - **Understanding is slow:** set `model: base` under `listen:` and run `ultron.exe --setup`.
+- **Face ID doesn't see you:** close other programs that use the camera, allow it in Windows (Settings > Privacy > Camera > desktop apps), and put light in front of you rather than behind. The PIN always works. New glasses or beard: click **Face ID** and learn again.
 - **"Ultron" isn't heard:** click **Voice ID** and record again, saying "Ultron" exactly as you do normally. Speak from where you usually sit.
 - **It doesn't recognise you** (you get locked out): record your voice ID again in the same room you use it in; or set `voice_id: threshold: 0.35` (more tolerant).
 - **"Voice ID · not installed"** at the top: run `ultron.exe --setup` (about 45 MB).

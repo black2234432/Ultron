@@ -617,7 +617,7 @@ pub fn start() {
             return;
         }
         let mut ball = ball.borrow_mut();
-        let hidden = doc().hidden() || body_has("mode-bar") || canvas.offset_parent().is_none();
+        let hidden = doc().hidden() || !body_has("mode-full") || canvas.offset_parent().is_none();
         if hidden {
             was_hidden = true;
             ball.last = 0.0;

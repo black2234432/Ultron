@@ -136,7 +136,7 @@ impl Ultron {
     }
 
     pub(super) fn stopped(&self) -> bool {
-        self.modeler.cancel.now() || self.live.lock().locked
+        self.modeler.cancel.now() || self.barred()
     }
 
     /// Where Blender is: config\apps.yaml, else the Start menu's shortcut, else the usual folders.

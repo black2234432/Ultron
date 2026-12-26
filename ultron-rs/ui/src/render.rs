@@ -365,6 +365,7 @@ fn render_ai_chip(s: &Value) {
 }
 
 fn render_guard(s: &Value) {
+    crate::faceid::render(s);
     let g = s.at("guard");
     let (txt, on, setup) = match g.str("status").as_str() {
         "off" => ("Voice ID · off", false, false),
@@ -380,10 +381,10 @@ fn render_guard(s: &Value) {
     let _ = chip.set_attribute("title", &if g.on("error") { g.str("error") } else { "Set up or test your voice ID".into() });
     let a = app();
     let status = text("#barStatus");
-    if mode() == "bar" && s.on("locked") && !a.listening.get() && !a.busy.get() && status.is_empty() {
+    if mode() == "bar" && s.on("locked") && s.str("lock_reason") != "face" && !a.listening.get() && !a.busy.get() && status.is_empty() {
         set_bar_status(if s.str("lock_reason") == "strikes" { "Locked · PIN" } else { "Locked · say “Ultron”" });
     }
-    if mode() == "bar" && !s.on("locked") && (status.starts_with("Locked") || status.starts_with("Unknown voice")) {
+    if mode() == "bar" && (!s.on("locked") || s.str("lock_reason") == "face") && (status.starts_with("Locked") || status.starts_with("Unknown voice")) {
         set_bar_status("");
     }
 }

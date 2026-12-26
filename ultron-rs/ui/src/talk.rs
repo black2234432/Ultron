@@ -314,6 +314,9 @@ pub async fn listen(from_wake: bool) {
     if a.busy.get() {
         return;
     }
+    if body_has("face-ok") {
+        return crate::faceid::open_to_talk().await;
+    }
     let (locked, voice_unlock, ears) = { let s = state(); (s.on("locked"), s.on("voice_unlock"), s.at("listen").clone()) };
     if locked && !(from_wake || voice_unlock) {
         return;
