@@ -86,7 +86,7 @@ impl Ultron {
             return Some((t(lang, "I'm still working on the last one, sir. Say stop to cancel.", "Je travaille encore sur le précédent, monsieur. Dites stop pour annuler.").into(), "blender"));
         }
         let me = self.me.upgrade()?;
-        self.in_background(lang, move || me.library_work(want, i, lang).unwrap_or_else(|said| said));
+        self.in_background("library", lang, move || me.library_work(want, i, lang).unwrap_or_else(|said| said));
         Some((t(lang, "I'm looking in my library, sir.", "Je cherche dans ma bibliothèque, monsieur.").into(), "blender"))
     }
 

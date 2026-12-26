@@ -18,7 +18,7 @@ pub fn set_colour(c: [u8; 3]) {
     COLOUR.set(c);
 }
 
-fn rgba(a: f64) -> String {
+pub fn rgba(a: f64) -> String {
     rgba_of(a, COLOUR.get())
 }
 

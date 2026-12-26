@@ -83,7 +83,7 @@ impl Demo {
             json!({"id": id, "role": role, "text": text, "source": source, "action": action, "ts": ts})
         };
         Demo {
-            locked: mode == "lock",
+            locked: mode == "lock" || param("locked").is_some(),
             has_pin: mode != "setup",
             mode: String::new(),
             enrolled: param("enrolled").as_deref() != Some("0"),
@@ -221,6 +221,11 @@ impl Demo {
             "volume": {"level": self.vol, "muted": self.muted},
             "skin": self.rev, "designing": false, "training": self.learn["now"],
             "home": if self.prefs.on("home_on") && !self.locked { json!({"on": true, "pcs": self.home["pcs"], "helped": "GAMING-PC", "thinker": "GAMING-PC", "away": null}) } else { json!({"on": false}) },
+            "working": match param("working").as_deref() {
+                Some("download") => json!({"what": "download", "percent": 37}),
+                Some(what) => json!({"what": what, "seconds": (now - self.t0 / 1000.0).max(0.0).round() + 95.0}),
+                None => Value::Null,
+            },
             "hands": match param("hands").as_deref() {
                 Some("ask") => json!({"on": true, "asking": true, "step": "Sir, may I press \"Send\" in \"Mail\"?"}),
                 Some(_) => json!({"on": true, "asking": false, "step": "type \"Dear Karim\" in document \"Message\""}),

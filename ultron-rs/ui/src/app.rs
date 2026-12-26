@@ -157,6 +157,7 @@ pub fn start() {
     interval(120, crate::render::animate_waves);
     crate::hud::start();
     crate::crystal::start();
+    crate::face::start();
 }
 
 // ------------------------------------------------------------------------------------------------- mode

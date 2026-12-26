@@ -759,6 +759,7 @@ impl Ultron {
             "home": if locked { json!({"on": false}) } else { self.home_state() },
             "skin": self.skin.rev(),
             "designing": self.designing.load(Ordering::SeqCst),
+            "working": if locked { Value::Null } else { self.working() },
             "hands": {"on": self.hands.running(), "asking": self.hands.asking(), "step": if locked { String::new() } else { self.hands.step() }},
         })
     }

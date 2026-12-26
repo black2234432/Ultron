@@ -29,6 +29,8 @@ Ultron runs only once: if it already started with Windows, double-clicking `ultr
 | 🔒 button or type "lock" | Locks Ultron; your PIN unlocks it |
 | `Esc` while Ultron talks, click the orb, or type "stop" / "tais-toi" | Ultron stops talking |
 
+**His face.** The small bar shows Ultron's face. While he works on something long (a video, a picture, a 3D model, a download, your PC), he frowns, his eyes follow the work, a ring turns around him, and the bar says what he is doing and for how long. He also looks around while he waits, moves his mouth when he talks, raises his eyebrows when he needs your yes, and sleeps when he is locked. With "reduce motion" on in Windows, the face stays still.
+
 ### Things you can type (French or English)
 
 | English | Français |

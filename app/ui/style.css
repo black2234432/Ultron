@@ -82,23 +82,28 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 #bar:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 0 34px rgba(255,0,0,.45); }
 body.mode-bar #bar { display: flex; }
 body.mode-bar #dash, body.mode-bar #lock { display: none !important; }
-.mini-orb {
-  width: 22px; height: 22px; border-radius: 50%; flex: none;
-  background: radial-gradient(circle at 40% 35%, #fff 0%, #ff7070 18%, var(--red) 45%, #500 80%);
-  box-shadow: 0 0 14px var(--red-glow), inset 0 -2px 4px rgba(0,0,0,.4);
-  animation: breathe 3.6s ease-in-out infinite;
-}
+/* his face: drawn by ui/src/face.rs */
+#face { width: 50px; height: 50px; flex: none; margin: 0 -2px 0 -10px; }
 .bar-name { font-weight: 650; letter-spacing: .34em; font-size: 13px; color: var(--red-hi); text-shadow: 0 0 10px rgba(255,0,0,.5); }
 .bar-sep { width: 1px; height: 18px; background: rgba(255,255,255,.14); }
 .bar-time { font-size: 13px; color: var(--text-2); letter-spacing: .08em; }
-.bar-timer { font-size: 13px; color: #fff; font-weight: 600; }
+.bar-timer { white-space: nowrap; font-size: 13px; color: #fff; font-weight: 600; }
 .bar-timer:not(:empty)::before { content: "⏱ "; color: var(--red-hi); }
 .bar-status { font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: #fff; white-space: nowrap; }
 .bar-status:empty { display: none; }
 /* Ultron is using the PC: the bar tells each step */
 body.hands .bar-name, body.hands .bar-sep, body.hands .mini-wave, body.hands .bar-timer { display: none; }
 body.hands .bar-status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; letter-spacing: .02em; text-transform: none; }
-body.hands .mini-orb { animation-duration: 1s; }
+/* a long job (a video, a picture, a download…): what it is and for how long */
+.bar-work { display: none; font-size: 12.5px; color: #fff; white-space: nowrap; font-variant-numeric: tabular-nums; }
+body.working .bar-work { display: inline; }
+body.working .bar-name, body.working .bar-sep, body.working .mini-wave { display: none; }
+/* he has something to say: the words take the place of the name (his face is there) */
+#bar:has(.bar-status:not(:empty)) :is(.bar-name, .bar-sep, .mini-wave) { display: none; }
+body.working .bar-time { order: 9; margin-left: auto; }
+body.working .bar-timer:not(:empty) { order: 9; margin-left: auto; }
+body.working:has(.bar-timer:not(:empty)) .bar-time { display: none; } /* no room for both */
+.bar-status:not(:empty) + .bar-work { display: none; }
 body.hands-ask #bar { box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 0 38px rgba(255,0,0,.7); }
 body.listening .bar-time, body.listening .bar-timer, body.understanding .bar-time, body.understanding .bar-timer { display: none; }
 body.listening #bar { box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 0 38px rgba(255,0,0,.7); }

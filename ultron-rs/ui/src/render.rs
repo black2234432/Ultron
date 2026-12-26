@@ -22,6 +22,7 @@ pub fn render_all(s: &Value) {
     render_links(s);
     crate::skin::update(s);
     crate::skin::hands(s);
+    crate::face::work(s);
     crate::learn::update(s);
     crate::home::update(s);
 }

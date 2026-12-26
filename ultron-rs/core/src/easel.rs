@@ -118,7 +118,7 @@ impl Ultron {
         }
         let me = self.me.upgrade()?;
         let (video, style) = (want.video, want.style);
-        self.in_background(lang, move || me.picture_work(want, before, lang).unwrap_or_else(|said| said));
+        self.in_background(if video { "video" } else { "picture" }, lang, move || me.picture_work(want, before, lang).unwrap_or_else(|said| said));
         let (long, about) = (style.seconds(), picture::minutes(&style));
         let mut said = match (get, video) {
             (true, _) => t(lang, "I'm downloading it, sir. I'll start as soon as it's here.", "Je le télécharge, monsieur. Je commencerai dès qu'il sera là.").to_string(),

@@ -6,6 +6,7 @@ mod bind;
 mod crystal;
 mod code;
 mod demo;
+mod face;
 mod hud;
 mod home;
 mod learn;

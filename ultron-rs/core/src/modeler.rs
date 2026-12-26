@@ -12,12 +12,14 @@ pub(super) struct Modeler {
     last: Mutex<f64>,
     pub(super) busy: AtomicBool,
     pub(super) cancel: crate::sculptor::Stop,
+    /// what the long job is ("video", "picture", "model", "library", "blender") and since when: the face in the bar shows it
+    doing: Mutex<(&'static str, f64)>,
     /// the first answer is in the chat: the result may follow
     pub said: AtomicBool,
 }
 impl Modeler {
     pub fn new(root: &Path) -> Self {
-        Self { link: Link::new(root.join("data").join("blender")), last: Mutex::new(0.0), busy: AtomicBool::new(false), cancel: Default::default(), said: AtomicBool::new(true) }
+        Self { link: Link::new(root.join("data").join("blender")), last: Mutex::new(0.0), busy: AtomicBool::new(false), cancel: Default::default(), doing: Mutex::new(("", 0.0)), said: AtomicBool::new(true) }
     }
     /// What an answer was about, for the next sentence.
     pub fn follows(&self, action: Option<&str>) {
@@ -80,15 +82,16 @@ impl Ultron {
             Ask::Do(a) if a.iter().any(|a| a["do"] == "render") => t(lang, "Rendering, sir. I'll show you the picture.", "Je lance le rendu, monsieur. Je vous montrerai l'image."),
             _ => t(lang, "Right away, sir.", "Tout de suite, monsieur."),
         };
-        self.in_background(lang, move || me.blender_work(ask, lang).unwrap_or_else(|e| fail(&e, lang)));
+        self.in_background("blender", lang, move || me.blender_work(ask, lang).unwrap_or_else(|e| fail(&e, lang)));
         Some((first.into(), "blender"))
     }
 
     /// One long job at a time: "stop" cancels it, and its result comes in the chat, by voice or on the phone.
-    pub(super) fn in_background(&self, lang: &'static str, work: impl FnOnce() -> String + Send + 'static) {
+    pub(super) fn in_background(&self, what: &'static str, lang: &'static str, work: impl FnOnce() -> String + Send + 'static) {
         let Some(me) = self.me.upgrade() else { return };
         let turn = from_phone_now().then(|| self.phone.this_turn());
         let m = &self.modeler;
+        *m.doing.lock() = (what, now());
         m.busy.store(true, Ordering::SeqCst);
         m.cancel.0.store(false, Ordering::SeqCst);
         m.said.store(false, Ordering::SeqCst);
@@ -112,6 +115,21 @@ impl Ultron {
         });
         if spawned.is_err() {
             m.busy.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// The long job Ultron is on, for the face in the bar: {"what", "seconds"}, and "percent" of a download. Null: none.
+    pub(super) fn working(&self) -> Value {
+        let (what, since) = *self.modeler.doing.lock();
+        let seconds = (now() - since).max(0.0).round();
+        if self.setup_busy.load(Ordering::SeqCst) {
+            json!({"what": "download", "percent": self.setup.get()["percent"]})
+        } else if self.modeler.busy.load(Ordering::SeqCst) {
+            json!({"what": what, "seconds": seconds})
+        } else if self.designing.load(Ordering::SeqCst) {
+            json!({"what": "design"})
+        } else {
+            Value::Null
         }
     }
 

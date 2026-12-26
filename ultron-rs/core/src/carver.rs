@@ -158,7 +158,7 @@ impl Ultron {
             return (t(lang, "I'm already downloading something, sir. Ask me again when it's done.", "Je télécharge déjà quelque chose, monsieur. Redemandez-moi quand ce sera fini.").into(), "blender");
         }
         let Some(me) = self.me.upgrade() else { return (String::new(), "blender") };
-        self.in_background(lang, move || me.sculpt_work(order, lang).unwrap_or_else(|said| said));
+        self.in_background("model", lang, move || me.sculpt_work(order, lang).unwrap_or_else(|said| said));
         (match (get, photo) {
             (true, _) => t(lang, "I'm downloading my sculptor, sir. I'll start on your model as soon as it's here.", "Je télécharge mon sculpteur, monsieur. Je commencerai votre modèle dès qu'il sera là."),
             (_, true) => t(lang, "Choose the photo, sir. One thing, seen whole, works best.", "Choisissez la photo, monsieur. Un seul objet, vu en entier, donne le meilleur résultat."),

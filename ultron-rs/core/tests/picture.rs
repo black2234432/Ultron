@@ -188,7 +188,11 @@ fn sound_is_a_download_of_its_own() {
 fn stop_cancels_it() {
     let k = kit();
     k.installed();
+    let working = || k.u.call("get_state", &[json!(0)]).unwrap()["working"].clone();
+    assert!(working().is_null());
     k.say("make a video of an endless road");
+    // the face in the bar shows what he is on
+    assert!(working()["what"] == "video" && working()["seconds"].is_number(), "{}", working());
     let end = Instant::now() + Duration::from_secs(5);
     while k.made.lock().is_empty() { assert!(Instant::now() < end); std::thread::sleep(Duration::from_millis(5)) }
     assert!(k.say("make a picture of a castle").0.contains("still working"));
