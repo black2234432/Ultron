@@ -153,14 +153,26 @@ fn set_mode(app: &AppHandle, core: &Ultron, mode: &str) {
         .or_else(|| w.available_monitors().ok().and_then(|m| m.into_iter().next())) else { return };
     // Mac and Linux: under the menu bar or the panel, not behind it
     let (pos, size, scale) = if cfg!(windows) { (*m.position(), *m.size(), m.scale_factor()) } else { (m.work_area().position, m.work_area().size, m.scale_factor()) };
+    let resize = |s: PhysicalSize<u32>| {
+        // GTK never makes a window of a fixed size smaller than 200 points: on Linux it isn't fixed, but may only have this size
+        if cfg!(target_os = "linux") {
+            let _ = w.set_min_size(None::<PhysicalSize<u32>>);
+            let _ = w.set_max_size(None::<PhysicalSize<u32>>);
+        }
+        let _ = w.set_size(s);
+        if cfg!(target_os = "linux") {
+            let _ = w.set_min_size(Some(s));
+            let _ = w.set_max_size(Some(s));
+        }
+    };
     if mode == "full" {
         let _ = w.set_always_on_top(false);
         let _ = w.set_position(pos);
-        let _ = w.set_size(size);
+        resize(size);
     } else {
         let shape = if mode == "face" { FACE } else { BAR };
         let (bw, bh) = ((shape.0 * scale) as u32, (shape.1 * scale) as u32);
-        let _ = w.set_size(PhysicalSize::new(bw, bh));
+        resize(PhysicalSize::new(bw, bh));
         let x = pos.x + (size.width as i32 - bw as i32) / 2;
         let _ = w.set_position(PhysicalPosition::new(x, pos.y + (8.0 * scale) as i32));
         let _ = w.set_always_on_top(true);
@@ -212,7 +224,7 @@ fn check_window(app: AppHandle, core: Arc<Ultron>, file: PathBuf) {
         None => say("the dashboard never talked to Ultron (blocked?)".into()),
     }
     if let Some((page, read, ran)) = core.ui_timing_ms() {
-        say(format!("  WebView2 started and began loading the page at {page:.0} ms, page read at {read:.0} ms, dashboard running at {ran:.0} ms"));
+        say(format!("  the web view started and began loading the page at {page:.0} ms, page read at {read:.0} ms, dashboard running at {ran:.0} ms"));
     }
     say(format!("dashboard: {}", describe(&app, &core)));
     if let Some(w) = window(&app) {
@@ -783,7 +795,7 @@ fn main() {
                 .transparent(true)
                 .shadow(false)
                 .always_on_top(true)
-                .resizable(false)
+                .resizable(cfg!(target_os = "linux")) // (see set_mode)
                 .visible(false)
                 .build()?;
             set_mode(app.handle(), &core, if !full { "bar" } else if core.face_needed() { "face" } else { "full" });

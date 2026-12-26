@@ -50,7 +50,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libasound2-dev libssl-dev cmake clang file rpm xdg-utils \
             glslc libvulkan-dev spirv-headers mesa-vulkan-drivers \
-            xvfb openbox dbus-x11 at-spi2-core mousepad zenity xdotool imagemagick pulseaudio pulseaudio-utils playerctl
+            xvfb openbox dbus-x11 at-spi2-core mousepad zenity xdotool x11-utils imagemagick pulseaudio pulseaudio-utils playerctl
       # ONNX Runtime has no ready-made static library for Intel Macs: Microsoft's own, inside Ultron.app
       - name: ONNX Runtime for Intel Macs
         if: matrix.name == 'mac-intel'
@@ -185,16 +185,20 @@ jobs:
           pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=test
           shot() { import -window root "shots/$1.png"; }
           "$EXE" --check-window > window.txt & p=$!
-          sleep 7; shot dashboard; sleep 7; shot bar; wait $p; cat window.txt
+          sleep 7; shot dashboard; sleep 7; shot bar; xprop -name Ultron _NET_WM_STATE | tee state.txt; wait $p; cat window.txt
           grep -q 'dashboard loaded and talking to Ultron' window.txt || exit 1
-          grep -qE 'after closing the dashboard: mode bar, .*visible true, minimized false, on top true' window.txt || exit 1
+          grep -qE 'after closing the dashboard: mode bar, .*size 360x56, visible true, minimized false' window.txt || exit 1
+          grep -q _ABOVE state.txt || exit 1
           grep -q 'still running' window.txt && exit 1
           rm -f "$HOME_OF/data/ultron.log"
           "$EXE" & p=$!
           sleep 20; shot started; cat "$HOME_OF/data/ultron.log"
           grep -q 'dashboard ready after' "$HOME_OF/data/ultron.log" || exit 1
           timeout 20 "$EXE" || exit 1   # a second start shows the first one and ends
-          kill $p; wait $p
+          kill -STOP $p; "$EXE" & n=$!   # frozen: the new one asks, then takes his place
+          sleep 13; shot frozen; xdotool windowfocus "$(xdotool search --onlyvisible --class zenity | tail -1)" key alt+y
+          sleep 20; cat "$HOME_OF/data/ultron.log"; kill -0 $p 2>/dev/null && exit 1; kill -0 $n || exit 1
+          kill $n; wait $n
           mousepad & m=$!
           sleep 4; "$EXE" --check-hands mousepad; ok=$?; shot hands; kill $m
           [ $ok = 0 ] || exit 1

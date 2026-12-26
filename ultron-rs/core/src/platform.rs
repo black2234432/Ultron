@@ -88,7 +88,11 @@ pub struct Dialog(Child);
 impl Dialog {
     /// `yes_no`: a question, "No" chosen first. None: this system has no such tool.
     pub fn open(title: &str, text: &str, yes_no: bool) -> Option<Self> {
-        let start = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok().map(Dialog);
+        let start = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok().map(|c| {
+            #[cfg(target_os = "linux")]
+            crate::linux::on_top(c.id());
+            Dialog(c)
+        });
         if cfg!(target_os = "macos") {
             // the words are given apart: nothing in them can become a command
             let script = if yes_no {

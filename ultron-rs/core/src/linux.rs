@@ -76,6 +76,21 @@ impl X {
     }
 }
 
+/// Puts the window that another program is about to open above all others: the desktop leaves a window nobody clicked for
+/// behind the one in use, and a question must be seen.
+pub fn on_top(pid: u32) {
+    std::thread::spawn(move || {
+        let Some(x) = X::new() else { return };
+        for _ in 0..50 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let Some(w) = x.windows().into_iter().find(|w| x.pid(*w) == Some(pid)) else { continue };
+            if let Some(above) = x.atom("_NET_WM_STATE_ABOVE") { x.ask(w, "_NET_WM_STATE", [1, above, 0, 2, 0]); }
+            x.ask(w, "_NET_ACTIVE_WINDOW", [2, 0, 0, 0, 0]);
+            return;
+        }
+    });
+}
+
 // ------------------------------------------------------------------------------------------------- PC control
 
 pub struct LinuxOs;

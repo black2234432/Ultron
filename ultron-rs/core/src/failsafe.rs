@@ -185,15 +185,16 @@ mod unix {
 
     pub fn other(identifier: &str, wait_ms: u32) -> Other {
         let file = sign(identifier);
-        let age = || std::fs::metadata(&file).ok()?.modified().ok()?.elapsed().ok();
+        let beat = || std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+        let first = beat();
         let mut waited = 0;
         loop {
             let Some(pid) = std::fs::read_to_string(&file).ok().and_then(|t| t.trim().parse::<u32>().ok()).filter(|p| *p != std::process::id() && is_ultron(*p)) else { return Other::None };
-            if age().is_none_or(|a| a < super::BEAT * 2) { return Other::Answers }
-            // (after a sleep the sign is old, and comes back in a moment)
+            // a new sign of life since the question: an old one, however fresh, may be the last before he froze
+            if beat() != first { return Other::Answers }
             if waited >= wait_ms { return Other::Frozen(pid) }
-            std::thread::sleep(Duration::from_millis(250));
-            waited += 250;
+            std::thread::sleep(Duration::from_millis(100));
+            waited += 100;
         }
     }
 
@@ -214,7 +215,7 @@ mod unix {
 }
 
 /// How often a running Ultron gives a sign of life (Mac and Linux).
-pub const BEAT: std::time::Duration = std::time::Duration::from_secs(3);
+pub const BEAT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// "I'm alive", every `BEAT`, from the thread that draws the window. (Windows asks the window itself.)
 pub fn alive(identifier: &str) {
