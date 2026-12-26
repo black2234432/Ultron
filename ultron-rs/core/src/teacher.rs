@@ -66,6 +66,7 @@ fn made_after(said: String, made: &str) -> String {
 
 /// The program files Ultron can offer to open: not Windows itself, not Store apps (they can't be opened by their file).
 fn app_name(path: &str) -> Option<String> {
+    if path.starts_with('/') { return unix_app_name(path) }
     let low = path.to_lowercase().replace('/', "\\");
     let stem = low.rsplit('\\').next()?.strip_suffix(".exe")?.to_string();
     if low.contains("\\windows\\") || low.contains("\\windowsapps\\") || low.contains("\\temp\\") || stem.contains("ultron") || stem.contains("setup") || stem.contains("install") || stem.contains("update") {
@@ -74,6 +75,25 @@ fn app_name(path: &str) -> Option<String> {
     Some(match stem.as_str() {
         "code" => "VS Code".into(), "winword" => "Word".into(), "powerpnt" => "PowerPoint".into(), "msedge" => "Edge".into(), "blender-launcher" => "Blender".into(),
         _ => { let mut c = stem.chars(); c.next()?.to_uppercase().collect::<String>() + c.as_str() }
+    })
+}
+
+/// The same on a Mac (/Applications/Safari.app) and on Linux (/usr/bin/gimp): not the desktop, not what runs scripts.
+fn unix_app_name(path: &str) -> Option<String> {
+    let stem = path.rsplit('/').next()?.to_string();
+    if let Some(name) = stem.strip_suffix(".app") {
+        return (!path.contains("/CoreServices/") && !path.starts_with("/Volumes/") && !["Ultron", "Finder", "Dock"].contains(&name)).then(|| name.into());
+    }
+    let low = stem.to_lowercase();
+    let not = ["python", "gjs", "java", "electron", "node", "perl", "ruby", "bash", "sh", "bwrap", "gnome-shell", "plasmashell", "kwin", "xfdesktop", "xfce4-panel", "cinnamon", "nautilus",
+               "dolphin", "nemo", "thunar", "caja", "pcmanfm", "ultron", "zenity", "kdialog", "x-terminal-emulator"];
+    if !["/usr/", "/opt/", "/snap/bin/", "/home/"].iter().any(|d| path.starts_with(d)) || path.contains("/.mount_") || not.iter().any(|n| low == *n || low.starts_with(&format!("{n}-")) || low.starts_with("python")) || low.contains("install") || low.contains("update") {
+        return None;
+    }
+    let low = low.strip_suffix("-bin").or_else(|| low.strip_suffix(".bin")).unwrap_or(&low);
+    Some(match low {
+        "code" => "VS Code".into(), "soffice" => "LibreOffice".into(),
+        _ => { let mut c = low.chars(); c.next()?.to_uppercase().collect::<String>() + c.as_str() }
     })
 }
 
@@ -176,14 +196,12 @@ impl Ultron {
     fn enough(&self) -> Option<&'static str> {
         if self.teacher.stop.load(Ordering::SeqCst) { return Some("stopped") }
         if now() > self.teacher.now.lock().until { return Some("time") }
-        #[cfg(windows)]
-        if crate::hands_win::battery_low() { return Some("battery") }
+        if crate::platform::battery_low() { return Some("battery") }
         None
     }
 
     fn study(&self) {
-        #[cfg(windows)]
-        crate::hands_win::keep_awake(true);
+        crate::platform::keep_awake(true);
         let session = self.teacher.learn.start();
         // whatever happens, training mode ends and says so
         let why = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -194,8 +212,7 @@ impl Ultron {
             if self.prefs.get_bool("study_web") { self.read_pages(session); }
             self.write_notes(session)
         })).unwrap_or("error");
-        #[cfg(windows)]
-        crate::hands_win::keep_awake(false);
+        crate::platform::keep_awake(false);
         let n = self.teacher.now.lock().clone();
         self.teacher.learn.stop(session, n.pages, n.notes, why);
         let what = format!("{} new page{} read, {} note{} written", n.pages, if n.pages == 1 { "" } else { "s" }, n.notes, if n.notes == 1 { "" } else { "s" });
@@ -333,10 +350,7 @@ impl Ultron {
             if t - last.0 < 20.0 { return }
             last.0 = t;
         }
-        #[cfg(windows)]
-        let seen = Seen { idle: crate::hands_win::idle_seconds(), app: crate::hands_win::front_app() };
-        #[cfg(not(windows))]
-        let seen = Seen { idle: now() - *self.teacher.spoke.lock(), app: None };
+        let seen = Seen { idle: crate::platform::idle_seconds(), app: crate::platform::front_app() };
         self.look(t, &seen);
     }
 
@@ -376,7 +390,7 @@ impl Ultron {
     fn do_routine(&self, r: &learn::Routine) {
         let lang = if r.lang == "fr" { "fr" } else { "en" };
         let said = if let Some(app) = r.key.strip_prefix("app ") {
-            if !Path::new(&r.say).is_file() { return }
+            if !Path::new(&r.say).exists() { return }
             self.open(&r.say);
             ts(lang, format!("{app} is open, sir."), format!("{app} est ouvert, monsieur."))
         } else {
@@ -516,6 +530,12 @@ mod tests {
         assert_eq!(app_name("C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe").as_deref(), Some("Blender"));
         assert_eq!(app_name("C:\\Users\\y\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe").as_deref(), Some("VS Code"));
         for p in ["C:\\Windows\\explorer.exe", "C:\\Ultron\\Ultron.exe", "C:\\Program Files\\WindowsApps\\Spotify\\Spotify.exe", "?", "C:\\x\\.exe", "C:\\x\\Setup.exe"] {
+            assert_eq!(app_name(p), None, "{p}");
+        }
+        for (p, n) in [("/usr/bin/gimp", "Gimp"), ("/usr/lib/firefox/firefox-bin", "Firefox"), ("/snap/bin/spotify", "Spotify"), ("/Applications/Visual Studio Code.app", "Visual Studio Code")] {
+            assert_eq!(app_name(p).as_deref(), Some(n), "{p}");
+        }
+        for p in ["/usr/bin/python3.12", "/usr/bin/gnome-shell", "/app/bin/gimp", "/tmp/.mount_x/usr/bin/y", "/System/Library/CoreServices/Finder.app", "/usr/bin/nautilus", "/usr/bin/"] {
             assert_eq!(app_name(p), None, "{p}");
         }
     }

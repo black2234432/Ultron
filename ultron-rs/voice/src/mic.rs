@@ -173,7 +173,7 @@ impl Mic for Microphone {
                     SampleFormat::I32 => build::<i32>(&dev, &config, tx)?,
                     other => anyhow::bail!("the microphone gives {other:?} samples"),
                 };
-                stream.play().context("the microphone can't start (Windows privacy settings?)")?;
+                stream.play().context("the microphone can't start (privacy settings?)")?;
                 Ok((stream, config.sample_rate))
             })();
             match opened {

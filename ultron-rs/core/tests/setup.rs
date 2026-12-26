@@ -105,7 +105,7 @@ fn health_check_without_settings() {
     let text = setup::check(dir.path());
     assert!(text.starts_with("Ultron health check"), "{text}");
     assert!(text.contains("settings: MISSING") && text.contains("can't be read"), "{text}");
-    assert!(text.contains("downloads: ") && text.contains("start with Windows: "), "{text}");
+    assert!(text.contains("downloads: ") && text.contains(&format!("start with {}: ", ultron_core::platform::NAME)), "{text}");
 }
 
 /// The real thing, from sherpa-onnx's GitHub releases: the wake word (a .tar.bz2) and voice ID (a file),

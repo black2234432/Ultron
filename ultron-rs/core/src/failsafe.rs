@@ -107,12 +107,132 @@ mod win {
     }
 }
 
-/// A message window with an OK button (Windows; elsewhere the text goes to the console).
+/// Mac and Linux: a crash is a signal; a running Ultron leaves a sign of life every few seconds.
+#[cfg(unix)]
+mod unix {
+    use super::Other;
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt as _;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicI32, Ordering};
+    use std::sync::OnceLock;
+    use std::time::Duration;
+
+    static LOG: AtomicI32 = AtomicI32::new(-1);
+    /// What shows the message afterwards: Ultron himself, `ultron --crashed <signal> <log>`.
+    static TELL: OnceLock<(CString, CString, CString)> = OnceLock::new();
+    const SIGNALS: [(i32, &str, &[u8]); 5] = [(libc::SIGSEGV, "11\0", b"11 (memory)"), (libc::SIGBUS, "7\0", b"bus (memory)"), (libc::SIGILL, "4\0", b"4 (an instruction this processor doesn't have)"),
+                                             (libc::SIGFPE, "8\0", b"8 (arithmetic)"), (libc::SIGABRT, "6\0", b"6 (stopped by itself)")];
+
+    /// Only what a signal handler may do: no memory asked for, no locks.
+    extern "C" fn crashed(signal: i32, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
+        let (_, number, name) = SIGNALS.iter().find(|s| s.0 == signal).unwrap_or(&SIGNALS[0]);
+        let at = if info.is_null() { 0 } else { unsafe { (*info).si_addr() as usize } };
+        let mut line = [0u8; 160];
+        let mut n = 0;
+        let mut put = |b: &[u8]| for c in b { if n < line.len() { line[n] = *c; n += 1 } };
+        put(b"[crash] the system stopped Ultron: signal ");
+        put(name);
+        put(b" at 0x");
+        for i in (0..16).rev() { put(&[b"0123456789abcdef"[at >> (i * 4) & 15]]) }
+        put(b"\n");
+        unsafe {
+            libc::write(LOG.load(Ordering::Relaxed), line.as_ptr().cast(), n);
+            if let Some((exe, flag, log)) = TELL.get() {
+                if libc::fork() == 0 {
+                    for (s, ..) in SIGNALS { libc::signal(s, libc::SIG_DFL); }
+                    libc::execl(exe.as_ptr(), exe.as_ptr(), flag.as_ptr(), number.as_ptr(), log.as_ptr(), std::ptr::null::<libc::c_char>());
+                    libc::_exit(1);
+                }
+            }
+            // and now it ends as it would have
+            libc::signal(signal, libc::SIG_DFL);
+            libc::raise(signal);
+        }
+    }
+
+    pub fn watch_crashes(log: &Path, visible: bool) {
+        use std::os::fd::IntoRawFd as _;
+        let Ok(f) = std::fs::OpenOptions::new().create(true).append(true).open(log) else { return };
+        LOG.store(f.into_raw_fd(), Ordering::Relaxed);
+        if visible {
+            let c = |p: &Path| CString::new(p.as_os_str().as_bytes());
+            if let (Ok(exe), Ok(log)) = (c(&std::env::current_exe().unwrap_or_default()), c(log)) {
+                let _ = TELL.set((exe, c"--crashed".into(), log));
+            }
+        }
+        for (s, ..) in SIGNALS {
+            // SAFETY: a complete sigaction for a handler that only makes calls allowed in one. (Rust gives each thread the other stack.)
+            unsafe {
+                let mut a: libc::sigaction = std::mem::zeroed();
+                a.sa_sigaction = crashed as extern "C" fn(i32, *mut libc::siginfo_t, *mut libc::c_void) as usize;
+                a.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_RESETHAND;
+                libc::sigemptyset(&mut a.sa_mask);
+                libc::sigaction(s, &a, std::ptr::null_mut());
+            }
+        }
+    }
+
+    /// Where the running Ultron writes his process number.
+    fn sign(identifier: &str) -> PathBuf {
+        let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|d| d.is_dir()).unwrap_or_else(std::env::temp_dir);
+        // SAFETY: asks who runs this
+        dir.join(format!("{identifier}-{}.alive", unsafe { libc::getuid() }))
+    }
+    pub fn alive(identifier: &str) {
+        let _ = std::fs::write(sign(identifier), std::process::id().to_string());
+    }
+
+    pub fn other(identifier: &str, wait_ms: u32) -> Other {
+        let file = sign(identifier);
+        let age = || std::fs::metadata(&file).ok()?.modified().ok()?.elapsed().ok();
+        let mut waited = 0;
+        loop {
+            let Some(pid) = std::fs::read_to_string(&file).ok().and_then(|t| t.trim().parse::<u32>().ok()).filter(|p| *p != std::process::id() && is_ultron(*p)) else { return Other::None };
+            if age().is_none_or(|a| a < super::BEAT * 2) { return Other::Answers }
+            // (after a sleep the sign is old, and comes back in a moment)
+            if waited >= wait_ms { return Other::Frozen(pid) }
+            std::thread::sleep(Duration::from_millis(250));
+            waited += 250;
+        }
+    }
+
+    /// The number may belong to another program by now.
+    fn is_ultron(pid: u32) -> bool {
+        let Ok(mut sys) = sysinfo::System::new() else { return false };
+        let p = sysinfo::Pid::from_u32(pid);
+        sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[p]), true, sysinfo::ProcessRefreshKind::nothing());
+        let me = std::env::current_exe().ok().and_then(|e| Some(e.file_name()?.to_string_lossy().chars().take(15).collect::<String>())).unwrap_or_default();
+        sys.process(p).is_some_and(|p| p.status() != sysinfo::ProcessStatus::Zombie && p.name().to_string_lossy().chars().take(15).collect::<String>() == me)
+    }
+
+    pub fn end(pid: u32) -> bool {
+        // SAFETY: a signal to a process of the same owner
+        let send = |s| unsafe { libc::kill(pid as i32, s) == 0 };
+        send(libc::SIGKILL) && (0..50).any(|_| { std::thread::sleep(Duration::from_millis(100)); !is_ultron(pid) })
+    }
+}
+
+/// How often a running Ultron gives a sign of life (Mac and Linux).
+pub const BEAT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// "I'm alive", every `BEAT`, from the thread that draws the window. (Windows asks the window itself.)
+pub fn alive(identifier: &str) {
+    #[cfg(unix)]
+    unix::alive(identifier);
+    #[cfg(not(unix))]
+    let _ = identifier;
+}
+
+/// A message window with an OK button.
 pub fn message(text: &str) {
     #[cfg(windows)]
     win::message(text);
     #[cfg(not(windows))]
-    eprintln!("{text}");
+    match crate::platform::Dialog::open("Ultron", text, false) {
+        Some(d) => { d.wait(); }
+        None => eprintln!("{text}"),
+    }
 }
 
 /// A message window with Yes and No.
@@ -120,9 +240,9 @@ pub fn ask(text: &str) -> bool {
     #[cfg(windows)]
     return win::ask(text);
     #[cfg(not(windows))]
-    {
-        eprintln!("{text}");
-        false
+    match crate::platform::Dialog::open("Ultron", text, true) {
+        Some(d) => d.wait(),
+        None => { eprintln!("{text}"); false }
     }
 }
 
@@ -131,28 +251,22 @@ pub fn ask(text: &str) -> bool {
 pub fn watch_crashes(log: &Path, visible: bool) {
     #[cfg(windows)]
     win::watch_crashes(log, visible);
-    #[cfg(not(windows))]
-    let _ = (log, visible);
+    #[cfg(unix)]
+    unix::watch_crashes(log, visible);
 }
 
 /// Is another Ultron running, and does it answer within `wait_ms`?
 pub fn other(identifier: &str, wait_ms: u32) -> Other {
     #[cfg(windows)]
     return win::other(identifier, wait_ms);
-    #[cfg(not(windows))]
-    {
-        let _ = (identifier, wait_ms);
-        Other::None
-    }
+    #[cfg(unix)]
+    return unix::other(identifier, wait_ms);
 }
 
 /// End a frozen Ultron (only after the owner said yes).
 pub fn end(pid: u32) -> bool {
     #[cfg(windows)]
     return win::end(pid);
-    #[cfg(not(windows))]
-    {
-        let _ = pid;
-        false
-    }
+    #[cfg(unix)]
+    return unix::end(pid);
 }

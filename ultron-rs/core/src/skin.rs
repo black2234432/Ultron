@@ -261,7 +261,7 @@ pub fn from_answer(answer: &str, before: &Value) -> Result<(Value, String), Stri
 
 // ------------------------------------------------------------------------------------------------- what the AI is told
 
-const PROMPT: &str = r##"You restyle the dashboard of Ultron, a personal assistant on a Windows laptop. The owner asks for a change; you answer with ONE JSON object and nothing else:
+const PROMPT: &str = r##"You restyle the dashboard of Ultron, a personal assistant on a laptop. The owner asks for a change; you answer with ONE JSON object and nothing else:
 {"css": "...", "accent": "#rrggbb", "hide": ["cardWeather"], "widgets": [{"id": "cpu-ring", "title": "CPU", "place": "left|center|right", "html": "..."}], "say": "one short sentence for the owner"}
 Leave out every key you don't change. A key you give REPLACES the current one completely, so repeat what must stay (the current css, the current widgets). If it can't be done, answer {"cannot": "why, in one sentence"}.
 

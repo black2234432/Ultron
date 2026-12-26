@@ -153,7 +153,7 @@ impl Ultron {
         }
         if self.brain.status() == "ready" {
             if !already {
-                let old = if self.root.join("models").join(BEFORE).is_file() { format!(" I don't use models\\{BEFORE} any more: you can delete it (3.1 GB).") } else { String::new() };
+                let old = if self.root.join("models").join(BEFORE).is_file() { format!(" I don't use models/{BEFORE} any more: you can delete it (3.1 GB).") } else { String::new() };
                 self.gemma_say(&format!("The Gemma brain is awake, sir. If the PC feels slow, turn it off in Settings: my usual brain comes back.{old}"));
             }
             return;

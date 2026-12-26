@@ -162,7 +162,9 @@ fn rust_router_answers_like_python() {
         let ctx = FakeCtx { now, calls: RefCell::new(vec![]) };
         let got = router::route(text, &ctx).map(|r| json!({"reply": r.reply, "lang": r.lang, "actions": r.actions, "silent": r.silent}));
         let got = json!({"result": got, "calls": ctx.calls.into_inner()});
-        let want = json!({"result": case["result"], "calls": case["calls"]});
+        let mut want = json!({"result": case["result"], "calls": case["calls"]});
+        // the Python version only knew Windows; Ultron names the system he is on
+        if let Some(r) = want["result"]["reply"].as_str().filter(|r| r.contains("File Explorer")) { want["result"]["reply"] = json!(r.replace("Windows", ultron_core::platform::NAME)) }
         if !same(&got, &want) {
             bad.push(format!("{text:?}\n   python: {want}\n   rust:   {got}"));
         }

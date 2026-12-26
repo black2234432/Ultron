@@ -334,7 +334,7 @@ pub fn check(root: &Path) -> String {
     let plan = specs::recommend(&s);
     let (settings, err) = match crate::settings::Settings::load(root) {
         Ok(v) => (v, None),
-        Err(e) => (Default::default(), Some(format!("  -> config\\settings.yaml can't be read: {e}"))),
+        Err(e) => (Default::default(), Some(format!("  -> config/settings.yaml can't be read: {e}"))),
     };
     let mut lines = health(root, &settings, &s, &plan);
     if let Some(e) = err {
@@ -348,7 +348,7 @@ pub fn check(root: &Path) -> String {
 pub fn download_now(root: &Path, extra_voices: bool, say: &mut dyn FnMut(&str)) -> Result<(), String> {
     let s = Specs::detect();
     let plan = specs::recommend(&s);
-    let settings = crate::settings::Settings::load(root).map_err(|e| format!("config\\settings.yaml: {e}"))?;
+    let settings = crate::settings::Settings::load(root).map_err(|e| format!("config/settings.yaml: {e}"))?;
     let mut todo = missing(root, &settings, &plan);
     if extra_voices {
         todo.extend(self::extra_voices(root));
@@ -392,15 +392,15 @@ pub fn download_now(root: &Path, extra_voices: bool, say: &mut dyn FnMut(&str)) 
 pub fn health(root: &Path, settings: &crate::settings::Settings, s: &Specs, plan: &Plan) -> Vec<String> {
     let mut out = vec![format!("Ultron health check, {}", chrono::Local::now().format("%Y-%m-%d %H:%M"))];
     let ok = |b: bool| if b { "ok" } else { "MISSING" };
-    out.push(format!("PC: {} ({} cores, AVX2 {}), {:.1} GB memory", s.cpu, s.physical_cores, if s.avx2 { "yes" } else { "NO" }, s.ram_gb));
+    out.push(format!("PC: {} ({} cores, {} {}), {:.1} GB memory", s.cpu, s.physical_cores, specs::MATHS, if s.avx2 { "yes" } else { "NO" }, s.ram_gb));
     if !s.avx2 {
-        out.push("  -> this processor lacks AVX2: ultron.exe needs it (Intel from 2013, AMD from 2015)".into());
+        out.push(format!("  -> this processor lacks AVX2: {} needs it (Intel from 2013, AMD from 2015)", crate::platform::PROGRAM));
     }
     out.push(format!("settings: {}", ok(root.join("config").join("settings.yaml").is_file())));
     let data = root.join("data");
     let writable = std::fs::create_dir_all(&data).is_ok() && std::fs::write(data.join(".write-test"), b"x").is_ok();
     let _ = std::fs::remove_file(data.join(".write-test"));
-    out.push(format!("data folder: {}", if writable { "ok" } else { "CAN'T WRITE (move Ultron out of Program Files?)" }));
+    out.push(format!("data folder: {}", if writable { "ok" } else { if cfg!(windows) { "CAN'T WRITE (move Ultron out of Program Files?)" } else { "CAN'T WRITE" } }));
     let configured = settings.str("brain.model_file", "qwen2.5-3b-instruct-q4_k_m.gguf");
     let (using, note) = specs::pick_model(&root.join("models"), &configured, plan);
     out.push(format!("brain: {} ({})", using, ok(root.join("models").join(&using).is_file())));
@@ -431,7 +431,7 @@ pub fn health(root: &Path, settings: &crate::settings::Settings, s: &Specs, plan
         let mb: u64 = todo.iter().map(|p| p.mb).sum();
         out.push(format!("downloads: {} missing (about {mb} MB): Ultron downloads them by itself when it starts", todo.len()));
     }
-    out.push(format!("start with Windows: {}", if !crate::autostart::is_on() { "off" } else if autostart_is_python() { "on, but it starts the PYTHON version" } else { "on (ultron.exe)" }));
+    out.push(format!("start with {}: {}", crate::platform::NAME, if !crate::autostart::is_on() { "off".into() } else if autostart_is_python() { "on, but it starts the PYTHON version".into() } else { format!("on ({})", crate::platform::PROGRAM) }));
     let secrets = root.join("secrets");
     let client_id = !settings.str("spotify.client_id", "").trim().is_empty()
         || std::fs::read_to_string(secrets.join("spotify.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
@@ -454,7 +454,7 @@ pub fn health(root: &Path, settings: &crate::settings::Settings, s: &Specs, plan
     if let Ok(text) = std::fs::read_to_string(&log) {
         let crashes = text.matches("[crash]").count();
         if crashes > 0 {
-            out.push(format!("crashes recorded: {crashes} (details in data\\ultron.log)"));
+            out.push(format!("crashes recorded: {crashes} (details in data/ultron.log)"));
         }
     }
     out

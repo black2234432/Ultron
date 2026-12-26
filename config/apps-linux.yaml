@@ -1,0 +1,62 @@
+# Apps and websites Ultron can open by voice or text (Linux).
+# "open" = a link, or a program as you would type it in a terminal; with several ("gedit|kate"), the first one that is there.
+# "url" = a website, "name" = how Ultron says it.
+# "process" = its program name(s), so "Ultron, close Spotify" works (see your System Monitor).
+# Every other app of your menu works too, by its name. Add your own: copy a block, change the name, aliases and target.
+
+spotify:
+  name: "Spotify"
+  aliases: [spotify, ma musique, my music, music, musique]
+  open: "spotify|flatpak run com.spotify.Client"
+  process: [spotify]
+chrome:
+  name: "your browser"
+  aliases: [chrome, google chrome, browser, navigateur, internet, chromium]
+  open: "google-chrome|google-chrome-stable|chromium|chromium-browser|flatpak run com.google.Chrome|brave-browser|firefox|epiphany|xdg-open https://www.google.com"
+  process: [chrome, chromium, chromium-browse, brave]
+firefox:
+  name: "Firefox"
+  aliases: [firefox]
+  open: "firefox|firefox-esr|flatpak run org.mozilla.firefox"
+  process: [firefox, firefox-bin, firefox-esr]
+youtube:
+  name: "YouTube"
+  aliases: [youtube, you tube]
+  url: "https://www.youtube.com"
+gmail:
+  name: "Gmail"
+  aliases: [gmail, mail, email, mes mails, my mail]
+  url: "https://mail.google.com"
+whatsapp:
+  name: "WhatsApp"
+  aliases: [whatsapp, whats app]
+  url: "https://web.whatsapp.com"
+calendar:
+  name: "Google Calendar"
+  aliases: [calendar, google calendar, calendrier, agenda]
+  url: "https://calendar.google.com"
+notepad:
+  name: "the text editor"
+  aliases: [notepad, text editor, éditeur de texte, editeur de texte, bloc-notes, bloc notes, notes]
+  open: "gnome-text-editor|gedit|kate|kwrite|xed|mousepad|pluma|featherpad|leafpad"
+  process: [gnome-text-editor, gedit, kate, kwrite, xed, mousepad, pluma, featherpad, leafpad]
+calculator:
+  name: "Calculator"
+  aliases: [calculator, calculatrice, calc]
+  open: "gnome-calculator|kcalc|mate-calc|galculator|qalculate-gtk|xcalc"
+  process: [gnome-calculator, kcalc, mate-calc, galculator, qalculate-gtk, xcalc]
+explorer:
+  name: "Files"
+  aliases: [file explorer, explorer, explorateur, mes fichiers, my files, files, fichiers]
+  open: "nautilus -w|dolphin|nemo|thunar|caja|pcmanfm-qt|pcmanfm"
+  protected: true   # it often draws the desktop too
+settings:
+  name: "Settings"
+  aliases: [settings, paramètres, parametres, réglages]
+  open: "gnome-control-center|systemsettings|systemsettings5|cinnamon-settings|xfce4-settings-manager|mate-control-center|lxqt-config"
+  process: [gnome-control-center, systemsettings, systemsettings5, xfce4-settings-manager, mate-control-center, lxqt-config]
+task manager:
+  name: "System Monitor"
+  aliases: [task manager, system monitor, gestionnaire des tâches, gestionnaire de taches, moniteur système]
+  open: "gnome-system-monitor|plasma-systemmonitor|ksysguard|mate-system-monitor|xfce4-taskmanager|resources"
+  process: [gnome-system-monitor, plasma-systemmonitor, ksysguard, mate-system-monitor, xfce4-taskmanager, resources]

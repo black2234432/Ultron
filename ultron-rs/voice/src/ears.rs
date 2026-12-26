@@ -154,7 +154,7 @@ pub fn check(root: &Path, cfg: &Settings, device: Option<String>, voices: &std::
         clip.extend(vec![0.0f32; SR / 2]);
         try_clip("Ultron's voice", &clip, say)?;
     } else {
-        say("no English voice in models\\voices: skipping the spoken test sentence");
+        say("no English voice in models/voices: skipping the spoken test sentence");
     }
     // 2. you, through the microphone
     if seconds > 0.0 {
@@ -173,7 +173,7 @@ pub fn check(root: &Path, cfg: &Settings, device: Option<String>, voices: &std::
         stop.store(true, std::sync::atomic::Ordering::SeqCst);
         let peak = audio.iter().fold(0.0f32, |m, v| m.max(v.abs()));
         say(&format!("microphone: {:.1}s recorded, loudest {peak:.2}{}", audio.len() as f32 / SR as f32,
-                     if peak < 0.02 { " (very quiet: is the right microphone chosen, and allowed in Windows' privacy settings?)" } else { "" }));
+                     if peak < 0.02 { " (very quiet: is the right microphone chosen, and allowed in the privacy settings?)" } else { "" }));
         let wav = root.join("data").join("ears-mic.wav");
         crate::write_wav(&wav, &audio, SR as u32)?;
         say(&format!("microphone: saved {}", wav.display()));

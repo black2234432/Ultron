@@ -843,8 +843,8 @@ impl Ultron {
             }
             Err(e) => ("error", match e.code.as_str() {
                 "no_results" => ts(lang, format!("I found nothing about {query}, sir."), format!("Je n'ai rien trouvé sur « {query} », monsieur.")),
-                "missing" => t(lang, "Web search isn't installed yet, sir. Please run ultron.exe --setup.",
-                               "La recherche web n'est pas encore installée, monsieur. Lancez ultron.exe --setup.").into(),
+                "missing" => ts(lang, format!("Web search isn't installed yet, sir. Please run {} --setup.", crate::platform::COMMAND),
+                               format!("La recherche web n'est pas encore installée, monsieur. Lancez {} --setup.", crate::platform::COMMAND)),
                 _ => t(lang, "I can't reach the internet right now, sir.", "Je n'arrive pas à joindre Internet pour le moment, monsieur.").into(),
             }),
         };
@@ -1086,7 +1086,7 @@ impl Ultron {
                              "Que dois-je faire sur votre PC, monsieur ? Par exemple : utilise mon PC pour écrire une note dans le Bloc-notes."), "pc"));
         }
         if !self.hands.available() {
-            return Some((say("I can only do that on Windows, sir.", "Je ne peux faire cela que sous Windows, monsieur."), "pc"));
+            return Some((say("I can't use this computer, sir.", "Je ne peux pas utiliser cet ordinateur, monsieur."), "pc"));
         }
         let Some(ai) = self.brain.next_cloud() else { return Some((self.needs_cloud(lang), "pc")) };
         if !self.prefs.get_bool("use_pc") {
@@ -1319,7 +1319,7 @@ impl Ultron {
             let on = value.as_bool().unwrap_or(false);
             let done = if on { autostart::enable(&self.exe, &self.root) } else { autostart::disable() };
             if done {
-                self.store.log("system", if on { "Starts with Windows" } else { "No longer starts with Windows" });
+                self.store.log("system", &if on { format!("Starts with {}", crate::platform::NAME) } else { format!("No longer starts with {}", crate::platform::NAME) });
             }
             return with(if done { ok() } else { err("failed") });
         }
@@ -1680,7 +1680,7 @@ pub fn link(which: &str) -> Option<&'static str> {
 }
 
 /// Opens a web page, a folder, a program ("chrome", "calc") or a link ("spotify:") the way Windows does
-/// (Python: os.startfile). Elsewhere: open / xdg-open.
+/// (Python: os.startfile). Mac: mac.rs, Linux: linux.rs.
 #[cfg(windows)]
 pub fn open_with_os(target: &str) {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
@@ -1696,20 +1696,34 @@ pub fn open_with_os(target: &str) {
 
 #[cfg(not(windows))]
 pub fn open_with_os(target: &str) {
-    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    if let Err(e) = std::process::Command::new(opener).arg(target).spawn() {
-        eprintln!("[open] {target}: {e}");
+    #[cfg(target_os = "macos")]
+    let done = crate::mac::open(target);
+    #[cfg(not(target_os = "macos"))]
+    let done = crate::linux::open(target);
+    if !done {
+        eprintln!("[open] {target}: nothing here opens it");
     }
 }
 
-/// config/apps.yaml, in file order.
+/// config/apps.yaml, in file order. (With the project's own folder, the list for this system.)
 fn load_apps(root: &Path) -> Vec<(String, serde_yaml::Value)> {
-    let text = std::fs::read_to_string(root.join("config").join("apps.yaml")).unwrap_or_default();
+    let own = if cfg!(target_os = "macos") { "apps-mac.yaml" } else { "apps-linux.yaml" };
+    let read = |f: &str| std::fs::read_to_string(root.join("config").join(f)).ok();
+    let text = if cfg!(windows) { None } else { read(own) }.or_else(|| read("apps.yaml")).unwrap_or_default();
     let map: serde_yaml::Mapping = serde_yaml::from_str(&text).unwrap_or_default();
     map.into_iter().filter_map(|(k, v)| Some((k.as_str()?.to_string(), v))).collect()
 }
 
-/// An app by its name in the Start menu: "Word" finds "Word.lnk". The shortest name that starts with (or has) the words.
+/// An app by its name in the Start menu (Mac: the Applications folders, Linux: the apps menu): "Word" finds "Word.lnk".
+/// The shortest name that starts with (or has) the words.
+#[cfg(not(windows))]
+fn start_menu(name: &str) -> Option<(String, PathBuf)> {
+    #[cfg(target_os = "macos")]
+    return best_app(name, crate::mac::apps());
+    #[cfg(not(target_os = "macos"))]
+    best_app(name, crate::linux::apps())
+}
+#[cfg(windows)]
 fn start_menu(name: &str) -> Option<(String, PathBuf)> {
     let dirs = ["APPDATA", "ProgramData"].iter().filter_map(std::env::var_os)
         .map(|d| PathBuf::from(d).join("Microsoft").join("Windows").join("Start Menu").join("Programs"));
@@ -1720,6 +1734,7 @@ fn start_menu(name: &str) -> Option<(String, PathBuf)> {
     best_link(name, found)
 }
 
+#[cfg(windows)]
 fn links(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let p = f.path();
@@ -1731,13 +1746,16 @@ fn links(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
+#[cfg(any(windows, test))]
 fn best_link(name: &str, found: Vec<PathBuf>) -> Option<(String, PathBuf)> {
+    best_app(name, found.into_iter().filter_map(|p| Some((p.file_stem()?.to_string_lossy().into_owned(), p))).collect())
+}
+fn best_app(name: &str, found: Vec<(String, PathBuf)>) -> Option<(String, PathBuf)> {
     let want = router::norm(name);
     if want.len() < 2 {
         return None;
     }
-    found.into_iter().filter_map(|p| {
-        let shown = p.file_stem()?.to_string_lossy().into_owned();
+    found.into_iter().filter_map(|(shown, p)| {
         let n = router::norm(&shown);
         // "Uninstall Foo" is never what "open Foo" means
         let bad = ["uninstall", "desinstaller", "remove", "setup"].iter().any(|b| n.contains(b));

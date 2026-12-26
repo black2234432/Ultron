@@ -1,10 +1,22 @@
 # ULTRON
 
-A private voice assistant for Windows, in red and black liquid glass. It speaks French and English and runs on your own laptop.
+A private voice assistant for Windows, Mac and Linux, in red and black liquid glass. It speaks French and English and runs on your own computer.
 
 ![Ultron dashboard](docs/screenshots/dashboard.png)
 
 ## Install (once)
+
+| Your computer | On GitHub, **Actions** | Download |
+|---|---|---|
+| Windows 10 or 11 | *Windows build and tests* | **Ultron-Setup** |
+| Mac with an Apple chip (M1 and later) | *Mac and Linux builds and tests* | **ultron-mac-apple** |
+| Mac with an Intel chip | *Mac and Linux builds and tests* | **ultron-mac-intel** |
+| Linux (Intel or AMD) | *Mac and Linux builds and tests* | **ultron-linux-x64** |
+| Linux (ARM) | *Mac and Linux builds and tests* | **ultron-linux-arm64** |
+
+The dashboard, the brain, the voices and everything he can do are the same on the three systems; what differs is in [On a Mac](#on-a-mac) and [On Linux](#on-linux). The rest of this page says "Windows" where it talks of the first one.
+
+### On Windows
 
 1. On GitHub, open **Actions** → *Windows build and tests* → the latest green run → download **Ultron-Setup** and unzip it: there is one file, **`Ultron-Setup.exe`**.
 2. **Double-click it** and say Yes. Windows may show a blue "Windows protected your PC" window, because the file has no paid signature: click **More info**, then **Run anyway**.
@@ -22,6 +34,32 @@ On the first start, Ultron asks you to **create a PIN** (4–8 digits).
 **Something missing or not working?** Run **`ultron.exe --check`** (from a command prompt in that folder). It writes `data\check.txt`: this PC, what is installed, what is missing and what to do (no passwords or tokens in it), handy to paste when asking for help. `ultron.exe --check-speed` times the AI brain on your laptop. `ultron.exe --setup` downloads everything missing right away.
 
 Ultron runs only once: if it already started with Windows, double-clicking `ultron.exe` just opens its dashboard.
+
+### On a Mac
+
+Needs macOS 13.4 or later.
+
+1. Unzip the download, open the **`.dmg`** and drag **Ultron** into **Applications**.
+2. Open him. macOS says it can't check him, because he has no paid Apple signature: click **Done**, then **System Settings → Privacy & Security**, and at the bottom **Open Anyway**. Once is enough.
+3. macOS asks before he may use the **microphone** (to hear you) and the **camera** (Face ID). **Use my PC** and the media keys need **Accessibility**, and screenshots need **Screen Recording**: macOS opens the right page the first time. After an update, macOS may want these switched off and on again.
+
+- His files (memories, settings, keys, models) are in **`~/Library/Application Support/Ultron`**. To update, drag the new Ultron over the old one: they stay. To remove him, throw Ultron and that folder away.
+- Ask him from anywhere with **Option + Space**.
+- On an Apple chip the brain runs on its graphics part (Metal) when that is quicker.
+- From a terminal: `/Applications/Ultron.app/Contents/MacOS/ultron --check` (or `--setup`, `--check-speed`).
+
+### On Linux
+
+Needs Ubuntu 24.04, Mint 22, Debian 13, Fedora 40 or anything as recent (glibc 2.39).
+
+- **Ubuntu, Mint, Debian:** `sudo apt install ./Ultron_*.deb`, then open Ultron from your apps.
+- **Fedora, openSUSE:** `sudo dnf install ./Ultron-*.rpm`
+- **Any other:** the **`.AppImage`**: allow it to run (right click → Properties, or `chmod +x`) and double-click it.
+
+- His files are in **`~/.local/share/Ultron`**: updating or removing the program doesn't touch them.
+- With a graphics card and its Vulkan driver, the brain runs on it when that is quicker.
+- **Wayland** (the usual on Ubuntu and Fedora) lets no program listen to keys everywhere or press them for you without asking. For the shortcut from anywhere, add one in your system's keyboard settings that runs `ultron`. For **Use my PC** and screenshots, your system asks you to allow it. On X11 nothing has to be done.
+- From a terminal: `ultron --check` (or `--setup`, `--check-speed`).
 
 ## Use it
 
@@ -648,6 +686,6 @@ Ultron is written in Rust: one `ultron.exe`, no Python to install. The dashboard
 - **"Google · API off":** the Calendar API isn't turned on in your project: do step 2.
 - **"No client file in Downloads":** do step 4 again and choose **Desktop app** (not *Web application*), or open **No file?** and paste the Client ID and secret.
 - **Something looks wrong:** `data\ultron.log` has every error.
-- **Run the tests:** in `ultron-rs`, `cargo test --workspace` (GitHub runs them on Windows on every push)
+- **Run the tests:** in `ultron-rs`, `cargo test --workspace` (GitHub runs them on Windows, Mac and Linux on every push)
 
 See [`PLAN.md`](PLAN.md) for the full design.

@@ -1,6 +1,6 @@
 //! What this PC can run: memory, processor cores, AVX2, then the brain (and ears) that fit it best.
 //!
-//! The tiers keep a safe margin for Windows, the dashboard and the voice: a model needs about three
+//! The tiers keep a safe margin for the system, the dashboard and the voice: a model needs about three
 //! times its file size in total memory to stay fast with everything else open.
 use serde_json::{json, Value};
 use std::path::Path;
@@ -84,13 +84,23 @@ fn cards() -> Vec<Card> {
     }
     out
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn cards() -> Vec<Card> {
-    vec![]
+    crate::linux::cards().into_iter().map(|(name, gb)| Card { name, gb }).collect()
 }
-/// Can programs use the card at all? (Vulkan comes with its driver)
+/// Apple's own processors: their graphics part shares the Mac's memory and is several times quicker than the rest. macOS lends it
+/// about two thirds of the memory.
+#[cfg(target_os = "macos")]
+fn cards() -> Vec<Card> {
+    let s = Specs::detect();
+    if cfg!(target_arch = "aarch64") { vec![Card { name: format!("{} graphics", s.cpu), gb: s.ram_gb * 0.66 }] } else { vec![] }
+}
+/// Can programs use the card at all? (Vulkan comes with its driver; a Mac always has Metal)
 pub fn vulkan() -> bool {
-    !cfg!(windows) || std::env::var_os("SystemRoot").is_some_and(|r| Path::new(&r).join("System32").join("vulkan-1.dll").is_file())
+    if cfg!(target_os = "macos") { return true }
+    if cfg!(windows) { return std::env::var_os("SystemRoot").is_some_and(|r| Path::new(&r).join("System32").join("vulkan-1.dll").is_file()) }
+    // the drivers present themselves there
+    ["/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d", "/usr/local/share/vulkan/icd.d"].iter().any(|d| std::fs::read_dir(d).is_ok_and(|mut f| f.next().is_some()))
 }
 /// Where the brain writes down how the card did with a model (brain/src/card.rs).
 pub fn card_notes(model: &Path) -> std::path::PathBuf {
@@ -113,6 +123,7 @@ pub struct Specs {
     pub cpu: String,
     pub physical_cores: usize,
     pub logical_cores: usize,
+    /// `MATHS`
     pub avx2: bool,
     pub ram_gb: f64,
     pub free_ram_gb: f64,
@@ -150,6 +161,9 @@ impl Specs {
     }
 }
 
+/// The processor's quick maths: AVX2 on Intel and AMD, NEON on ARM (every 64-bit one has it).
+pub const MATHS: &str = if cfg!(target_arch = "aarch64") { "NEON" } else { "AVX2" };
+
 fn has_avx2() -> bool {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
@@ -157,7 +171,7 @@ fn has_avx2() -> bool {
     }
     #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
     {
-        false
+        cfg!(target_arch = "aarch64")
     }
 }
 
@@ -234,10 +248,10 @@ pub fn pick_model(models_dir: &Path, configured: &str, plan: &Plan) -> (String, 
     (configured.to_string(), None)
 }
 
-/// The report of `ultron.exe --check-specs`.
+/// The report of `ultron --check-specs`.
 pub fn report(s: &Specs, plan: &Plan, models_dir: &Path) -> Vec<String> {
     let mut out = vec![
-        format!("processor: {} ({} cores, {} threads, AVX2 {})", s.cpu, s.physical_cores, s.logical_cores, if s.avx2 { "yes" } else { "no" }),
+        format!("processor: {} ({} cores, {} threads, {MATHS} {})", s.cpu, s.physical_cores, s.logical_cores, if s.avx2 { "yes" } else { "no" }),
         format!("memory: {:.1} GB ({:.1} GB free now)", s.ram_gb, s.free_ram_gb),
         match card() {
             Some(c) => format!("graphics card: {} ({:.1} GB of its own)", c.name, c.gb),

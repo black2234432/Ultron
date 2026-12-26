@@ -6,7 +6,8 @@ license.workspace = true
 description = "Runs Ultron's local model (GGUF) with llama.cpp"
 
 [features]
-# the brain on a graphics card (src/card.rs): llama.cpp's Vulkan part. Building it needs the Vulkan SDK
+# the brain on a graphics card (src/card.rs): llama.cpp's Vulkan part, for Windows and Linux. Building it needs the Vulkan SDK
+# (Linux: glslc, libvulkan-dev, spirv-headers). Not for a Mac: its Metal part is always built
 card = ["llama-cpp-2/vulkan"]
 
 [dependencies]

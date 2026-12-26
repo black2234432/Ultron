@@ -124,7 +124,7 @@ fn error(r: &Value) {
     set_text("#lrErr", match r.str("error").as_str() {
         "" => "",
         "busy" => "STOP THE TRAINING FIRST",
-        "windows_only" => "CHOOSING FILES ONLY WORKS IN ULTRON.EXE",
+        "windows_only" => "CHOOSING FILES ONLY WORKS IN ULTRON'S OWN WINDOW",
         "bad_value" => "THAT VALUE ISN'T ALLOWED",
         _ => "THAT DIDN'T WORK",
     });

@@ -1,10 +1,9 @@
 //! PC control (step 6): volume, media keys, lock the PC, screenshots, closing apps. Port of app/pc.py.
 //!
-//! Everything real is Windows-only. Elsewhere each call reports that it did nothing, so the rest of
-//! Ultron (and the tests) keep working. The logic lives in `Pc`; what touches Windows sits behind the
-//! `Os` trait, so tests drive the same logic with a fake.
+//! The logic lives in `Pc`; what touches the system sits behind the `Os` trait (Windows here, linux.rs, mac.rs), so tests drive
+//! the same logic with a fake.
 //!
-//! Volume uses Windows Core Audio (exact percentages, like pycaw in Python). If Core Audio fails,
+//! Volume is set exactly (Windows and Mac: Core Audio, Linux: PipeWire or PulseAudio). On Windows, if that fails,
 //! Ultron falls back to the keyboard volume keys (each press is about 2 %).
 use chrono::Local;
 use parking_lot::Mutex;
@@ -27,10 +26,10 @@ pub fn vk(name: &str) -> Option<u8> {
 
 /// What PC control needs from the operating system.
 pub trait Os: Send + Sync {
-    /// True on Windows (Python's WINDOWS flag).
-    fn windows(&self) -> bool;
-    /// One press of a key (down then up).
-    fn press(&self, vk: u8);
+    /// False for a stand-in that can't do anything.
+    fn real(&self) -> bool;
+    /// One press of a multimedia key (`vk`). False: nothing listens to it.
+    fn press(&self, vk: u8) -> bool;
     /// Speakers' level 0.0-1.0 and mute. Err: no Core Audio (device changed, no speakers…).
     fn volume_get(&self) -> Result<(f32, bool), String>;
     /// Unmute, then set the level 0.0-1.0.
@@ -41,7 +40,7 @@ pub trait Os: Send + Sync {
     fn screenshot(&self, path: &Path) -> bool;
     /// Names of the running programs (None: can't tell).
     fn running(&self) -> Option<Vec<String>>;
-    /// taskkill /IM name (polite close). True if it worked.
+    /// Asks a program to close, politely (as its X does). True if it worked.
     fn taskkill(&self, name: &str) -> bool;
 }
 
@@ -53,11 +52,11 @@ pub struct Pc {
 
 impl Pc {
     pub fn new(os: Box<dyn Os>, shots_dir: Option<PathBuf>) -> Self {
-        let shots_dir = shots_dir.unwrap_or_else(|| home().join("Pictures").join("Ultron"));
+        let shots_dir = shots_dir.unwrap_or_else(|| crate::platform::home().join("Pictures").join("Ultron"));
         Self { os, last_volume: Mutex::new(None), shots_dir }
     }
 
-    /// The real machine: Windows here, a harmless stand-in elsewhere.
+    /// The real machine.
     pub fn system() -> Self {
         Self::new(system_os(), None)
     }
@@ -66,13 +65,7 @@ impl Pc {
     /// Press a multimedia key (play_pause, next, prev, stop, mute, vol_up, vol_down).
     pub fn key(&self, name: &str, presses: u32) -> bool {
         let Some(code) = vk(name) else { return false };
-        if !self.os.windows() {
-            return false;
-        }
-        for _ in 0..presses.max(1) {
-            self.os.press(code);
-        }
-        true
+        self.os.real() && (0..presses.max(1)).all(|_| self.os.press(code))
     }
 
     // ------------------------------------------------------------ volume
@@ -91,9 +84,8 @@ impl Pc {
     pub fn set_volume(&self, level: i64) -> Option<i64> {
         let level = level.clamp(0, 100);
         let mut out = self.core_audio(|os| os.volume_set(level as f32 / 100.0)).map(|_| level);
-        if out.is_none() && self.os.windows() {
-            // no Core Audio: go to 0 with the volume keys, then up (each press is 2 %)
-            self.key("vol_down", 50);
+        // no Core Audio: go to 0 with the volume keys, then up (each press is 2 %)
+        if out.is_none() && self.key("vol_down", 50) {
             self.key("vol_up", py_round(level as f64 / 2.0) as u32);
             out = Some(level);
         }
@@ -120,7 +112,7 @@ impl Pc {
     }
 
     fn core_audio<T>(&self, f: impl FnOnce(&dyn Os) -> Result<T, String>) -> Option<T> {
-        if !self.os.windows() {
+        if !self.os.real() {
             return None;
         }
         f(self.os.as_ref()).ok()
@@ -128,10 +120,10 @@ impl Pc {
 
     // ------------------------------------------------------------ system
     pub fn lock(&self) -> bool {
-        self.os.windows() && self.os.lock_workstation()
+        self.os.real() && self.os.lock_workstation()
     }
 
-    /// Save the whole screen to Pictures\Ultron. Returns the file, or None.
+    /// Save the whole screen to Pictures/Ultron. Returns the file, or None.
     pub fn screenshot(&self) -> Option<PathBuf> {
         if std::fs::create_dir_all(&self.shots_dir).is_err() {
             return None;
@@ -140,7 +132,7 @@ impl Pc {
         self.os.screenshot(&path).then_some(path)
     }
 
-    /// Politely close an app (like clicking its X), by .exe name. True if one was running.
+    /// Politely close an app (like clicking its X), by program name. True if one was running.
     pub fn close_process(&self, names: &[String]) -> bool {
         let running = self.os.running();
         if let Some(running) = &running {
@@ -149,7 +141,7 @@ impl Pc {
                 return false;
             }
         }
-        if !self.os.windows() {
+        if !self.os.real() {
             return false;
         }
         let mut hit = false;
@@ -170,26 +162,24 @@ pub fn py_round(x: f64) -> i64 {
     }
 }
 
-fn home() -> PathBuf {
-    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
-}
-
-/// Not Windows: nothing to press, lock or capture.
+/// Nothing to press, lock or capture (tests).
 pub struct NoOs;
 
 impl Os for NoOs {
-    fn windows(&self) -> bool {
+    fn real(&self) -> bool {
         false
     }
-    fn press(&self, _vk: u8) {}
+    fn press(&self, _vk: u8) -> bool {
+        false
+    }
     fn volume_get(&self) -> Result<(f32, bool), String> {
-        Err("windows only".into())
+        Err("not on this machine".into())
     }
     fn volume_set(&self, _s: f32) -> Result<(), String> {
-        Err("windows only".into())
+        Err("not on this machine".into())
     }
     fn volume_mute(&self, _on: bool) -> Result<(), String> {
-        Err("windows only".into())
+        Err("not on this machine".into())
     }
     fn lock_workstation(&self) -> bool {
         false
@@ -205,15 +195,29 @@ impl Os for NoOs {
     }
 }
 
-fn running_processes() -> Option<Vec<String>> {
+pub(crate) fn running_processes() -> Option<Vec<String>> {
     let mut sys = sysinfo::System::new().ok()?;
     sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, sysinfo::ProcessRefreshKind::nothing());
     Some(sys.processes().values().map(|p| p.name().to_string_lossy().into_owned()).collect())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn save_png(path: &Path, w: u32, h: u32, rgb: &[u8]) -> anyhow::Result<()> {
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let mut enc = png::Encoder::new(file, w, h);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header()?.write_image_data(rgb)?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
 fn system_os() -> Box<dyn Os> {
-    Box::new(NoOs)
+    Box::new(crate::linux::LinuxOs)
+}
+#[cfg(target_os = "macos")]
+fn system_os() -> Box<dyn Os> {
+    Box::new(crate::mac::MacOs)
 }
 
 #[cfg(windows)]
@@ -223,7 +227,7 @@ fn system_os() -> Box<dyn Os> {
 
 #[cfg(windows)]
 mod win {
-    use super::{running_processes, Os};
+    use super::{running_processes, save_png, Os};
     use std::path::Path;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -289,15 +293,16 @@ mod win {
     }
 
     impl Os for WinOs {
-        fn windows(&self) -> bool {
+        fn real(&self) -> bool {
             true
         }
-        fn press(&self, vk: u8) {
+        fn press(&self, vk: u8) -> bool {
             use windows_sys::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP};
             unsafe {
                 keybd_event(vk, 0, KEYEVENTF_EXTENDEDKEY, 0);
                 keybd_event(vk, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, 0);
             }
+            true
         }
         fn volume_get(&self) -> Result<(f32, bool), String> {
             self.com(|v| unsafe { Ok((v.GetMasterVolumeLevelScalar()?, v.GetMute()?.as_bool())) })
@@ -374,15 +379,6 @@ mod win {
             Some((w as u32, h as u32, rgb))
         }
     }
-
-    fn save_png(path: &Path, w: u32, h: u32, rgb: &[u8]) -> anyhow::Result<()> {
-        let file = std::io::BufWriter::new(std::fs::File::create(path)?);
-        let mut enc = png::Encoder::new(file, w, h);
-        enc.set_color(png::ColorType::Rgb);
-        enc.set_depth(png::BitDepth::Eight);
-        enc.write_header()?.write_image_data(rgb)?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -399,11 +395,12 @@ mod tests {
     }
     struct Fake(Arc<Rec>, bool);
     impl Os for Fake {
-        fn windows(&self) -> bool {
+        fn real(&self) -> bool {
             self.1
         }
-        fn press(&self, vk: u8) {
+        fn press(&self, vk: u8) -> bool {
             self.0.keys.lock().push(vk);
+            true
         }
         fn volume_get(&self) -> Result<(f32, bool), String> {
             self.0.level.lock().map(|l| (l, *self.0.muted.lock())).ok_or("no core audio".into())
@@ -477,9 +474,6 @@ mod tests {
         assert!(!p.key("next", 1) && !p.lock() && !p.key("nope", 1));
         assert!(!p.close_process(&["Spotify.exe".into()]));
         assert!(rec.keys.lock().is_empty());
-        // the real system: does nothing off Windows (on Windows it would really lock the PC)
-        #[cfg(not(windows))]
-        assert!(!Pc::system().lock());
     }
 
     #[test]

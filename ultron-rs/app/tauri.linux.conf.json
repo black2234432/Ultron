@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "rpm", "appimage"],
+    "category": "Utility",
+    "shortDescription": "Your own assistant, on your own computer",
+    "longDescription": "Ultron answers, talks, listens and works on this computer. His brain, his voice and everything he knows about you stay on it.",
+    "linux": {
+      "deb": { "depends": ["libasound2t64 | libasound2", "libvulkan1"], "recommends": ["zenity | kdialog"] },
+      "rpm": { "depends": ["alsa-lib", "vulkan-loader"], "recommends": ["zenity"] }
+    }
+  }
+}

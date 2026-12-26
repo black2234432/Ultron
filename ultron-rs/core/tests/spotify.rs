@@ -135,8 +135,8 @@ impl Http for FakeSpotify {
 
 struct Keys(Arc<Mutex<Vec<u8>>>);
 impl Os for Keys {
-    fn windows(&self) -> bool { true }
-    fn press(&self, vk: u8) { self.0.lock().unwrap().push(vk) }
+    fn real(&self) -> bool { true }
+    fn press(&self, vk: u8) -> bool { self.0.lock().unwrap().push(vk); true }
     fn volume_get(&self) -> Result<(f32, bool), String> { Ok((0.4, false)) }
     fn volume_set(&self, _: f32) -> Result<(), String> { Ok(()) }
     fn volume_mute(&self, _: bool) -> Result<(), String> { Ok(()) }

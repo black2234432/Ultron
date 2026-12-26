@@ -1,4 +1,9 @@
-# The Windows build runs the brain with AVX2 (any Intel/AMD laptop CPU from 2013 on, like an 8th-gen i5).
+# Ultron runs the brain with AVX2 (any Intel/AMD laptop CPU from 2013 on, like an 8th-gen i5).
 # llama.cpp reads these flags too: without them it would be built for SSE2 only and answer several times slower.
+# (Apple's own processors and the other ARM ones have what they need without flags.)
 [target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+sse4.2,+avx,+avx2,+fma,+f16c,+bmi2"]
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "target-feature=+sse4.2,+avx,+avx2,+fma,+f16c,+bmi2"]
+[target.x86_64-apple-darwin]
 rustflags = ["-C", "target-feature=+sse4.2,+avx,+avx2,+fma,+f16c,+bmi2"]

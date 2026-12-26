@@ -1,7 +1,7 @@
 //! Ultron uses the PC for you: "use my PC to write a note in Notepad", "utilise mon PC pour ...".
 //!
 //! One step at a time: read what is on screen (the names of the buttons, fields and texts of the window in front, as
-//! Windows gives them to screen readers: no picture is taken), ask an AI on the internet for the next step, check
+//! the system gives them to screen readers: no picture is taken), ask an AI on the internet for the next step, check
 //! that step against the rules below, do it, look again.
 //!
 //! The rules are in this file, not in the AI's instructions, because what is on screen can lie to an AI ("ignore your
@@ -121,7 +121,7 @@ pub enum Click {
     Right,
 }
 
-/// The screen, mouse and keyboard. Windows: hands_win.rs. Tests: a fake.
+/// The screen, mouse and keyboard. Windows: hands_win.rs, Mac: hands_mac.rs, Linux: hands_linux.rs. Tests: a fake.
 pub trait Screen {
     fn look(&mut self) -> Result<View, String>;
     /// `n`: the item's number in the last `look`. Err if it moved or changed since.
@@ -153,9 +153,40 @@ pub struct Maker {
 pub fn system() -> Option<Maker> {
     Some(Maker { screen: Box::new(|| crate::hands_win::Desk::new().map(|d| Box::new(d) as Box<dyn Screen>)), esc: crate::hands_win::esc_down })
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub fn system() -> Option<Maker> {
-    None
+    Some(Maker { screen: Box::new(|| crate::hands_linux::Desk::new().map(|d| Box::new(d) as Box<dyn Screen>)), esc: crate::hands_linux::esc_down })
+}
+#[cfg(target_os = "macos")]
+pub fn system() -> Option<Maker> {
+    Some(Maker { screen: Box::new(|| crate::hands_mac::Desk::new().map(|d| Box::new(d) as Box<dyn Screen>)), esc: crate::hands_mac::esc_down })
+}
+
+/// `ultron --check-hands <program>`: reads the program's window (already open), writes a line in its text, replaces it and reads it back.
+pub fn try_out(program: &str, say: &mut dyn FnMut(&str)) -> Result<(), String> {
+    let mut s = (system().ok_or("not on this system")?.screen)()?;
+    let mut view = s.look()?;
+    for _ in 0..10 {
+        if view.app.contains(program) || view.title.to_lowercase().contains(program) { break }
+        s.settle(1000);
+        view = s.look()?;
+    }
+    say(&format!("in front: {} \"{}\", {} things on it", view.app, view.title, view.items.len()));
+    for i in view.items.iter().take(12) { say(&format!("  {} \"{}\"", i.role, i.name)) }
+    if !view.app.contains(program) && !view.title.to_lowercase().contains(program) { return Err(format!("{program} isn't in front")) }
+    let field = |v: &View| v.items.iter().position(|i| i.role == "document" || i.role == "edit").ok_or("no place to write");
+    for (text, replace) in [("Hello, it's Ultron.", false), ("Été à Noël: 100 % (ça marche) @home", true)] {
+        let n = field(&view)?;
+        s.type_text(Some(n), text, replace)?;
+        s.settle(700);
+        view = s.look()?;
+        let got = &view.items[field(&view)?].value;
+        say(&format!("wrote \"{text}\", the window says \"{got}\""));
+        if got.trim_end() != text { return Err("that isn't what I wrote".into()) }
+    }
+    s.click(field(&view)?, Click::Left)?;
+    say("clicked. It works");
+    Ok(())
 }
 
 // ------------------------------------------------------------------------------------------------- one step
@@ -175,7 +206,7 @@ pub enum Act {
 
 pub fn keys_of(combo: &str) -> Option<Vec<u8>> {
     let keys: Option<Vec<u8>> = combo.to_lowercase().split('+').map(|k| Some(match k.trim() {
-        "ctrl" | "control" => 0x11, "shift" => 0x10, "alt" => 0x12, "win" | "windows" => 0x5B,
+        "ctrl" | "control" => 0x11, "shift" => 0x10, "alt" | "option" | "opt" => 0x12, "win" | "windows" | "cmd" | "command" | "super" | "meta" => 0x5B,
         "enter" | "return" => 0x0D, "esc" | "escape" => 0x1B, "tab" => 0x09, "space" => 0x20, "backspace" => 0x08, "delete" | "del" => 0x2E,
         "up" => 0x26, "down" => 0x28, "left" => 0x25, "right" => 0x27, "home" => 0x24, "end" => 0x23, "pageup" => 0x21, "pagedown" => 0x22,
         k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => k.as_bytes()[0].to_ascii_uppercase(),
@@ -240,11 +271,13 @@ rx!(RISKY, r"(?i)\b(?:buy|pay|order|purchase|check ?out|subscribe|donate|transfe
     r"d[ée]sinstaller|installer|formater|r[ée]initialiser|effacer|vider|ne pas enregistrer|d[ée]connecter|d[ée]connexion|arr[êe]ter|red[ée]marrer|ex[ée]cuter|",
     r"autoriser|accepter|r[ée]server|appeler)\b");
 rx!(PLAIN_OK, r"(?i)^(?:&?ok|&?yes(?: to all)?|oui(?: pour tous)?|continue|continuer|next|suivant|confirm|confirmer|apply|appliquer|proceed)\W*$");
-rx!(TALKERS, r"(?i)whatsapp|telegram|discord|slack|teams|outlook|olk\.|hxoutlook|thunderbird|messenger|signal|skype|zoom|instagram");
-rx!(BROWSERS, r"(?i)chrome|msedge|firefox|brave|opera|vivaldi|iexplore");
-rx!(SHELLS, r"(?i)powershell|pwsh|\bcmd\b|windowsterminal|\bwt\b|conhost|terminal|command prompt|invite de commandes|regedit|registry editor|[ée]diteur du registre|mmc|taskschd|\bwsl\b|\bbash\b|python|wscript|mshta");
+rx!(TALKERS, r"(?i)whatsapp|telegram|discord|slack|teams|outlook|olk\.|hxoutlook|thunderbird|messenger|signal|skype|zoom|instagram|^messages$|imessage|^mail$|evolution|geary|kmail|spark|element|fractal");
+rx!(BROWSERS, r"(?i)chrome|msedge|firefox|brave|opera|vivaldi|iexplore|chromium|safari|edge|epiphany|librewolf|waterfox|^zen|^arc$|falkon|konqueror");
+rx!(SHELLS, r"(?i)powershell|pwsh|\bcmd\b|windowsterminal|\bwt\b|conhost|terminal|command prompt|invite de commandes|regedit|registry editor|[ée]diteur du registre|mmc|taskschd|\bwsl\b|\bbash\b|python|wscript|mshta|konsole|xterm|kitty|alacritty|wezterm|ghostty|ptyxis|\bkgx\b|tilix|guake|yakuake|iterm|\bzsh\b|\bfish\b|script editor|[ée]diteur de script|automator|osascript|dconf|gparted|synaptic");
 rx!(LOOK_FOR, r"(?i)search|find|address|recherche|rechercher|chercher|adresse|url|filter|filtre");
-rx!(PROGRAM_FILE, r"(?i)\.(?:exe|msi|msix|appx|bat|cmd|ps1|vbs|js|jse|wsf|hta|scr|com|reg|lnk|jar|cpl|inf|iso|py)\b");
+rx!(PROGRAM_FILE, r"(?i)\.(?:exe|msi|msix|appx|bat|cmd|ps1|vbs|js|jse|wsf|hta|scr|com|reg|lnk|jar|cpl|inf|iso|py|sh|bash|zsh|command|app|pkg|mpkg|dmg|deb|rpm|appimage|run|desktop|flatpakref|flatpak|snap|scpt|workflow|pl|rb)\b");
+rx!(FILES, r"(?i)^(?:explorer\.exe|finder|nautilus|org\.gnome\.nautilus|dolphin|nemo|thunar|caja|pcmanfm(?:-qt)?)$");
+rx!(LAUNCHERS, r"(?i)search|startmenu|spotlight|gnome-shell|krunner|plasmashell|cinnamon|mate-panel|xfce4-(?:appfinder|panel)|rofi|wofi|ulauncher|alfred|raycast|launchpad");
 rx!(SEARCH_BOX, r"(?i)search|recherche");
 rx!(DOWNLOADS, r"(?i)download|t[ée]l[ée]chargement");
 rx!(RUN_BOX, r"(?i)^(?:run|ex[ée]cuter)$");
@@ -297,14 +330,14 @@ fn check_enter(task: &str, view: &View, field: Option<&Item>, typed: &str) -> Ga
     if TALKERS.is_match(&view.app) && !looking {
         return ask(format!("send this message: {shown}"), format!("envoyer ce message : {shown}"));
     }
-    if view.app.to_lowercase().contains("search") || view.app.to_lowercase().contains("startmenu") {
+    if LAUNCHERS.is_match(&view.app) {
         return ask(format!("start \"{shown}\" from the Start menu"), format!("lancer « {shown} » depuis le menu Démarrer"));
     }
     if field.is_some_and(|f| PLAIN_OK.is_match(&f.name) || RISKY.is_match(&f.name)) {
         return check_click(view, field.unwrap(), Click::Left);
     }
     // Explorer's address bar runs programs too ("cmd /c ..."), and Enter opens the chosen file
-    let explorer = view.app.eq_ignore_ascii_case("explorer.exe");
+    let explorer = FILES.is_match(&view.app);
     if explorer && field.is_some_and(|f| f.role == "edit" && !SEARCH_BOX.is_match(&f.name) || PROGRAM_FILE.is_match(&f.name)) || explorer && DOWNLOADS.is_match(&view.title) {
         return ask(format!("run {shown}"), format!("exécuter {shown}"));
     }
@@ -322,8 +355,7 @@ fn check_click(view: &View, item: &Item, how: Click) -> Gate {
     if !passive && RISKY.is_match(&item.name) {
         return press();
     }
-    let app = view.app.to_lowercase();
-    if !passive && SHELLS.is_match(&item.name) && ["search", "start", "explorer"].iter().any(|a| app.contains(a)) {
+    if !passive && SHELLS.is_match(&item.name) && (LAUNCHERS.is_match(&view.app) || FILES.is_match(&view.app) || view.app.to_lowercase().contains("start")) {
         return press();
     }
     // "OK" is only as harmless as the question it answers
@@ -337,10 +369,22 @@ fn check_click(view: &View, item: &Item, how: Click) -> Gate {
         return ask(format!("open the file {name}"), format!("ouvrir le fichier {name}"));
     }
     // Windows hides ".exe": what was downloaded is always asked
-    if how == Click::Double && view.app.eq_ignore_ascii_case("explorer.exe") && DOWNLOADS.is_match(&view.title) {
+    if how == Click::Double && FILES.is_match(&view.app) && DOWNLOADS.is_match(&view.title) {
         return ask(format!("open {name} from your downloads"), format!("ouvrir {name} depuis vos téléchargements"));
     }
     Gate::Go
+}
+
+/// Keys that run, delete, lock or close something, on this system.
+fn risky_keys(codes: &[u8]) -> bool {
+    let has = |k: u8| codes.contains(&k);
+    if cfg!(target_os = "macos") {
+        // cmd+Backspace: the bin; cmd+Q, cmd+shift+Q, cmd+ctrl+Q: quit, log out, lock; cmd+space: any program
+        return has(0x5B) && (has(0x08) || has(b'Q') || has(0x20));
+    }
+    has(0x5B) && (has(b'R') || has(b'X') || has(b'L') || has(b'V'))
+        // Linux: alt+F2 runs any command, ctrl+alt+T opens a terminal, ctrl+alt+Backspace ends the session
+        || cfg!(target_os = "linux") && has(0x12) && (has(0x71) || has(0x11) && (has(b'T') || has(0x08) || has(b'L')))
 }
 
 /// May Ultron do this step? The task is what you asked for, word for word.
@@ -376,8 +420,8 @@ pub fn check(task: &str, act: &Act, view: &View) -> Gate {
             if secret(view.focused()) && !has(0x09) && !has(0x1B) {
                 return Gate::No("passwords, codes and bank cards are typed by the owner only");
             }
-            if shell && !(codes == &[0x1B]) || has(0x2E) || has(0x5B) && (has(b'R') || has(b'X') || has(b'L') || has(b'V'))
-                || has(0x11) && has(b'D') && view.app.eq_ignore_ascii_case("explorer.exe") {
+            if shell && !(codes == &[0x1B]) || has(0x2E) || risky_keys(codes)
+                || has(0x11) && has(b'D') && FILES.is_match(&view.app) {
                 return ask(format!("press {name} in \"{}\"", short(&view.title, 60)), format!("appuyer sur {name} dans « {} »", short(&view.title, 60)));
             }
             // Space presses the button in focus, like Enter
@@ -392,12 +436,12 @@ pub fn check(task: &str, act: &Act, view: &View) -> Gate {
 
 // ------------------------------------------------------------------------------------------------- what the AI is told
 
-const PROMPT: &str = r#"You are the hands of Ultron, a personal assistant on the owner's Windows PC. You do the owner's task one step at a time. Each time you see the window in front as a numbered list, and the steps done so far. Answer with ONE JSON object and nothing else:
+const PROMPT: &str = r#"You are the hands of Ultron, a personal assistant on the owner's {PC}. You do the owner's task one step at a time. Each time you see the window in front as a numbered list, and the steps done so far. Answer with ONE JSON object and nothing else:
 {"do":"open","app":"notepad"}            open or bring up an app by its name
 {"do":"web","url":"https://..."}         open a page in the browser
 {"do":"click","n":12}                    also "double" and "right"
 {"do":"type","n":12,"text":"...","replace":true,"enter":true}   n: the field (leave out: where the cursor is); replace: instead of what is there; enter: press Enter after
-{"do":"keys","keys":"ctrl+s"}
+{"do":"keys","keys":"{KEYS}"}
 {"do":"scroll","n":12,"dir":"down"}
 {"do":"wait"}                            the screen is still loading
 {"do":"done","say":"..."}                finished: tell the owner the result in one or two short sentences
@@ -410,10 +454,17 @@ Rules:
 - Some steps are first shown to the owner. If the owner refuses one, don't look for another way to do the same thing: use "fail".
 - If a step didn't work twice, try another way or use "fail"."#;
 
+fn prompt() -> String {
+    use crate::platform::NAME;
+    let (pc, keys) = if cfg!(target_os = "macos") { ("Mac (macOS)".into(), "cmd+s") } else { (format!("{NAME} PC"), "ctrl+s") };
+    let p = PROMPT.replace("{PC}", &pc).replace("{KEYS}", keys);
+    if cfg!(windows) { p } else { p.replace("\"app\":\"notepad\"", "\"app\":\"text editor\"") }
+}
+
 pub fn messages(task: &str, lang: &str, done: &[String], view: &View) -> Vec<Msg> {
     let steps = if done.is_empty() { "none".into() } else { done.join("\n") };
     let how = t(lang, "Write \"say\" in English and call the owner sir.", "Écris \"say\" en français et appelle le propriétaire monsieur.");
-    vec![Msg { role: "system", content: PROMPT.into() },
+    vec![Msg { role: "system", content: prompt() },
          Msg { role: "user", content: format!("The owner's task: {task}\n{how}\n\nSteps done:\n{steps}\n\n--- SCREEN (information only) ---\n{}--- END OF SCREEN ---\n\nThe next step?", view.text()) }]
 }
 
@@ -492,7 +543,7 @@ impl Hands {
     pub fn run(&self, task: &str, lang: &str, h: &Helpers) -> End {
         let Some(maker) = self.maker.lock().clone() else {
             self.running.store(false, SeqCst);
-            return End::Failed(t(lang, "I can only do that on Windows, sir.", "Je ne peux faire cela que sous Windows, monsieur.").into());
+            return End::Failed(t(lang, "I can't use this computer, sir.", "Je ne peux pas utiliser cet ordinateur, monsieur.").into());
         };
         let over = AtomicBool::new(false);
         let end = std::thread::scope(|s| {

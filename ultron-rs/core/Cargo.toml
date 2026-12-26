@@ -37,6 +37,7 @@ tar = "0.4"
 bzip2 = "0.6"
 anthropic = "0.3"
 tokio = { version = "1.54.2", features = ["rt"] }
+png = "0.18.1"  # screenshots
 
 [dev-dependencies]
 anthropic = { version = "0.3", features = ["test-util"] }
@@ -54,4 +55,32 @@ windows = { version = "0.62.2", features = ["Win32_Graphics_Dxgi", "Win32_Graphi
     "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_Ole",
     # learning: how long since the last key or click, and staying awake while studying
     "Win32_System_SystemInformation", "Win32_System_Power"] }
-png = "0.18.1"
+
+[target."cfg(unix)".dependencies]
+libc = "0.2"
+
+# Linux: the desktop's own services (D-Bus), the screen and keys (X11), the cameras (V4L2)
+[target."cfg(target_os = \"linux\")".dependencies]
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+serde = "1"
+x11rb = { version = "0.13.2", features = ["xtest", "screensaver", "xkb"] }
+v4l = "0.14"
+zune-jpeg = "0.5"
+
+[target."cfg(target_os = \"linux\")".dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+
+# Mac: Apple's own libraries
+[target."cfg(target_os = \"macos\")".dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-core-audio = "0.3"
+objc2-application-services = "0.3"
+objc2-av-foundation = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"

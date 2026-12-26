@@ -43,7 +43,7 @@ fn open_voice_id() {
         return;
     }
     if g.str("status") == "not_installed" {
-        return toast("Voice ID isn't installed yet, sir. Run ultron.exe --setup. · Lancez ultron.exe --setup.");
+        return toast(&format!("Voice ID isn't installed yet, sir. Run {0} · Lancez {0}", setup_command()));
     }
     if g.str("status") != "ready" {
         return toast(&if g.on("error") { format!("Voice ID problem, sir: {}", g.str("error")) } else { "Voice ID is still loading, sir.".into() });
@@ -780,18 +780,18 @@ fn bind_ai() {
 
 const SET_ERRORS: [(&str, &str); 7] = [
     ("too_small", "THIS BRAIN NEEDS A PC WITH 8 GB OF MEMORY"),
-    ("windows_only", "STARTING WITH WINDOWS ONLY WORKS ON WINDOWS"),
+    ("windows_only", "THIS COMPUTER CAN'T START ME BY ITSELF"),
     ("no_pin", "SET A PIN FIRST (LOCK BUTTON) · CRÉEZ D'ABORD UN CODE PIN"),
     ("no_phone", "CONNECT YOUR PHONE FIRST (PHONE, AT THE TOP)"),
     ("locked", "UNLOCK ULTRON FIRST"),
     ("bad_value", "THAT VALUE ISN'T ALLOWED"),
-    ("failed", "WINDOWS REFUSED THE CHANGE"),
+    ("failed", "THE SYSTEM REFUSED THE CHANGE"),
 ];
 
 fn render_settings(st: &Value) {
     let off = |k: &str| -> Option<&'static str> {
         match k {
-            "autostart" if !st.on("autostart_available") => Some("Windows only"),
+            "autostart" if !st.on("autostart_available") => Some("Not on this computer"),
             "phone_briefing" if !st.on("phone") => Some("Connect your phone first"),
             "lock_on_start" if !st.on("has_pin") => Some("Set a PIN first"),
             _ => None,

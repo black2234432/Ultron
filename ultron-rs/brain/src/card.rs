@@ -1,7 +1,7 @@
 //! A graphics card with memory of its own can run the brain several times quicker than the processor, or crash it (an old
 //! driver). So the first time, another Ultron tries it (`ultron.exe --try-card`): if that one crashes, hangs, answers wrongly
 //! or isn't clearly quicker, the brain stays on the processor. What was found is kept next to the model (`<name>.card`).
-//! Needs the feature "card" (llama.cpp's Vulkan part), which only the Windows build has.
+//! Windows and Linux: llama.cpp's Vulkan part (the feature "card"). Mac: its Metal part, always there.
 use crate::Llama;
 use anyhow::Context as _;
 use serde_json::{json, Value};
@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use ultron_core::brain::{Brain, Engine, Gen, CHAT};
 use ultron_core::specs;
 
+const BUILT: bool = cfg!(any(feature = "card", target_os = "macos"));
 /// `brain: {card: false}` in settings.yaml: never.
 pub static ALLOWED: AtomicBool = AtomicBool::new(true);
 /// In the Ultron that tries the card.
@@ -42,7 +43,7 @@ fn verdict(card: &str, tried: Option<(f64, f64)>) -> Value {
 
 /// Must this model run on the card? Tries it if nobody knows (a minute or two, once).
 pub fn wanted(model: &Path, threads: usize, ctx: u32) -> Option<PathBuf> {
-    if !cfg!(feature = "card") || !ALLOWED.load(Ordering::Relaxed) || TRYING.load(Ordering::Relaxed) { return None }
+    if !BUILT || !ALLOWED.load(Ordering::Relaxed) || TRYING.load(Ordering::Relaxed) { return None }
     let card = specs::card().filter(|c| specs::vulkan() && fits(model, c.gb))?;
     let notes = specs::card_notes(model);
     let good = known(&read(&notes), &card.name).unwrap_or_else(|| {

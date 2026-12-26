@@ -1,4 +1,4 @@
-//! Ultron's window, in Rust (Tauri + WebView2): the small top bar and the full dashboard.
+//! Ultron's window, in Rust (Tauri; the page is shown by WebView2 on Windows, WebKit on a Mac and on Linux): the small top bar and the full dashboard.
 //! All the logic lives in `ultron-core`; this file only handles the window, shortcuts and start-up.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -9,10 +9,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-use ultron_core::{failsafe, Ultron};
+use ultron_core::{failsafe, platform, Ultron};
 
 const DEFAULT_SETTINGS: &str = include_str!("../../../config/settings.yaml");
+#[cfg(windows)]
 const DEFAULT_APPS: &str = include_str!("../../../config/apps.yaml");
+#[cfg(target_os = "macos")]
+const DEFAULT_APPS: &str = include_str!("../../../config/apps-mac.yaml");
+#[cfg(not(any(windows, target_os = "macos")))]
+const DEFAULT_APPS: &str = include_str!("../../../config/apps-linux.yaml");
 /// tauri.conf.json's identifier: how a running Ultron is found
 const IDENTIFIER: &str = "com.ultron.assistant";
 const BAR: (f64, f64) = (360.0, 56.0);
@@ -22,7 +27,8 @@ const FACE: (f64, f64) = (300.0, 252.0);
 struct State(Arc<Ultron>);
 
 /// Ultron's folder: the one with config\settings.yaml, next to Ultron.exe or above it (development builds).
-/// A lone Ultron.exe gets its own config folder with the default settings.
+/// A lone Ultron.exe gets its own config folder with the default settings. On a Mac and on Linux, where programs can't
+/// write next to themselves, that is ~/Library/Application Support/Ultron or ~/.local/share/Ultron.
 fn find_root() -> PathBuf {
     if let Some(r) = std::env::var_os("ULTRON_ROOT") {
         return PathBuf::from(r);
@@ -33,9 +39,18 @@ fn find_root() -> PathBuf {
             return dir.to_path_buf();
         }
     }
-    let root = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+    let root = platform::data_home(&exe);
     let cfg = root.join("config");
+    if cfg.join("settings.yaml").exists() {
+        return root;
+    }
     let _ = std::fs::create_dir_all(&cfg);
+    #[cfg(unix)]
+    {
+        // his memory and the keys of the owner's accounts: nobody else on this computer reads them
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700));
+    }
     let _ = std::fs::write(cfg.join("settings.yaml"), DEFAULT_SETTINGS);
     let _ = std::fs::write(cfg.join("apps.yaml"), DEFAULT_APPS);
     root
@@ -44,7 +59,12 @@ fn find_root() -> PathBuf {
 /// The dashboard is up: what goes wrong from now on is said in the chat, not in a message window.
 static STARTED: AtomicBool = AtomicBool::new(false);
 
-/// A Windows message window: when Ultron can't start, the owner must see why. (Never during the --check-... runs.)
+/// How to end a program that hangs.
+const END_HIM: &str = if cfg!(windows) { "Open the Task Manager (Ctrl + Shift + Esc), end every \"ultron.exe\"" }
+    else if cfg!(target_os = "macos") { "Press Option + Command + Esc, force Ultron to quit" }
+    else { "End every \"ultron\" in your System Monitor (or type: pkill -9 -x ultron)" };
+
+/// A message window: when Ultron can't start, the owner must see why. (Never during the --check-... runs.)
 fn alert(text: &str) {
     eprintln!("[start] {text}");
     if owner_started() {
@@ -52,9 +72,9 @@ fn alert(text: &str) {
     }
 }
 
-/// Started by the owner (or with Windows), not one of the --check-... runs.
+/// Started by the owner (or with the computer), not one of the --check-... runs.
 fn owner_started() -> bool {
-    std::env::args().skip(1).all(|a| a == "--bar" || a == "--full")
+    std::env::args().skip(1).all(|a| a == "--bar" || a == "--full" || a.starts_with("-psn_"))
 }
 
 /// An older Ultron that no longer answers keeps this one from opening: offer to end it. False: don't start.
@@ -68,7 +88,7 @@ fn clear_the_way(root: &Path) -> bool {
         note(root, "it was closed");
         return true;
     }
-    alert("Windows didn't let me close him.\n\nOpen the Task Manager (Ctrl + Shift + Esc), end every \"ultron.exe\", then start Ultron again.");
+    alert(&format!("I wasn't allowed to close him.\n\n{END_HIM}, then start Ultron again."));
     false
 }
 
@@ -131,7 +151,8 @@ fn set_mode(app: &AppHandle, core: &Ultron, mode: &str) {
     let Some(w) = window(app) else { return };
     let Some(m) = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten())
         .or_else(|| w.available_monitors().ok().and_then(|m| m.into_iter().next())) else { return };
-    let (pos, size, scale) = (*m.position(), *m.size(), m.scale_factor());
+    // Mac and Linux: under the menu bar or the panel, not behind it
+    let (pos, size, scale) = if cfg!(windows) { (*m.position(), *m.size(), m.scale_factor()) } else { (m.work_area().position, m.work_area().size, m.scale_factor()) };
     if mode == "full" {
         let _ = w.set_always_on_top(false);
         let _ = w.set_position(pos);
@@ -282,7 +303,7 @@ fn speed_check(root: &Path, core: &Ultron, started: std::time::Instant, say: &mu
     }
     let path = root.join("models").join(plan.model.parts[0]);
     if !path.is_file() {
-        say(&format!("brain: {} isn't downloaded (ultron.exe --setup)", path.display()));
+        say(&format!("brain: {} isn't downloaded ({} --setup)", path.display(), platform::COMMAND));
         return;
     }
     let mut sys = sysinfo::System::new().ok();
@@ -367,7 +388,27 @@ async fn call(app: AppHandle, state: tauri::State<'_, State>, method: String, ar
     r
 }
 
+/// Linux: before any thread starts, and before the window's own libraries read these.
+#[cfg(target_os = "linux")]
+fn prepare_linux() {
+    let has = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
+    // SAFETY: the first lines of main: nothing else runs yet
+    unsafe {
+        // Wayland lets no window choose its place or stay on top: through X11 (every Wayland desktop has it) the small bar can
+        if has("DISPLAY") && !has("GDK_BACKEND") { std::env::set_var("GDK_BACKEND", "x11") }
+        // NVIDIA's driver shows WebKit's window empty with this way of drawing
+        if Path::new("/proc/driver/nvidia").exists() && !has("WEBKIT_DISABLE_DMABUF_RENDERER") { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") }
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "linux")]
+    prepare_linux();
+    // `ultron --crashed <signal> <log>`: started by an Ultron that the system just stopped, to say so (failsafe.rs)
+    if let Some(i) = std::env::args().position(|a| a == "--crashed") {
+        let word = |k: usize| std::env::args().nth(i + k).unwrap_or_default();
+        return failsafe::message(&format!("Ultron stopped because of an error (signal {}).\n\nStart him again. If it keeps happening, send the file {}", word(1), word(2)));
+    }
     // `Ultron.exe --uninstall [--yes]`: Windows' Settings > Apps > Ultron > Uninstall (Ultron-Setup.exe puts him in that list)
     #[cfg(windows)]
     if std::env::args().any(|a| a == "--uninstall") {
@@ -418,12 +459,12 @@ fn main() {
         }
         return;
     }
-    let exe = std::env::current_exe().unwrap_or_default();
+    let exe = platform::me();
     let started = std::time::Instant::now();
     if owner_started() && !clear_the_way(&root) {
         return;
     }
-    note(&root, &format!("ultron.exe {:?} in {}", &args[1..], root.display()));
+    note(&root, &format!("{} {:?} in {}", platform::PROGRAM, &args[1..], root.display()));
     let core = match Ultron::new(&root, &exe) {
         Ok(c) => c,
         Err(e) => panic!("Ultron could not start from {}: {e}", root.display()),
@@ -445,6 +486,12 @@ fn main() {
             say(&format!("the brain didn't work: {e:#}"));
         }
         return;
+    }
+    // `Ultron.exe --check-hands <program>`: writes in a text program that is open in front (never saves it), to see if he can use this PC
+    if let Some(i) = args.iter().position(|a| a == "--check-hands") {
+        let done = ultron_core::hands::try_out(args.get(i + 1).map(String::as_str).unwrap_or(""), &mut |line| println!("{line}"));
+        if let Err(e) = &done { println!("it didn't work: {e}") }
+        std::process::exit(done.is_err() as i32);
     }
     // `Ultron.exe --check-specs`: what this PC has, the brain that fits it best, and the one in use (data\specs-check.txt)
     if args.iter().any(|a| a == "--check-specs") {
@@ -613,8 +660,10 @@ fn main() {
     core.gate().set_parts(ultron_voice::ears::guard_parts(&root, mic, wake_threads));
     // Face ID: the camera and the models (models\faceid); what they see never leaves this PC, and no picture is kept
     core.set_face_parts(ultron_voice::face::parts(&root));
-    let talk = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-    let open = Shortcut::new(Some(Modifiers::CONTROL), Code::Space);
+    // (on a Mac, Control + Space changes the keyboard's language: Option instead)
+    let key = if cfg!(target_os = "macos") { Modifiers::ALT } else { Modifiers::CONTROL };
+    let talk = Shortcut::new(Some(key | Modifiers::SHIFT), Code::Space);
+    let open = Shortcut::new(Some(key), Code::Space);
 
     // a double-click opens the whole dashboard; the start with Windows (--bar) stays small, at the top of the screen
     let checking = args.iter().any(|a| a == "--check-window");
@@ -622,8 +671,15 @@ fn main() {
     if cfg!(windows) && exe.to_string_lossy().to_lowercase().contains("\\appdata\\local\\temp\\") {
         alert("Ultron is running from inside the .zip file, so he would forget everything.\n\nClose him, unzip the download into a folder such as C:\\Ultron, and start ultron.exe there.");
     }
+    if cfg!(target_os = "macos") && (exe.starts_with("/Volumes") || exe.to_string_lossy().contains("/AppTranslocation/")) {
+        alert("Ultron isn't installed yet.\n\nClose him, drag Ultron into the Applications folder, and open him from there.");
+    }
     if let Err(e) = tauri::webview_version() {
         note(&root, &format!("no WebView2: {e}"));
+        if !cfg!(windows) {
+            alert(&format!("Ultron can't show his dashboard: the system's web engine is missing ({e})."));
+            return;
+        }
         alert("Ultron needs Microsoft's WebView2 Runtime to show his dashboard, and this PC doesn't have it.\n\nInstall it (free) from the page that opens now, then start Ultron again.");
         core.open_page("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
         return;
@@ -645,7 +701,7 @@ fn main() {
             }
             note(&root, "no dashboard after 60 s");
             // the message stays open until it is read: keep looking meanwhile
-            let text = format!("Ultron started, but his dashboard doesn't appear.\n\nOpen the Task Manager (Ctrl + Shift + Esc), end every \"ultron.exe\", and start him again. \
+            let text = format!("Ultron started, but his dashboard doesn't appear.\n\n{END_HIM}, and start him again. \
                 If it happens again, send the file {}", root.join("data").join("ultron.log").display());
             std::thread::spawn(move || alert(&text));
             ready(3600);
@@ -694,8 +750,7 @@ fn main() {
                     let _ = if hide { w.hide() } else { w.show() };
                 }
             }));
-            // the training window: Windows' own dialog to choose files or a folder
-            #[cfg(windows)]
+            // the training window: the system's own dialog to choose files or a folder
             {
                 let handle = app.handle().clone();
                 core.set_picker(Box::new(move |folder| {
@@ -711,6 +766,16 @@ fn main() {
                 }));
             }
             core.start_background();
+            // Mac and Linux: a sign of life from this thread, so a second start knows whether this Ultron still answers
+            #[cfg(unix)]
+            {
+                failsafe::alive(IDENTIFIER);
+                let handle = app.handle().clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(failsafe::BEAT);
+                    if handle.run_on_main_thread(|| failsafe::alive(IDENTIFIER)).is_err() { return }
+                });
+            }
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Ultron")
                 .inner_size(BAR.0, BAR.1)
@@ -738,6 +803,16 @@ fn main() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Ultron's window failed to start");
+        .build(tauri::generate_context!())
+        .expect("Ultron's window failed to start")
+        .run(|_app, _event| {
+            // Mac: his icon in the Dock was clicked while he runs
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                if let Some(state) = _app.try_state::<State>().filter(|s| !s.0.face_needed()) {
+                    set_mode(_app, &state.0.clone(), "full");
+                }
+                run_js(_app, "window.ultron && window.ultron.hotkey()");
+            }
+        });
 }

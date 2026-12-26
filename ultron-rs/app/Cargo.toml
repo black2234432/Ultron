@@ -5,25 +5,25 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-# the brain on a graphics card, if the PC has one and it is quicker (needs the Vulkan SDK to build; the Windows build has it)
+# the brain on a graphics card, if the PC has one and it is quicker (needs the Vulkan SDK to build; the Windows and Linux builds have it, a Mac doesn't need it)
 card = ["ultron-brain/card"]
 
 [dependencies]
 serde_json = "1.0.157"
 chrono = "0.4"
-tauri = "2"
+tauri = { version = "2", features = ["macos-private-api"] }  # (Mac: a window with a see-through background)
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 ultron-brain = { version = "0.1.0", path = "../brain" }
 ultron-voice = { version = "0.1.0", path = "../voice" }
 ultron-core = { version = "0.1.0", path = "../core" }
 sysinfo = "0.40.5"
+# choosing the files Ultron learns from
+rfd = { version = "0.18.0", default-features = false, features = ["gtk3"] }
 
 [build-dependencies]
 tauri-build = "2"
 wasm-bindgen-cli-support = "=0.2.130"
 
-# choosing the files Ultron learns from
 [target."cfg(windows)".dependencies]
 ultron-setup = { version = "0.1.0", path = "../setup" }  # ultron.exe --uninstall
-rfd = { version = "0.18.0", default-features = false }

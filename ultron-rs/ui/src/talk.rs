@@ -8,7 +8,8 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
 fn synth() -> Option<web_sys::SpeechSynthesis> {
-    win().speech_synthesis().ok()
+    // (Linux's web engine may have none)
+    win().speech_synthesis().ok().filter(|s| !AsRef::<JsValue>::as_ref(s).is_undefined() && !AsRef::<JsValue>::as_ref(s).is_null())
 }
 
 /// The Windows voices, loaded now and again when Windows says the list changed.
@@ -324,7 +325,7 @@ pub async fn listen(from_wake: bool) {
     if ears.str("status") != "ready" {
         toast(&match ears.str("status").as_str() {
             "loading" => "My ears are still loading, sir. One moment.".to_string(),
-            "not_installed" => "Voice input isn't installed, sir. Run ultron.exe --setup.".to_string(),
+            "not_installed" => format!("Voice input isn't installed, sir. Run {}.", setup_command()),
             "off" => "Voice input is turned off in settings, sir.".to_string(),
             "error" => format!("My microphone failed, sir: {}", ears.str("error")),
             _ => "Voice input isn't ready yet, sir.".to_string(),
@@ -394,7 +395,11 @@ pub async fn listen(from_wake: bool) {
             set_bar_status("");
         }
         "no_speech" => toast("I didn't catch that, sir. · Je n'ai pas entendu, monsieur."),
-        "mic_error" => toast("I can't reach the microphone, sir. Check Windows Settings → Privacy → Microphone."),
+        "mic_error" => toast(match os() {
+            Os::Windows => "I can't reach the microphone, sir. Check Windows Settings → Privacy → Microphone.",
+            Os::Mac => "I can't reach the microphone, sir. Check System Settings → Privacy & Security → Microphone.",
+            Os::Linux => "I can't reach the microphone, sir. Check the sound settings: is one chosen, and not muted?",
+        }),
         "error" => toast(&format!("Speech recognition failed, sir: {}", result.str("error"))),
         _ => {}
     }

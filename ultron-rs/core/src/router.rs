@@ -655,7 +655,7 @@ fn music_error(code: Option<&str>, lang: &str) -> String {
 }
 
 rx!(LOCK_PC_RE, r"(?i)^(?:lock|verrouille[rz]?|bloque[rz]?)\s+(?:the |my |this |l'|l’|le |la |mon |ma |cet |cette |ce )?",
-    r"(?:computer|pc|laptop|screen|session|windows|ordinateur|ordi|écran|ecran|portable)\b");
+    r"(?:computer|pc|laptop|screen|session|windows|mac|linux|ordinateur|ordi|écran|ecran|portable)\b");
 rx!(SHOT_RE, r"(?i)\b(?:screenshot|screen ?shot|capture (?:d'|d’)?(?:é|e)cran|capture (?:de |l'|l’)(?:é|e)cran|",
     r"(?:take|grab) a (?:picture|capture) of (?:the|my) screen|(?:fais|prends|faire|prendre) une capture)\b");
 
@@ -695,8 +695,8 @@ fn close(text: &str, _: &str, lang: &'static str, ctx: &dyn Context) -> R {
         Some("not_running") => ts(lang, format!("{name} isn't open, sir."), format!("{name} n'est pas ouvert, monsieur.")),
         Some("website") => ts(lang, format!("{name} is a website, sir: I can only close apps, not browser tabs."),
                               format!("{name} est un site web, monsieur : je ne ferme que les applications, pas les onglets.")),
-        Some("protected") => ts(lang, format!("I'd rather not close {name}, sir: Windows needs it."),
-                                format!("Je préfère ne pas fermer {name}, monsieur : Windows en a besoin.")),
+        Some("protected") => ts(lang, format!("I'd rather not close {name}, sir: {} needs it.", crate::platform::NAME),
+                                format!("Je préfère ne pas fermer {name}, monsieur : {} en a besoin.", crate::platform::NAME)),
         Some("not_yet") => not_yet(lang),
         _ => ts(lang, format!("I don't know how to close “{target}” yet, sir. Add its process to config/apps.yaml."),
                 format!("Je ne sais pas encore fermer « {target} », monsieur. Ajoutez son processus dans config/apps.yaml.")),

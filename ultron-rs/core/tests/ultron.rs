@@ -127,18 +127,18 @@ fn settings_and_start_with_windows() {
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(d.path().join("data/prefs.json")).unwrap()).unwrap();
     assert_eq!(saved["sounds"], false);
 
+    // (Linux and the Mac: this run's own home, not the owner's)
+    #[cfg(unix)]
+    unsafe { std::env::set_var("HOME", d.path()); std::env::remove_var("XDG_CONFIG_HOME") }
     let r = call(&u, "settings_set", json!(["autostart", true]));
-    if cfg!(windows) {
-        assert_eq!(r["ok"], true);
-        assert!(autostart::is_on());
-        call(&u, "settings_set", json!(["autostart", false]));
-        assert!(!autostart::is_on());
-    } else {
-        assert_eq!(r["error"], "windows_only");
-    }
+    assert_eq!(r["ok"], true);
+    assert!(autostart::is_on());
+    call(&u, "settings_set", json!(["autostart", false]));
+    assert!(!autostart::is_on());
 }
 
 #[test]
+#[cfg(windows)]
 fn launcher_script() {
     let s = autostart::script(Path::new(r"C:\Ultron\Ultron.exe"), Path::new(r"C:\Ultron"));
     assert_eq!(s, "Set sh = CreateObject(\"WScript.Shell\")\r\nsh.CurrentDirectory = \"C:\\Ultron\"\r\nsh.Run \"\"\"C:\\Ultron\\Ultron.exe\"\" --bar\", 1, False\r\n");

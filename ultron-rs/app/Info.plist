@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Ultron looks at your face to unlock himself (Face ID). The pictures stay on this Mac.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ultron listens for his name and for what you ask him. What you say stays on this Mac.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Ultron talks to your other computers at home, and only to them.</string>
+</dict>
+</plist>

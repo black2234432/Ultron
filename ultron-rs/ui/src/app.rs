@@ -133,6 +133,7 @@ pub fn start() {
         set_mode(match param("mode").as_deref() { Some("bar") => "bar", Some("face") => "face", _ => "full" });
         if mode() == "face" { crate::faceid::started(); }
     }
+    name_the_system();
     crate::talk::load_voices();
     crate::render::build_waves();
     crate::lock::build_keypad();

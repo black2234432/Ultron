@@ -1,0 +1,242 @@
+# Builds, tests and packages Ultron for Linux and Mac on real machines (GitHub's), on every push to a claude/ branch.
+# To download from the run's Summary page: "ultron-linux-x64" (.deb, .rpm, .AppImage), "ultron-linux-arm64",
+# "ultron-mac-apple" (.dmg for M1, M2...), "ultron-mac-intel". The Windows ones come from windows.yml.
+name: Mac and Linux builds and tests
+
+on:
+  push:
+    branches: ["claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-24.04, cli: cargo-tauri-x86_64-unknown-linux-gnu.tgz }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, cli: cargo-tauri-aarch64-unknown-linux-gnu.tgz }
+          - { name: mac-apple, os: macos-15, cli: cargo-tauri-aarch64-apple-darwin.zip }
+          - { name: mac-intel, os: macos-15-intel, cli: cargo-tauri-x86_64-apple-darwin.zip }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      ULTRON_TEST_VOICES: ${{ github.workspace }}/test-voices
+      ULTRON_TEST_EARS: ${{ github.workspace }}/test-ears
+    steps:
+      # This repository uses Git's SHA-256 format, which actions/checkout cannot fetch: clone the branch instead.
+      - name: Get the code
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" .
+          git remote set-url origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git log -1 --format="%H %s"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ultron-rs
+      # the window (GTK, WebKit), the sound (ALSA), the graphics card (Vulkan), then a small desktop to try him on
+      - name: What Linux needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libasound2-dev libssl-dev cmake clang file rpm xdg-utils \
+            glslc libvulkan-dev spirv-headers mesa-vulkan-drivers \
+            xvfb openbox dbus-x11 at-spi2-core mousepad zenity xdotool imagemagick pulseaudio pulseaudio-utils playerctl
+      # ONNX Runtime has no ready-made static library for Intel Macs: Microsoft's own, inside Ultron.app
+      - name: ONNX Runtime for Intel Macs
+        if: matrix.name == 'mac-intel'
+        run: |
+          v=1.23.2
+          curl -sSfL --retry 3 "https://github.com/microsoft/onnxruntime/releases/download/v$v/onnxruntime-osx-x86_64-$v.tgz" | tar -xz -C "$RUNNER_TEMP"
+          lib="$RUNNER_TEMP/onnxruntime-osx-x86_64-$v/lib"; ls -la "$lib"; otool -D "$lib/libonnxruntime.$v.dylib"
+          { echo "ORT_LIB_PATH=$lib"; echo "ORT_PREFER_DYNAMIC_LINK=1"; echo "DYLD_FALLBACK_LIBRARY_PATH=$lib"; echo "RUSTFLAGS=-C target-feature=+sse4.2,+avx,+avx2,+fma,+f16c,+bmi2 -C link-arg=-Wl,-rpath,@executable_path/../Frameworks -C link-arg=-Wl,-rpath,$lib"; } >> "$GITHUB_ENV"
+          echo "MORE=--config {\"bundle\":{\"macOS\":{\"frameworks\":[\"$lib/libonnxruntime.$v.dylib\"]}}}" >> "$GITHUB_ENV"
+      - name: Cache the test model
+        uses: actions/cache@v4
+        with:
+          path: test-model
+          key: qwen2.5-0.5b-instruct-q4_k_m
+      - name: Cache the voices
+        uses: actions/cache@v4
+        with:
+          path: test-voices
+          key: piper-alan-tom-medium
+      - name: Cache the ears
+        uses: actions/cache@v4
+        with:
+          path: test-ears
+          key: sherpa-kws-campplus-whisper-small-v1
+      # the same files as in windows.yml
+      - name: Get the test model, the voices and the ears
+        run: |
+          get() { [ -s "$1" ] || curl -sSfL --retry 3 -o "$1" "$2"; }
+          mkdir -p test-model test-voices
+          get test-model/qwen.gguf https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+          for v in en/en_GB/alan/medium/en_GB-alan-medium fr/fr_FR/tom/medium/fr_FR-tom-medium; do
+            for ext in .onnx .onnx.json; do get "test-voices/$(basename $v)$ext" "https://huggingface.co/rhasspy/piper-voices/resolve/main/$v$ext"; done
+          done
+          base=https://github.com/k2-fsa/sherpa-onnx/releases/download
+          kws=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+          spk=3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
+          mkdir -p test-ears/wake/$kws test-ears/voiceid test-ears/whisper tmp-ears
+          if [ ! -s test-ears/wake/$kws/tokens.txt ]; then
+            curl -sSfL --retry 3 $base/kws-models/$kws.tar.bz2 | tar -xj -C tmp-ears
+            find tmp-ears -type f \( -name tokens.txt -o -name bpe.model -o -name '*.int8.onnx' \) -exec cp {} test-ears/wake/$kws/ \;
+          fi
+          get test-ears/voiceid/$spk $base/speaker-recongition-models/$spk
+          if [ ! -s test-ears/whisper/small-tokens.txt ]; then
+            curl -sSfL --retry 3 $base/asr-models/sherpa-onnx-whisper-small.tar.bz2 | tar -xj -C tmp-ears
+            for f in small-encoder.int8.onnx small-decoder.int8.onnx small-tokens.txt; do cp "$(find tmp-ears -name $f | head -1)" test-ears/whisper/; done
+          fi
+          rm -rf tmp-ears
+          ls -la test-model test-voices test-ears/*
+      - name: Tests
+        timeout-minutes: 60
+        working-directory: ultron-rs
+        run: cargo test --workspace --no-fail-fast -- --nocapture
+      # Tauri's own packager (only used to build)
+      - name: Build Ultron and his packages (release)
+        timeout-minutes: 70
+        working-directory: ultron-rs/app
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          MACOSX_DEPLOYMENT_TARGET: "13.4"
+        run: |
+          mkdir -p "$RUNNER_TEMP/tauri"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/cli" "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/${{ matrix.cli }}"
+          if [ "$RUNNER_OS" = macOS ]; then unzip -q "$RUNNER_TEMP/cli" -d "$RUNNER_TEMP/tauri"; else tar -xzf "$RUNNER_TEMP/cli" -C "$RUNNER_TEMP/tauri"; card="--features card"; fi
+          chmod +x "$RUNNER_TEMP/tauri/cargo-tauri"
+          PATH="$RUNNER_TEMP/tauri:$PATH" cargo tauri build $card ${MORE:-}
+          find ../target/release/bundle -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) -exec ls -la {} \;
+      # installed the way the owner does it; from here on, only the installed Ultron is used
+      - name: Install
+        timeout-minutes: 10
+        working-directory: ultron-rs/target/release/bundle
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            hdiutil attach dmg/*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse
+            cp -R "$RUNNER_TEMP/dmg/Ultron.app" /Applications/
+            hdiutil detach "$RUNNER_TEMP/dmg"
+            codesign --verify --deep --strict --verbose=2 /Applications/Ultron.app
+            plutil -p /Applications/Ultron.app/Contents/Info.plist
+            exe=/Applications/Ultron.app/Contents/MacOS/ultron; home="$HOME/Library/Application Support/Ultron"
+            otool -L "$exe" "$exe" | sort -u
+            if otool -L "$exe" | grep -E '/usr/local|/opt/|Users/runner'; then echo "needs something other Macs don't have"; exit 1; fi
+            xcrun vtool -show-build "$exe" | grep -E 'minos|sdk'
+          else
+            sudo apt-get install -yq ./deb/*.deb
+            dpkg-deb -I deb/*.deb | grep -E 'Depends|Recommends|Installed-Size'
+            rpm -qp --requires rpm/*.rpm
+            exe=$(command -v ultron); home="$HOME/.local/share/Ultron"
+            ldd "$exe" | grep 'not found' && exit 1
+            objdump -T "$exe" | grep -oE 'GLIBC(XX)?_[0-9.]+' | sort -Vu | tail -3
+          fi
+          { echo "EXE=$exe"; echo "HOME_OF=$home"; } >> "$GITHUB_ENV"
+          mkdir -p "$GITHUB_WORKSPACE/packages" "$GITHUB_WORKSPACE/shots"
+          find . -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) -exec cp {} "$GITHUB_WORKSPACE/packages/" \;
+      # (his files aren't next to him, as on Windows, but where this system wants them)
+      - name: What he sees of this machine, and the health check
+        timeout-minutes: 3
+        run: |
+          "$EXE" --check-specs | tee specs.txt; grep -q '^best brain: ' specs.txt
+          "$EXE" --check
+          ls -la "$HOME_OF"
+      - name: The brain on a real model
+        timeout-minutes: 10
+        run: |
+          "$EXE" --check-brain test-model/qwen.gguf | tee brain.txt; grep -q '^reply:' brain.txt
+          cat test-model/*.card 2>/dev/null || true
+      - name: The voice and the ears
+        timeout-minutes: 15
+        run: |
+          mkdir -p "$HOME_OF/models/voices" "$HOME_OF/models/whisper"
+          cp test-voices/* "$HOME_OF/models/voices/"; cp test-ears/whisper/* "$HOME_OF/models/whisper/"; cp -R test-ears/wake test-ears/voiceid "$HOME_OF/models/"
+          "$EXE" --check-voice | tee voice.txt; [ "$(grep -c ': saved ' voice.txt)" = 2 ]
+          "$EXE" --check-ears 0 | tee ears.txt; grep -qE "^Ultron's voice: .* -> " ears.txt
+      # everything he needs, downloaded by himself, as at a first start
+      - name: One-click install
+        timeout-minutes: 30
+        run: |
+          rm -rf "$HOME_OF"
+          "$EXE" --setup | grep -v %
+          "$EXE" --check | tee check.txt; grep -q '^downloads: everything is there' check.txt
+          "$EXE" --check-face | tee face.txt; grep -qE '^one picture read in .* faces in an empty picture: 0$' face.txt
+      - name: The downloaded brain
+        timeout-minutes: 12
+        run: |
+          "$EXE" --check-brain | tee brain.txt; grep -q '^reply:' brain.txt
+      # the window, the small bar at the top, quitting; then a normal start; then writing in a text program; then a crash
+      - name: On a desktop (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: |
+          cat > desktop.sh <<'X'
+          set -x
+          openbox & sleep 1
+          pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=test
+          shot() { import -window root "shots/$1.png"; }
+          "$EXE" --check-window > window.txt & p=$!
+          sleep 7; shot dashboard; sleep 7; shot bar; wait $p; cat window.txt
+          grep -q 'dashboard loaded and talking to Ultron' window.txt || exit 1
+          grep -qE 'after closing the dashboard: mode bar, .*visible true, minimized false, on top true' window.txt || exit 1
+          grep -q 'still running' window.txt && exit 1
+          rm -f "$HOME_OF/data/ultron.log"
+          "$EXE" & p=$!
+          sleep 20; shot started; cat "$HOME_OF/data/ultron.log"
+          grep -q 'dashboard ready after' "$HOME_OF/data/ultron.log" || exit 1
+          timeout 20 "$EXE" || exit 1   # a second start shows the first one and ends
+          kill $p; wait $p
+          mousepad & m=$!
+          sleep 4; "$EXE" --check-hands mousepad; ok=$?; shot hands; kill $m
+          [ $ok = 0 ] || exit 1
+          "$EXE" --check-crash; grep 'the system stopped Ultron' "$HOME_OF/data/ultron.log" || exit 1
+          X
+          xvfb-run -a -s "-screen 0 1366x768x24" dbus-run-session -- bash -e +e desktop.sh
+      - name: On a desktop (Mac)
+        if: runner.os == 'macOS'
+        timeout-minutes: 8
+        run: |
+          set +e -x
+          log="$HOME_OF/data/ultron.log"
+          shot() { screencapture -x "shots/$1.png"; }
+          "$EXE" --check-window > window.txt & p=$!
+          sleep 7; shot dashboard; sleep 7; shot bar; wait $p; cat window.txt
+          grep -q 'dashboard loaded and talking to Ultron' window.txt || exit 1
+          grep -qE 'after closing the dashboard: mode bar, .*visible true, minimized false' window.txt || exit 1
+          grep -q 'still running' window.txt && exit 1
+          rm -f "$log"
+          open /Applications/Ultron.app
+          sleep 20; shot started; cat "$log"
+          grep -q 'dashboard ready after' "$log" || exit 1
+          pkill -x ultron; sleep 2
+          echo -n > /tmp/hands.txt; open -a TextEdit /tmp/hands.txt
+          sleep 5; "$EXE" --check-hands textedit; shot hands; pkill -x TextEdit
+          "$EXE" --check-crash; grep 'the system stopped Ultron' "$log" || exit 1
+      - name: The AppImage starts too
+        if: runner.os == 'Linux'
+        timeout-minutes: 4
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          chmod +x packages/*.AppImage
+          xvfb-run -a -s "-screen 0 1366x768x24" dbus-run-session -- packages/*.AppImage --check-window | tee window.txt
+          grep -q 'dashboard loaded and talking to Ultron' window.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.name }}
+          path: shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ultron-${{ matrix.name }}
+          path: packages
+          if-no-files-found: error

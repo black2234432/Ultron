@@ -190,7 +190,7 @@ impl Ultron {
             Want::Photo(p) => {
                 if p.as_os_str().is_empty() {
                     let picker = self.carver.picker.lock().clone();
-                    let Some(pick) = picker else { return Err(say("I can only let you choose a photo on Windows, sir. Tell me where it is instead.", "Je ne peux vous laisser choisir une photo que sous Windows, monsieur. Dites-moi plutôt où elle est.")) };
+                    let Some(pick) = picker else { return Err(say("I can't show you a window to choose a photo, sir. Tell me where it is instead.", "Je ne peux pas vous montrer de fenêtre pour choisir une photo, monsieur. Dites-moi plutôt où elle est.")) };
                     *p = pick().ok_or_else(|| say("No photo, then, sir.", "Pas de photo, donc, monsieur."))?;
                 }
                 if !p.is_file() {

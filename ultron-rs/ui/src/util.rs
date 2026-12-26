@@ -11,6 +11,34 @@ pub fn win() -> Window {
     web_sys::window().expect("no window")
 }
 
+/// The system this dashboard runs on.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Os { Windows, Mac, Linux }
+
+pub fn os() -> Os {
+    thread_local!(static OS: Os = {
+        let agent = win().navigator().user_agent().unwrap_or_default();
+        if agent.contains("Mac") { Os::Mac } else if agent.contains("Linux") || agent.contains("X11") { Os::Linux } else { Os::Windows }
+    });
+    OS.with(|o| *o)
+}
+/// What to type to download everything by hand.
+pub fn setup_command() -> &'static str {
+    match os() { Os::Windows => "ultron.exe --setup", Os::Mac => "/Applications/Ultron.app/Contents/MacOS/ultron --setup", Os::Linux => "ultron --setup" }
+}
+/// The page is written for Windows: its few words that are different elsewhere.
+pub fn name_the_system() {
+    if os() == Os::Windows { return }
+    let title = |sel: &str, t: &str| { if let Some(e) = q(sel) { let _ = e.set_attribute("title", t); } };
+    set_text(".set-row[data-key=autostart] b", &format!("Start with {}", if os() == Os::Mac { "the Mac" } else { "the PC" }));
+    for a in ["title", "aria-label"] { if let Some(e) = q("#npVol") { let _ = e.set_attribute(a, "Volume"); } }
+    if os() == Os::Mac {
+        set_text("#kbdHint", "⌥ Space · talk: ⌥ ⇧ Space");
+        title("#bar", "Click to open Ultron (⌥ Space)");
+        title("#btnMic", "Talk to Ultron (⌥ ⇧ Space)");
+    }
+}
+
 pub fn doc() -> Document {
     win().document().expect("no document")
 }

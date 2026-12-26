@@ -1,0 +1,66 @@
+# Apps and websites Ultron can open by voice or text (Mac).
+# "open" = an app by its name in the Applications folder, or a link, "url" = a website, "name" = how Ultron says it.
+# "process" = the app's name(s) as in Activity Monitor, so "Ultron, close Spotify" works.
+# Every other app of your Applications folder works too, by its name. Add your own: copy a block, change the name, aliases and target.
+
+spotify:
+  name: "Spotify"
+  aliases: [spotify, ma musique, my music, music, musique]
+  open: "Spotify"
+  process: [Spotify]
+chrome:
+  name: "Chrome"
+  aliases: [chrome, google chrome]
+  open: "Google Chrome"
+  process: [Google Chrome]
+safari:
+  name: "Safari"
+  aliases: [safari, browser, navigateur, internet]
+  open: "Safari"
+  process: [Safari]
+youtube:
+  name: "YouTube"
+  aliases: [youtube, you tube]
+  url: "https://www.youtube.com"
+gmail:
+  name: "Gmail"
+  aliases: [gmail, mail, email, mes mails, my mail]
+  url: "https://mail.google.com"
+whatsapp:
+  name: "WhatsApp"
+  aliases: [whatsapp, whats app]
+  url: "https://web.whatsapp.com"
+calendar:
+  name: "Google Calendar"
+  aliases: [calendar, google calendar, calendrier, agenda]
+  url: "https://calendar.google.com"
+notepad:
+  name: "TextEdit"
+  aliases: [notepad, text editor, textedit, éditeur de texte, editeur de texte, bloc-notes, bloc notes]
+  open: "TextEdit"
+  process: [TextEdit]
+notes:
+  name: "Notes"
+  aliases: [notes, mes notes, my notes]
+  open: "Notes"
+  process: [Notes]
+calculator:
+  name: "Calculator"
+  aliases: [calculator, calculatrice, calc]
+  open: "Calculator"
+  process: [Calculator]
+explorer:
+  name: "the Finder"
+  aliases: [finder, file explorer, explorer, explorateur, mes fichiers, my files, files, fichiers]
+  open: "Finder"
+  protected: true   # the Finder also draws the desktop
+settings:
+  name: "System Settings"
+  aliases: [settings, system settings, paramètres, parametres, réglages]
+  open: "System Settings"
+  process: [System Settings, System Preferences]
+task manager:
+  name: "Activity Monitor"
+  aliases: [task manager, activity monitor, gestionnaire des tâches, gestionnaire de taches, moniteur d'activité]
+  open: "Activity Monitor"
+  process: [Activity Monitor]

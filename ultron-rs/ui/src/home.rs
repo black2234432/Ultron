@@ -49,7 +49,8 @@ fn render(v: &Value) {
     set_text("#hmNote", if v.str("problem") == "look" { "I can't look around on this network. Type the address of a PC or a device instead." }
         else if v.on("problem") { "I couldn't open the door for your other PCs. Is a firewall blocking Ultron?" }
         else if on { "Only your home network is used. Nothing goes to the internet." }
-        else { "Switch it on to link your PCs and to see your lights and plugs. If Windows asks, allow Ultron on private networks." });
+        else if os() == Os::Linux { "Switch it on to link your PCs and to see your lights and plugs." }
+        else { "Switch it on to link your PCs and to see your lights and plugs. If the computer asks, allow Ultron on private networks." });
 
     let asking = ASKING.with(|a| a.borrow().clone());
     // somebody is typing in a list: leave it alone

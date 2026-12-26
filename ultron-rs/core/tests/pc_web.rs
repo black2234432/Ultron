@@ -24,8 +24,8 @@ struct PcRec {
 }
 struct FakeOs(Arc<Mutex<PcRec>>);
 impl Os for FakeOs {
-    fn windows(&self) -> bool { true }
-    fn press(&self, vk: u8) { self.0.lock().unwrap().keys.push(vk) }
+    fn real(&self) -> bool { true }
+    fn press(&self, vk: u8) -> bool { self.0.lock().unwrap().keys.push(vk); true }
     fn volume_get(&self) -> Result<(f32, bool), String> { let r = self.0.lock().unwrap(); Ok((r.level, r.muted)) }
     fn volume_set(&self, s: f32) -> Result<(), String> { let mut r = self.0.lock().unwrap(); r.level = s; r.muted = false; Ok(()) }
     fn volume_mute(&self, on: bool) -> Result<(), String> { self.0.lock().unwrap().muted = on; Ok(()) }
@@ -363,7 +363,7 @@ fn close_apps() {
     assert_eq!(t.pc.lock().unwrap().killed, vec!["Spotify.exe"]);
     assert_eq!(t.say("ferme Chrome")["reply"], "Chrome n'est pas ouvert, monsieur.");
     assert!(t.say("close youtube")["reply"].as_str().unwrap().contains("website"));
-    assert!(t.say("close file explorer")["reply"].as_str().unwrap().contains("Windows needs it"));
+    assert!(t.say("close file explorer")["reply"].as_str().unwrap().contains(&format!("{} needs it", ultron_core::platform::NAME)));
     assert!(t.say("close banana")["reply"].as_str().unwrap().contains("apps.yaml"));
 }
 

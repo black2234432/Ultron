@@ -99,7 +99,7 @@ impl Link {
             }
             let script = self.dir.join("connector.py");
             std::fs::write(&script, LINK).map_err(|e| Fail::Said(e.to_string()))?;
-            let mut c = std::process::Command::new(exe);
+            let mut c = crate::platform::command(exe);
             c.arg("--python").arg(&script).arg("--").arg(&self.dir).current_dir(&self.dir)
                 .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
             #[cfg(windows)]
@@ -173,7 +173,7 @@ pub fn exe_in_shortcut(lnk: &[u8]) -> Option<PathBuf> {
     [wide(0), wide(1), latin].iter().find_map(|s| RE.captures_iter(s).map(|c| PathBuf::from(format!("{}blender.exe", &c[1]))).find(|p| p.is_file() || cfg!(test)))
 }
 
-/// The newest Blender: Program Files, Steam, or the PATH.
+/// The newest Blender: Program Files (Mac: Applications), Steam, or the PATH; Linux also Snap and Flatpak.
 fn find_exe() -> Option<PathBuf> {
     let exe = if cfg!(windows) { "blender.exe" } else { "blender" };
     let mut found: Vec<(Vec<u32>, PathBuf)> = vec![];
@@ -185,6 +185,19 @@ fn find_exe() -> Option<PathBuf> {
             }
         }
         found.push((vec![], root.join("Steam").join("steamapps").join("common").join("Blender").join(exe)));
+    }
+    let home = crate::platform::home();
+    if cfg!(target_os = "macos") {
+        for d in [PathBuf::from("/Applications"), home.join("Applications")] {
+            for a in std::fs::read_dir(d).into_iter().flatten().flatten().filter(|a| a.file_name().to_string_lossy().to_lowercase().starts_with("blender")) {
+                found.push((vec![1], a.path().join("Contents").join("MacOS").join("Blender")));
+            }
+        }
+        found.push((vec![], home.join("Library/Application Support/Steam/steamapps/common/Blender/Blender.app/Contents/MacOS/Blender")));
+    } else if cfg!(target_os = "linux") && crate::platform::which(exe).is_none() {
+        let flatpak = "flatpak/exports/bin/org.blender.Blender";
+        found.extend([PathBuf::from("/snap/bin/blender"), Path::new("/var/lib").join(flatpak), home.join(".local/share").join(flatpak),
+                      home.join(".local/share/Steam/steamapps/common/Blender/blender"), home.join(".steam/steam/steamapps/common/Blender/blender")].map(|p| (vec![], p)));
     }
     found.retain(|f| f.1.is_file());
     found.sort();

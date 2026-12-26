@@ -23,10 +23,7 @@ const ASKED_ALWAYS: &[&str] = &["get_state", "voice_level", "listen_status", "fa
     "expand", "collapse", "voiceid_status", "spotify_status", "phone_status", "calendar_status", "ai_status", "say", "stop_speaking"];
 
 /// Seconds since the last key or click on this PC.
-#[cfg(windows)]
-fn pc_idle() -> Option<f64> { Some(crate::hands_win::idle_seconds()) }
-#[cfg(not(windows))]
-fn pc_idle() -> Option<f64> { None }
+fn pc_idle() -> Option<f64> { Some(crate::platform::idle_seconds()) }
 
 impl Ultron {
     /// The camera and the models (the desktop app).

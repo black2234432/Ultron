@@ -148,7 +148,7 @@ pub fn tune_voices(voices_dir: &Path, chosen: &BTreeMap<String, PathBuf>, t: &Tu
 pub fn tune(voices_dir: &Path, chosen: &BTreeMap<String, PathBuf>, t: &Tune, out_dir: &Path, say: &mut dyn FnMut(&str)) -> anyhow::Result<()> {
     let voices = tune_voices(voices_dir, chosen, t);
     if voices.is_empty() {
-        anyhow::bail!("no voice found in {}: run ultron.exe --setup", voices_dir.display());
+        anyhow::bail!("no voice found in {}: run {} --setup", voices_dir.display(), ultron_core::platform::COMMAND);
     }
     std::fs::create_dir_all(out_dir)?;
     let line = |s: &Settings| format!("pitch {} speed {} bass {} metal {} reverb {} volume {}", s.pitch, s.speed, s.bass, s.metal, s.reverb, s.volume);
@@ -191,7 +191,7 @@ pub fn tune(voices_dir: &Path, chosen: &BTreeMap<String, PathBuf>, t: &Tune, out
             }
         }
     }
-    say("Like it? Put these values in config\\settings.yaml under voice:");
+    say("Like it? Put these values in config/settings.yaml under voice:");
     let s = &t.settings;
     for (k, v) in [("pitch", s.pitch), ("speed", s.speed), ("bass", s.bass), ("metal", s.metal), ("reverb", s.reverb), ("volume", s.volume)] {
         say(&format!("  {k}: {v}"));

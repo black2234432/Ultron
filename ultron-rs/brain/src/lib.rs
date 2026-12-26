@@ -148,7 +148,8 @@ pub fn load(path: &Path, threads: usize, ctx: u32) -> anyhow::Result<Box<dyn Eng
 fn load_on(path: &Path, threads: usize, ctx: u32, on_card: bool) -> anyhow::Result<Llama> {
     backend()?;
     let params = || -> anyhow::Result<_> {
-        if !on_card { return Ok(LlamaModelParams::default().with_n_gpu_layers(0)) }
+        // (no device at all: a Mac's graphics part would otherwise still help itself to some of the work)
+        if !on_card { return Ok(LlamaModelParams::default().with_devices(&[])?.with_n_gpu_layers(0)) }
         let card = card::device().context("llama.cpp doesn't see the card")?;
         Ok(LlamaModelParams::default().with_devices(&[card])?.with_n_gpu_layers(999))
     };

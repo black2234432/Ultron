@@ -127,9 +127,9 @@ fn count(report: &str) -> usize {
 
 /// What a program says, within 10 seconds. None: it isn't on this PC, or it is too slow.
 fn tool(dir: &std::path::Path, name: &str, args: &[&str]) -> Option<String> {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let out = std::fs::File::create(dir.join("said")).ok()?;
-    let mut c = Command::new(name);
+    let mut c = crate::platform::command(name);
     c.args(args).current_dir(dir).stdin(Stdio::null()).stdout(out.try_clone().ok()?).stderr(out);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // no black window

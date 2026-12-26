@@ -15,7 +15,7 @@ the same files, so nothing is lost when you move over:
 
 | Folder | What | Was in Python |
 |---|---|---|
-| `core/` | all the logic, no window: storage, PIN, timers, reminders, objectives, weather, briefing, settings, the command router, the brain's prompts, the deep voice filter and its queue, the ears (when you start and stop talking, the wake word watcher, voice set-up, the voiceprint, the 3 strikes), PC control and volume, web search, Spotify, the phone (Telegram) and Google Calendar, using the PC for you (`hands.rs`: the steps and the safety rules; `hands_win.rs`: UI Automation, mouse, keyboard) and the dashboard's own design (`skin.rs`) | `api.py`, `storage.py`, `prefs.py`, `briefing.py`, `weather.py`, `autostart.py`, `router.py`, `brain.py`, `voice.py`, `listen.py`, `guard.py`, `pc.py`, `websearch.py`, `spotify.py`, `telegram.py`, `gcal.py`, `net.py`, `oauth.py` |
+| `core/` | all the logic, no window: storage, PIN, timers, reminders, objectives, weather, briefing, settings, the command router, the brain's prompts, the deep voice filter and its queue, the ears (when you start and stop talking, the wake word watcher, voice set-up, the voiceprint, the 3 strikes), PC control and volume, web search, Spotify, the phone (Telegram) and Google Calendar, using the PC for you (`hands.rs`: the steps and the safety rules; `hands_win.rs`, `hands_mac.rs`, `hands_linux.rs`: reading the window, mouse, keyboard) and the dashboard's own design (`skin.rs`) | `api.py`, `storage.py`, `prefs.py`, `briefing.py`, `weather.py`, `autostart.py`, `router.py`, `brain.py`, `voice.py`, `listen.py`, `guard.py`, `pc.py`, `websearch.py`, `spotify.py`, `telegram.py`, `gcal.py`, `net.py`, `oauth.py` |
 | `brain/` | runs the model file with llama.cpp (built into `ultron.exe`, no DLL) | `llama-cpp-python` |
 | `voice/` | the Piper voices: espeak-ng (phonemes) and ONNX Runtime (the voice model), both built into `ultron.exe`, and the speakers; the ears' models on the same ONNX Runtime: Whisper, the "Ultron" keyword spotter and voice ID; the microphone | `piper-tts`, `sounddevice`, `faster-whisper`, `sherpa-onnx` |
 | `app/` | the window (Tauri, WebView2 like before), top bar ↔ dashboard, Ctrl+Space, one Ultron at a time | `main.py`, `instance.py` |
@@ -289,6 +289,26 @@ summaries follow the same order. The dashboard's AI window shows each AI's state
 - A habit is one action (timer, music, app, weather…) seen 3 days within a narrow window, counted from the first activity of the day or by the clock.
 - `cargo test -p ultron-core --test learn` runs it all with a pretend model and internet; add `-- --ignored` to read the real guides.
 
+## Windows, Mac and Linux
+
+Everything that asks the system for something goes through one place; the rest of the code is the same on the three.
+
+| What | Windows | Mac | Linux |
+|---|---|---|---|
+| where his files are, message windows, opening things (`platform.rs`) | next to `ultron.exe` | `~/Library/Application Support/Ultron`, `osascript` | `~/.local/share/Ultron`, `zenity` or `kdialog` |
+| volume, media keys, lock, screenshots, closing apps (`pc.rs`) | Core Audio, `SendInput` | `mac.rs`: Core Audio, `CGEvent`, `screencapture` | `linux.rs`: `wpctl` or `pactl`, MPRIS, `loginctl`, X11 or the desktop's portal (`portal.rs`) |
+| using the PC (`hands.rs`) | `hands_win.rs`: UI Automation | `hands_mac.rs`: Accessibility | `hands_linux.rs`: AT-SPI, then XTest (X11) or the portal (Wayland) |
+| camera (`camera.rs`) | Media Foundation | `camera_mac.rs`: AVFoundation | Video4Linux |
+| start with the computer (`autostart.rs`) | Startup folder | LaunchAgent | `~/.config/autostart` |
+| crashes and freezes (`failsafe.rs`) | exception filter, hung-window test | signals, a heartbeat file | the same as the Mac |
+| the brain on the graphics card | Vulkan | Metal (always built in) | Vulkan |
+| the window | WebView2 | WebKit | WebKitGTK |
+| the app list | `config/apps.yaml` | `config/apps-mac.yaml` | `config/apps-linux.yaml` |
+
+`ultron --check-hands <program>` writes in a text program that is open in front (it saves nothing) to see that using the PC works.
+The packages (`.dmg`, `.deb`, `.rpm`, `.AppImage`) are made by Tauri's packager from `app/tauri.macos.conf.json`, `app/tauri.linux.conf.json` and
+`app/Info.plist`; `.github/workflows/mac-linux.yml` builds them, installs them on real machines and tries the installed Ultron.
+
 ## Try it
 
 **Without building anything:** every push builds `ultron.exe` on GitHub's Windows machines. Open the repository's
@@ -305,6 +325,9 @@ cd ultron-rs
 cargo test --workspace
 cargo build --release -p ultron
 ```
+
+On Linux, first: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libasound2-dev cmake clang glslc libvulkan-dev spirv-headers`, and add `--features card`
+to the last line for the graphics card. On an Intel Mac, ONNX Runtime has to be given (see `mac-linux.yml`).
 
 The first line is needed once: the dashboard is built for WebAssembly (the browser engine inside the window).
 
