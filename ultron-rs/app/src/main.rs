@@ -403,6 +403,7 @@ async fn call(app: AppHandle, state: tauri::State<'_, State>, method: String, ar
 /// Linux: before any thread starts, and before the window's own libraries read these.
 #[cfg(target_os = "linux")]
 fn prepare_linux() {
+    ultron_brain::card::reserve();
     let has = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
     // SAFETY: the first lines of main: nothing else runs yet
     unsafe {
@@ -410,6 +411,9 @@ fn prepare_linux() {
         if has("DISPLAY") && !has("GDK_BACKEND") { std::env::set_var("GDK_BACKEND", "x11") }
         // NVIDIA's driver shows WebKit's window empty with this way of drawing
         if Path::new("/proc/driver/nvidia").exists() && !has("WEBKIT_DISABLE_DMABUF_RENDERER") { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") }
+        // no graphics chip: the web view imitates one, and the window stays black for seconds; drawing with the processor doesn't
+        let chip = std::fs::read_dir("/dev/dri").is_ok_and(|d| d.flatten().any(|f| f.file_name().to_string_lossy().starts_with("renderD")));
+        if !chip && !has("WEBKIT_SKIA_ENABLE_CPU_RENDERING") { std::env::set_var("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "1") }
     }
 }
 

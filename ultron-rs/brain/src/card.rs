@@ -64,7 +64,7 @@ fn fits(model: &Path, gb: f64) -> bool {
 fn try_apart(model: &Path, threads: usize, ctx: u32) -> Option<(f64, f64)> {
     let out = model.with_extension("trying");
     let _ = std::fs::remove_file(&out);
-    let mut child = std::process::Command::new(std::env::current_exe().ok()?).arg("--try-card").arg(model).arg(threads.to_string()).arg(ctx.to_string()).spawn().ok()?;
+    let mut child = std::process::Command::new(std::env::current_exe().ok()?).env_remove("GGML_DISABLE_VULKAN").arg("--try-card").arg(model).arg(threads.to_string()).arg(ctx.to_string()).spawn().ok()?;
     let start = Instant::now();
     let done = loop {
         match child.try_wait() {
@@ -112,7 +112,27 @@ pub fn switch(on: bool) {
             unsafe { _putenv_s(c"GGML_DISABLE_VULKAN".as_ptr(), c"1".as_ptr()) };
         }
         #[cfg(not(windows))]
-        std::env::set_var("GGML_DISABLE_VULKAN", "1");
+        match PLACE.load(Ordering::Acquire) {
+            p if p.is_null() => std::env::set_var("GGML_DISABLE_VULKAN", "1"),
+            // SAFETY: `reserve`'s string, which lives for ever; whoever reads it meanwhile sees the old name or the new one
+            p => unsafe { std::sync::atomic::AtomicU8::from_ptr(p).store(b'G', Ordering::Release) },
+        }
+    }
+}
+
+#[cfg(not(windows))]
+static PLACE: std::sync::atomic::AtomicPtr<u8> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+/// The first thing the program does: a place for the variable that `switch` may need later. To add one while other threads run makes the
+/// C library move the whole list and give the old one back, and whoever reads a variable at that moment crashes. (With another first
+/// letter it says nothing to anybody.)
+pub fn reserve() {
+    #[cfg(not(windows))]
+    if cfg!(feature = "card") && std::env::var_os("GGML_DISABLE_VULKAN").is_none() {
+        extern "C" { fn putenv(line: *mut std::ffi::c_char) -> i32; }
+        let line = Box::leak(Box::new(*b"-GML_DISABLE_VULKAN=1\0")).as_mut_ptr();
+        // SAFETY: a C string that lives for ever and stays the list's own; nothing else runs yet
+        if unsafe { putenv(line.cast()) } == 0 { PLACE.store(line, Ordering::Release) }
     }
 }
 
@@ -134,6 +154,20 @@ pub fn answering(notes: &Path, now: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(all(unix, feature = "card"))]
+    fn vulkan_is_switched_off_without_moving_the_list_of_variables() {
+        extern "C" { static environ: *const *const std::ffi::c_char; }
+        if std::env::var_os("GGML_DISABLE_VULKAN").is_some() { return }
+        reserve();
+        assert!(std::env::var_os("GGML_DISABLE_VULKAN").is_none());
+        // SAFETY: only the address is looked at
+        let before = unsafe { environ };
+        switch(false);
+        assert_eq!(std::env::var("GGML_DISABLE_VULKAN").as_deref(), Ok("1"));
+        assert_eq!(before, unsafe { environ });
+    }
 
     #[test]
     fn only_a_card_that_is_quicker_and_works() {

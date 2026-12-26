@@ -190,6 +190,8 @@ jobs:
           grep -q 'dashboard loaded and talking to Ultron' window.txt || exit 1
           grep -qE 'after closing the dashboard: mode bar, .*size 360x56, visible true, minimized false' window.txt || exit 1
           grep -q _ABOVE state.txt || exit 1
+          light=$(convert shots/dashboard.png -format '%[fx:int(mean*10000)]' info:); echo "light on the dashboard: $light"
+          [ "$light" -gt 100 ] || exit 1   # not a black window
           grep -q 'still running' window.txt && exit 1
           rm -f "$HOME_OF/data/ultron.log"
           "$EXE" & p=$!

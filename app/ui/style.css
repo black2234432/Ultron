@@ -328,6 +328,8 @@ footer span { display: inline-flex; align-items: center; gap: 8px; overflow: hid
 #lock { position: fixed; inset: 0; display: none; place-items: center; z-index: 50;
   background: rgba(4,0,0,.55); backdrop-filter: blur(26px) saturate(140%); -webkit-backdrop-filter: blur(26px) saturate(140%); }
 body.locked #lock { display: grid; }
+/* nothing of the dashboard behind the lock: a blur alone hides nothing where the web view doesn't draw it */
+body.locked #dash > :not(.bg), body.locked #dash > :not(.bg) * { visibility: hidden !important; }
 .lock-card { width: min(520px, 92vw); padding: 40px 40px 34px; text-align: center; border-radius: 34px;
   background: linear-gradient(150deg, rgba(255,255,255,.09), rgba(255,255,255,.02) 45%, rgba(255,30,30,.06)); animation: dashIn .45s var(--ease); }
 .lock-icon { width: 96px; height: 96px; margin: 0 auto 22px; border-radius: 50%; display: grid; place-items: center; color: var(--red);
