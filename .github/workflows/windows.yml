@@ -425,18 +425,18 @@ jobs:
           # an update while he runs: found without being told where, closed, replaced, started again
           $old = Get-Process ultron | Where-Object { $_.Path -eq "$dir\ultron.exe" }
           if (-not $old) { Write-Output "Ultron isn't running"; exit 1 }
-          Set-Content "$dir\vcomp140.dll" 'an old file'
+          Set-Content "$dir\concrt140.dll" 'an old file' # (not one he uses while he runs)
           Remove-Item $log
           Ran $setup '--yes'
           if (-not $old.HasExited) { Write-Output "the old Ultron is still there"; exit 1 }
-          if (-not (Same package\vcomp140.dll "$dir\vcomp140.dll")) { Write-Output "an old file wasn't replaced"; exit 1 }
+          if (-not (Same package\concrt140.dll "$dir\concrt140.dll")) { Write-Output "an old file wasn't replaced"; exit 1 }
           if (-not (Ready)) { Write-Output "Ultron didn't start after the update"; Get-Content $log; exit 1 }
           if (-not (Mine)) { Write-Output "the update touched the owner's files"; exit 1 }
           Write-Output "updated and started, the owner's files are the same"
           # uninstall: the program goes, the owner's files stay
           Ran "$dir\ultron.exe" '--uninstall --yes'
-          Start-Sleep 3
-          if ((Test-Path "$dir\ultron.exe") -or (Test-Path $link) -or (Test-Path $app)) { Write-Output "something is left"; Get-ChildItem $dir; exit 1 }
+          foreach ($i in 1..15) { if (Test-Path "$dir\.removed") { Start-Sleep 1 } }
+          if ((Test-Path "$dir\ultron.exe") -or (Test-Path "$dir\.removed") -or (Test-Path $link) -or (Test-Path $app)) { Write-Output "something is left"; Get-ChildItem $dir; exit 1 }
           if (-not (Mine)) { Write-Output "uninstalling touched the owner's files"; exit 1 }
           Write-Output "uninstalled, the owner's files are still there"
       - uses: actions/upload-artifact@v4

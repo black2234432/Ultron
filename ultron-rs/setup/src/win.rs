@@ -191,13 +191,22 @@ pub fn uninstall(dir: &Path, quiet: bool) {
     for at in shortcuts().into_iter().flatten().chain(folder(&FOLDERID_Startup).map(|d| d.join("Ultron.vbs"))) {
         let _ = std::fs::remove_file(at);
     }
-    let done = remove(dir, &own_files(dir), everything, &std::env::temp_dir().join("ultron-removed"));
+    let done = remove(dir, &own_files(dir), everything);
     unsafe { let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(APP)); }
-    if quiet { return }
-    match done {
-        Ok(()) => tell(&t("Ultron is removed, sir.", "Ultron est retiré, monsieur.")),
+    let left = matches!(done, Ok(true));
+    if !quiet { match done {
+        Ok(_) => tell(&t("Ultron is removed, sir.", "Ultron est retiré, monsieur.")),
         Err(e) => sorry(&t(&format!("Some files are still there ({e}). You can delete the folder yourself:\n{at}"),
                            &format!("Il reste des fichiers ({e}). Vous pouvez supprimer le dossier vous-même :\n{at}"))),
-    }
+    } }
+    if left { delete_after(dir) }
 }
 
+
+/// This very program waits in `REMOVED`: Windows' own command window deletes it, and the folder if it is empty, once it has closed.
+fn delete_after(dir: &Path) {
+    use std::os::windows::process::CommandExt;
+    const NO_WINDOW: u32 = 0x0800_0000;
+    let _ = std::process::Command::new("cmd").env("ULTRON_DIR", dir).current_dir(std::env::temp_dir()).creation_flags(NO_WINDOW)
+        .raw_arg(format!(r#"/d /c "for /l %i in (1,1,60) do if exist "%ULTRON_DIR%\{REMOVED}" (ping -n 2 127.0.0.1 >nul & rd /s /q "%ULTRON_DIR%\{REMOVED}" 2>nul) & rd "%ULTRON_DIR%" 2>nul""#)).spawn();
+}

@@ -105,24 +105,30 @@ pub fn look(places: &[(PathBuf, usize)]) -> Option<PathBuf> {
     best.map(|b| b.1)
 }
 
+/// Where files that are still in use wait to be deleted.
+pub const REMOVED: &str = ".removed";
+
 /// Removes Ultron's own files. `everything`: the owner's too (he said so); other things in the folder always stay.
-/// Files that are in use go to `aside`, where Windows cleans up.
-pub fn remove(dir: &Path, names: &[String], everything: bool, aside: &Path) -> std::io::Result<()> {
+/// Files that are in use (ultron.exe removes himself) go to `REMOVED`, in the same folder: a running program can't change disks.
+/// True: something is there, to delete once he has closed.
+pub fn remove(dir: &Path, names: &[String], everything: bool) -> std::io::Result<bool> {
     if everything && dir.join("config").join("settings.yaml").is_file() {
         for d in OWNERS {
             let d = dir.join(d);
             if d.is_dir() { std::fs::remove_dir_all(d)?; }
         }
     }
-    std::fs::create_dir_all(aside)?;
+    let mut left = false;
     for name in names {
         let f = dir.join(name);
         if f.is_file() && std::fs::remove_file(&f).is_err() {
-            std::fs::rename(&f, aside.join(format!("{name}.{}", std::process::id())))?;
+            std::fs::create_dir_all(dir.join(REMOVED))?;
+            std::fs::rename(&f, dir.join(REMOVED).join(name))?;
+            left = true;
         }
     }
     let _ = std::fs::remove_dir(dir); // only if nothing is left in it
-    Ok(())
+    Ok(left)
 }
 
 /// Ultron's own files in his folder, for `remove`: ultron.exe and Microsoft's runtime files that came with him.
@@ -199,22 +205,22 @@ mod tests {
     #[test]
     fn removing_him() {
         let d = tempfile::tempdir().unwrap();
-        let (home, aside) = (d.path().join("Ultron"), d.path().join("aside"));
+        let home = d.path().join("Ultron");
         let fill = || {
             place(&home, &[(EXE, b"one"), ("vcomp140.dll", b"a")]).unwrap();
             for f in OWNERS { std::fs::create_dir_all(home.join(f)).unwrap(); }
             std::fs::write(home.join("config/settings.yaml"), "x").unwrap();
         };
         fill();
-        remove(&home, &own_files(&home), false, &aside).unwrap();
+        remove(&home, &own_files(&home), false).unwrap();
         assert!(!home.join(EXE).exists() && !home.join("vcomp140.dll").exists() && home.join("data").is_dir() && home.join("config/settings.yaml").is_file());
         fill();
         std::fs::write(home.join("holiday.jpg"), "not Ultron's").unwrap();
-        remove(&home, &own_files(&home), true, &aside).unwrap();
+        remove(&home, &own_files(&home), true).unwrap();
         assert_eq!(std::fs::read_dir(&home).unwrap().count(), 1, "what isn't his stays");
         std::fs::remove_file(home.join("holiday.jpg")).unwrap();
         fill();
-        remove(&home, &own_files(&home), true, &aside).unwrap();
+        remove(&home, &own_files(&home), true).unwrap();
         assert!(!home.exists());
     }
 }
