@@ -125,7 +125,14 @@ jobs:
           Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$v\Bin"
       - name: Build ultron.exe (release)
         timeout-minutes: 45
-        run: cargo build --release -p ultron --features card
+        env:
+          CMAKE_GENERATOR: Ninja # Visual Studio's own build runs the steps of llama.cpp's Vulkan part out of order
+        run: |
+          # Ninja needs Microsoft's compiler in the environment
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object { if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] } }
+          ninja --version
+          cargo build --release -p ultron --features card
       # the spec detector on GitHub's machine: what it has and the brain it would pick (data\specs-check.txt)
       - name: The spec detector (release)
         timeout-minutes: 3

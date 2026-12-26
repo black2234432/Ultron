@@ -102,7 +102,7 @@ pub fn card_says(model: &Path) -> String {
     match (v["use"].as_bool(), v["card_seconds"].as_f64(), v["processor_seconds"].as_f64()) {
         _ if !vulkan() => "not used: its driver has no Vulkan (update it)".into(),
         (Some(true), Some(c), Some(p)) => format!("my brain runs on it, {:.1} times quicker than on the processor", p / c.max(0.01)),
-        (Some(false), Some(c), Some(p)) => format!("tried, but the processor is about as quick ({p:.1} s, the card {c:.1} s)"),
+        (Some(false), Some(c), Some(p)) => format!("tried, but the processor stays the better one ({p:.1} s, the card {c:.1} s)"),
         (Some(false), ..) => "tried, but it didn't work with my brain: I use the processor".into(),
         _ => "not used by this brain".into(),
     }

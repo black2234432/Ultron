@@ -366,9 +366,10 @@ pub fn system_info() -> String {
 pub fn check(path: &Path, threads: usize, ctx: u32, say: &mut dyn FnMut(&str)) -> anyhow::Result<()> {
     say(&format!("model:   {}", path.display()));
     say(&format!("threads: {threads}, context: {ctx}"));
-    say(&format!("cpu:     {}", system_info()));
     let t = Instant::now();
     let mut engine = load(path, threads, ctx)?;
+    // only now: asking llama.cpp anything before `load` has chosen would make it look for a graphics card
+    say(&format!("cpu:     {}", system_info()));
     say(&format!("loaded in {:.1}s", t.elapsed().as_secs_f32()));
     say(&match ultron_core::specs::card() {
         Some(c) => format!("card:    {} ({:.1} GB): {}", c.name, c.gb, ultron_core::specs::card_says(path)),
