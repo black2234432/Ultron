@@ -83,7 +83,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 body.mode-bar #bar { display: flex; }
 body.mode-bar #dash, body.mode-bar #lock { display: none !important; }
 /* his face: drawn by ui/src/face.rs */
-#face { width: 50px; height: 50px; flex: none; margin: 0 -2px 0 -10px; }
+#face { width: 54px; height: 54px; flex: none; margin: 0 -4px 0 -10px; }
 .bar-name { font-weight: 650; letter-spacing: .34em; font-size: 13px; color: var(--red-hi); text-shadow: 0 0 10px rgba(255,0,0,.5); }
 .bar-sep { width: 1px; height: 18px; background: rgba(255,255,255,.14); }
 .bar-time { font-size: 13px; color: var(--text-2); letter-spacing: .08em; }

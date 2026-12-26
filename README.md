@@ -29,7 +29,18 @@ Ultron runs only once: if it already started with Windows, double-clicking `ultr
 | 🔒 button or type "lock" | Locks Ultron; your PIN unlocks it |
 | `Esc` while Ultron talks, click the orb, or type "stop" / "tais-toi" | Ultron stops talking |
 
-**His face.** The small bar shows Ultron's face. While he works on something long (a video, a picture, a 3D model, a download, your PC), he frowns, his eyes follow the work, a ring turns around him, and the bar says what he is doing and for how long. He also looks around while he waits, moves his mouth when he talks, raises his eyebrows when he needs your yes, and sleeps when he is locked. With "reduce motion" on in Windows, the face stays still.
+**His avatar.** With the dashboard closed, the small bar shows Ultron as a soft little thing with two eyes, and another one for each thing he does. One melts into the next, in the colour of your dashboard:
+
+| He is | |
+|---|---|
+| waiting / nothing for two minutes / locked | a ghost / a sleeping cat / a sleeping shield |
+| listening / thinking / talking | a bunny / a brain / a speech bubble that moves its mouth |
+| searching the web / using your PC / needs your yes | a magnifier / a controller / a question mark |
+| making a video / a picture / a 3D model | a camera / a palette / an egg |
+| in his 3D library / in Blender / changing the dashboard | a book / a rocket / a paint brush |
+| downloading / learning / finished | a cloud / a sprout / a happy star |
+
+During a long job the bar also says what it is and for how long. With "reduce motion" on in Windows, the avatar stays still. The shapes and movements come from [Open Bot Avatar](https://github.com/dominikscholz/open-bot-avatar) by Dominik Scholz ([MIT](docs/licenses/open-bot-avatar.txt)); drawing them is Ultron's own Rust.
 
 ### Things you can type (French or English)
 

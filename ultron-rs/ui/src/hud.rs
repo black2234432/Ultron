@@ -18,7 +18,12 @@ pub fn set_colour(c: [u8; 3]) {
     COLOUR.set(c);
 }
 
-pub fn rgba(a: f64) -> String {
+/// The dashboard's main colour.
+pub fn colour() -> [u8; 3] {
+    COLOUR.get()
+}
+
+fn rgba(a: f64) -> String {
     rgba_of(a, COLOUR.get())
 }
 
