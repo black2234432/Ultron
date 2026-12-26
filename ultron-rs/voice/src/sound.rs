@@ -80,7 +80,7 @@ fn even(w: &mut [f32]) {
     let loud = (w.iter().map(|v| v * v).sum::<f32>() / w.len() as f32).sqrt();
     // silence stays silence
     let by = if loud > 1e-3 { (0.12 / loud).min(0.95 / top).min(8.0) } else { 1.0 };
-    let (n, fade) = (w.len(), (RATE as usize / 5).min(w.len() / 4).max(1));
+    let (n, fade) = (w.len(), (RATE as usize / 100).min(w.len() / 4).max(1));
     for (i, v) in w.iter_mut().enumerate() {
         *v *= by * (i.min(n - 1 - i) as f32 / fade as f32).min(1.0);
     }
