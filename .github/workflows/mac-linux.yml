@@ -115,7 +115,15 @@ jobs:
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/cli" "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/${{ matrix.cli }}"
           if [ "$RUNNER_OS" = macOS ]; then unzip -q "$RUNNER_TEMP/cli" -d "$RUNNER_TEMP/tauri"; else tar -xzf "$RUNNER_TEMP/cli" -C "$RUNNER_TEMP/tauri"; card="--features card"; fi
           chmod +x "$RUNNER_TEMP/tauri/cargo-tauri"
-          PATH="$RUNNER_TEMP/tauri:$PATH" cargo tauri build $card ${MORE:-}
+          # (GitHub's Macs sometimes keep the installer's disk image busy: then only that part is done again)
+          for try in 1 2 3; do
+            code=0; PATH="$RUNNER_TEMP/tauri:$PATH" cargo tauri build $card ${MORE:-} > "$RUNNER_TEMP/build.log" 2>&1 || code=$?
+            cat "$RUNNER_TEMP/build.log"
+            [ $code = 0 ] && break
+            if [ $try = 3 ] || ! grep -q 'Resource busy' "$RUNNER_TEMP/build.log"; then exit $code; fi
+            sleep 20; for d in $(grep -o 'eject "disk[0-9]*"' "$RUNNER_TEMP/build.log" | grep -o 'disk[0-9]*' | sort -u); do hdiutil detach "$d" -force || true; done
+            rm -f ../target/release/bundle/*/rw.*.dmg
+          done
           find ../target/release/bundle -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' \) -exec ls -la {} \;
       # installed the way the owner does it; from here on, only the installed Ultron is used
       - name: Install
