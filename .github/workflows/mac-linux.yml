@@ -185,7 +185,7 @@ jobs:
           pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=test
           shot() { import -window root "shots/$1.png"; }
           "$EXE" --check-window > window.txt & p=$!
-          sleep 7; shot dashboard; sleep 7; shot bar; xprop -name Ultron _NET_WM_STATE | tee state.txt; wait $p; ended=$?; cat window.txt
+          sleep 7; shot dashboard; sleep 9; shot bar; xprop -name Ultron _NET_WM_STATE | tee state.txt; wait $p; ended=$?; cat window.txt
           [ $ended = 0 ] || { echo "it ended with $ended"; exit 1; }
           grep -q 'dashboard loaded and talking to Ultron' window.txt || exit 1
           grep -qE 'after closing the dashboard: mode bar, .*size 360x56, visible true, minimized false' window.txt || exit 1
@@ -216,8 +216,10 @@ jobs:
           set +e -x
           log="$HOME_OF/data/ultron.log"
           shot() { screencapture -x "shots/$1.png"; }
+          defaults write -g NSAutomaticSpellingCorrectionEnabled -bool true   # as on a new Mac: it corrects what he types
           "$EXE" --check-window > window.txt & p=$!
-          sleep 7; shot dashboard; sleep 7; shot bar; wait $p; ended=$?; cat window.txt
+          for i in $(seq 60); do grep -q 'dashboard loaded' window.txt && break; sleep 0.5; done   # (a slow Mac takes 9 seconds)
+          sleep 1; shot dashboard; sleep 7; shot bar; wait $p; ended=$?; cat window.txt
           [ $ended = 0 ] || { echo "it ended with $ended"; exit 1; }
           grep -q 'dashboard loaded and talking to Ultron' window.txt || exit 1
           grep -qE 'after closing the dashboard: mode bar, .*visible true, minimized false' window.txt || exit 1

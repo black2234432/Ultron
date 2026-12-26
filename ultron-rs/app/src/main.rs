@@ -227,6 +227,7 @@ fn check_window(app: AppHandle, core: Arc<Ultron>, file: PathBuf) {
         say(format!("  the web view started and began loading the page at {page:.0} ms, page read at {read:.0} ms, dashboard running at {ran:.0} ms"));
     }
     say(format!("dashboard: {}", describe(&app, &core)));
+    wait(3); // (time for a picture of it)
     if let Some(w) = window(&app) {
         let _ = w.close();
     }

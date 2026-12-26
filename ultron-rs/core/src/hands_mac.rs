@@ -7,7 +7,7 @@ use crate::platform::Dialog;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
 use objc2_application_services::{AXError, AXUIElement, AXValue, AXValueType};
-use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerPID, CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation, CGEventType,
     CGMouseButton, CGRectMakeWithDictionaryRepresentation, CGScrollEventUnit, CGWindowListCopyWindowInfo, CGWindowListOption,
@@ -92,6 +92,40 @@ fn act(e: &AXUIElement, what: &str) -> bool {
 }
 fn set(e: &AXUIElement, what: &str, v: bool) -> bool {
     unsafe { e.set_attribute_value(&CFString::from_str(what), CFBoolean::new(v)) == AXError::Success }
+}
+/// The marked part of a field's text, or where its cursor is (start, length), in UTF-16 units.
+fn marked(e: &AXUIElement) -> Option<(usize, usize)> {
+    let mut r = CFRange { location: 0, length: 0 };
+    let v = get(e, "AXSelectedTextRange")?.downcast::<AXValue>().ok()?;
+    // SAFETY: read into the type it says it is
+    let ok = unsafe { v.value(AXValueType::CFRange, NonNull::from(&mut r).cast()) };
+    ok.then_some((usize::try_from(r.location).ok()?, usize::try_from(r.length).ok()?))
+}
+/// What the field has between two places, if that isn't `words` but looks like them changed: macOS corrects what is typed
+/// ("Ultron" becomes "Ultra"), and so do some programs. Anything of another length isn't ours to touch.
+fn changed(all: &str, from: usize, to: usize, words: &str) -> Option<String> {
+    let units: Vec<u16> = all.encode_utf16().collect();
+    let got = String::from_utf16_lossy(units.get(from..to)?);
+    let long = words.encode_utf16().count();
+    (!got.is_empty() && got != words && (to - from).abs_diff(long) <= 8.max(long / 4)).then_some(got)
+}
+/// Puts back the words that were just typed from `from` up to the cursor, if they were changed on the way.
+fn put_back(field: &AXUIElement, from: usize, words: &str) {
+    for _ in 0..2 {
+        sleep(250); // the correction comes a moment later
+        let Some((to, 0)) = marked(field) else { return };
+        if text(field, "AXValue").and_then(|all| changed(&all, from, to, words)).is_none() { return }
+        let mut r = CFRange { location: from as _, length: (to - from) as _ };
+        // SAFETY: each value is of the type it says it is, and outlives the call
+        let ok = unsafe {
+            AXValue::new(AXValueType::CFRange, NonNull::from(&mut r).cast())
+                .is_some_and(|v| field.set_attribute_value(&CFString::from_str("AXSelectedTextRange"), &v) == AXError::Success)
+                && marked(field) == Some((from, to - from))
+                && field.set_attribute_value(&CFString::from_str("AXSelectedText"), &CFString::from_str(words)) == AXError::Success
+        };
+        eprintln!("[hands] the Mac had changed what I wrote: {}", if ok { "put back" } else { "it doesn't let me put it back" });
+        if !ok { return }
+    }
 }
 /// What an item is called: by its title, else its description, else (texts) what it says.
 fn name_of(e: &AXUIElement, role: &str) -> String {
@@ -341,10 +375,12 @@ impl Screen for Desk {
         let (pid, _) = *self.window.as_ref().ok_or("look first")?;
         // the field that really has the cursor is what counts, whatever the list said
         let app = unsafe { AXUIElement::new_application(pid) };
-        if one(&app, "AXFocusedUIElement").and_then(|f| text(&f, "AXSubrole")).as_deref() == Some("AXSecureTextField") {
+        let field = one(&app, "AXFocusedUIElement");
+        if field.as_ref().and_then(|f| text(f, "AXSubrole")).as_deref() == Some("AXSecureTextField") {
             return Err("not allowed: this is a password field".into());
         }
         if replace { self.keys(&[0x5B, b'A'])? }
+        let from = field.as_ref().and_then(|f| marked(f)).map(|m| m.0);
         for (i, line) in words.split('\n').enumerate() {
             if i > 0 {
                 key(36, true, 0)?;
@@ -365,6 +401,7 @@ impl Screen for Desk {
                 }
             }
         }
+        if let (Some(f), Some(from), true) = (&field, from, Self::has_keys() == pid) { put_back(f, from, words) }
         Ok(())
     }
 
@@ -409,6 +446,18 @@ impl Screen for Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_his_own_words_are_put_back() {
+        let was = |all: &str, from, to, words: &str| changed(all, from, to, words);
+        assert_eq!(was("Hello, it's Ultra.", 0, 18, "Hello, it's Ultron.").as_deref(), Some("Hello, it's Ultra."));
+        assert_eq!(was("Hello, it's Ultron.", 0, 19, "Hello, it's Ultron."), None);
+        // after the owner's own text, accents counted as the Mac counts them
+        assert_eq!(was("Été 🙂 the end", 7, 10, "teh").as_deref(), Some("the"));
+        // sent already (an empty field), the cursor elsewhere, or much more than he wrote
+        assert_eq!(was("", 0, 0, "Hello"), None);
+        assert_eq!(was("Hello", 3, 9, "Hello"), None);
+        assert_eq!(was(&"x".repeat(60), 0, 60, "Hello"), None);
+    }
     #[test]
     fn english_places() {
         let at = |c: u8| ENGLISH.iter().position(|x| *x == c);

@@ -175,7 +175,9 @@ pub fn try_out(program: &str, say: &mut dyn FnMut(&str)) -> Result<(), String> {
     for i in view.items.iter().take(12) { say(&format!("  {} \"{}\"", i.role, i.name)) }
     if !view.app.contains(program) && !view.title.to_lowercase().contains(program) { return Err(format!("{program} isn't in front")) }
     let field = |v: &View| v.items.iter().position(|i| i.role == "document" || i.role == "edit").ok_or("no place to write");
-    for (text, replace) in [("Hello, it's Ultron.", false), ("Été à Noël: 100 % (ça marche) @home", true)] {
+    for (text, replace) in [("Hello, it's Ultron.", false), ("Été à Noël: 100 % (ça marche) @home", true),
+        // words that a Mac likes to correct
+        ("I dont know Ultron, teh end. Recieve it.", true)] {
         let n = field(&view)?;
         s.type_text(Some(n), text, replace)?;
         s.settle(700);

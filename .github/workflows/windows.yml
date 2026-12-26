@@ -254,7 +254,7 @@ jobs:
           $fresh = Join-Path $env:RUNNER_TEMP 'fresh-ultron'
           $p = Start-Process -PassThru -NoNewWindow -FilePath (Join-Path $fresh 'ultron.exe') -ArgumentList '--check-window'
           Start-Sleep 7; Shot 'dashboard'
-          Start-Sleep 7; Shot 'bar'
+          Start-Sleep 9; Shot 'bar'
           $done = $p.WaitForExit(60000)
           Get-Content $fresh\data\window-check.txt
           if (-not $done) { Stop-Process -Id $p.Id -Force; Write-Output "Ultron didn't quit when the bar was closed"; exit 1 }
