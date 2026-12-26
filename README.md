@@ -247,10 +247,6 @@ well, and the .glb file that is saved doesn't move (the .blend file does). Movin
 
 | Model | Job | Licence |
 |---|---|---|
-| [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (animevideov3) | makes pictures and videos twice as large and sharp | BSD-3-Clause |
-| [RIFE](https://huggingface.co/TensorForger/RIFE-safetensors) | 24 frames a second instead of 8 | MIT |
-| [MeanAudio-S](https://huggingface.co/AndreasXi/MeanAudio) | the sound, in one step (with its decoder and BigVGAN, MIT) | MIT |
-| [FLAN-T5 Large](https://huggingface.co/Felladrin/gguf-flan-t5-large) (Google) | reads the words for the sound | Apache-2.0 |
 | [SDXS-512 DreamShaper](https://huggingface.co/skillsafeai/sdxs-512-dreamshaper-onnx-webgpu) | draws the thing from words | OpenRAIL++ (forbids harmful uses) |
 | [U2-Net small](https://huggingface.co/nfa04/u2netp-onnx) | cuts it out of its background | Apache 2.0 |
 | [TripoSR](https://huggingface.co/fernandotonon/QtMeshEditor-triposr-onnx) | works out the 3D shape and colours | MIT |
@@ -316,6 +312,11 @@ Every model with the words you used, and every photo you give him (for a model, 
 | [Hyper-SD](https://huggingface.co/ByteDance/Hyper-SD) (ByteDance) | makes it draw in 4 steps instead of 25 | see its page |
 | [AnimateDiff-Lightning](https://huggingface.co/ByteDance/AnimateDiff-Lightning) (ByteDance) | the movement, in 1 or 2 steps | CreativeML OpenRAIL-M |
 | [SDXS-512 DreamShaper](https://huggingface.co/skillsafeai/sdxs-512-dreamshaper-onnx-webgpu) | its reader of words and its decoder, shared with the 3D sculptor | OpenRAIL++ |
+| [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (animevideov3) | makes pictures and videos twice as large and sharp | BSD-3-Clause |
+| [RIFE](https://huggingface.co/TensorForger/RIFE-safetensors) | 24 frames a second instead of 8 | MIT |
+| [MeanAudio-S](https://huggingface.co/AndreasXi/MeanAudio) | the sound, in one step (with its decoder and BigVGAN, MIT) | MIT |
+| [FLAN-T5 Large](https://huggingface.co/Felladrin/gguf-flan-t5-large) (Google) | reads the words for the sound | Apache-2.0 |
+| [rusty_h264](https://crates.io/crates/rusty_h264), [oxideav-aac](https://crates.io/crates/oxideav-aac), [gif](https://crates.io/crates/gif) | write the MP4 and GIF files (Rust) | BSD-2-Clause, MIT, MIT/Apache-2.0 |
 
 **What was trained.** The picture model was trained for 150 steps on requests from
 [open-image-preferences](https://huggingface.co/datasets/data-is-better-together/open-image-preferences-v1) (Apache-2.0),
