@@ -181,9 +181,10 @@ The coding exam: 65 tasks in Rust, Python, JavaScript, C, C++, SQL and HTML, whe
 | Ultron before (usual brain, chat instructions) | 16 | 10 | 26 |
 | Usual brain, new coding instructions | 20 | 14 | 34 |
 | Qwen2.5-Coder 3B, a brain made only for code | 26 | 18 | 44 |
-| **Coding brain (Gemma 4 E2B)** | **32** | **20** | **52** |
+| Gemma 4 E2B, the older 3.1 GB file | 32 | 20 | 52 |
+| **Coding brain now (Gemma 4 E2B, 2.6 GB, with its helper)** | **31** | **17** | **48** |
 
-This is a brain that already knows how to code, with better instructions and a compiler to correct him; its weights were not trained further. He uses about 4.3 GB of memory while he codes, so close heavy programs on an 8 GB PC.
+The new file does a few tasks fewer than the older one (4 of 65, which can also be luck); it was chosen because it is lighter, quicker, and the same brain does everything, with no waiting while two brains change places. This is a brain that already knows how to code, with better instructions and a compiler to correct him; its weights were not trained further. He uses about 4.3 GB of memory while he codes, so close heavy programs on an 8 GB PC.
 
 ## Training: Ultron learns from your files and your habits
 
