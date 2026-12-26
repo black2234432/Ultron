@@ -207,10 +207,27 @@ mod unix {
         sys.process(p).is_some_and(|p| p.status() != sysinfo::ProcessStatus::Zombie && p.name().to_string_lossy().chars().take(15).collect::<String>() == me)
     }
 
-    pub fn end(pid: u32) -> bool {
+    pub fn end(identifier: &str, pid: u32) -> bool {
         // SAFETY: a signal to a process of the same owner
         let send = |s| unsafe { libc::kill(pid as i32, s) == 0 };
-        send(libc::SIGKILL) && (0..50).any(|_| { std::thread::sleep(Duration::from_millis(100)); !is_ultron(pid) })
+        let gone = send(libc::SIGKILL) && (0..50).any(|_| { std::thread::sleep(Duration::from_millis(100)); !is_ultron(pid) });
+        // Linux: the desktop keeps his name a moment longer, and the next Ultron would still call the one who left
+        #[cfg(target_os = "linux")]
+        if gone { crate::linux::name_is_free(&format!("{identifier}.SingleInstance")); }
+        #[cfg(not(target_os = "linux"))]
+        let _ = identifier;
+        gone
+    }
+
+    /// For the end of the program: what C++ libraries tidy up then goes away under the brain's threads if they still compute, and
+    /// that is a crash. The system takes everything back anyway. Runs last of Ultron's own work, first of theirs.
+    pub fn leave_quietly() {
+        extern "C" fn now() {
+            // SAFETY: ends the process
+            unsafe { libc::_exit(0) }
+        }
+        // SAFETY: a function that lives as long as the program
+        unsafe { libc::atexit(now) };
     }
 }
 
@@ -265,9 +282,18 @@ pub fn other(identifier: &str, wait_ms: u32) -> Other {
 }
 
 /// End a frozen Ultron (only after the owner said yes).
-pub fn end(pid: u32) -> bool {
+pub fn end(identifier: &str, pid: u32) -> bool {
     #[cfg(windows)]
-    return win::end(pid);
+    {
+        let _ = identifier;
+        win::end(pid)
+    }
     #[cfg(unix)]
-    return unix::end(pid);
+    unix::end(identifier, pid)
+}
+
+/// Ultron is closing: end without the C++ libraries' tidying up (Mac and Linux; Windows stops the other threads first by itself).
+pub fn leave_quietly() {
+    #[cfg(unix)]
+    unix::leave_quietly();
 }

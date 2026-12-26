@@ -82,6 +82,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 #bar:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 0 34px rgba(255,0,0,.45); }
 body.mode-bar #bar { display: flex; }
 body.mode-bar #dash, body.mode-bar #lock { display: none !important; }
+/* until the page has started, a window larger than the bar stays empty: no giant bar */
+@media (min-height: 121px) { body.starting #bar { display: none !important; } }
 /* his face: drawn by ui/src/face.rs */
 #face { width: 54px; height: 54px; flex: none; margin: 0 -4px 0 -10px; }
 .bar-name { font-weight: 650; letter-spacing: .34em; font-size: 13px; color: var(--red-hi); text-shadow: 0 0 10px rgba(255,0,0,.5); }

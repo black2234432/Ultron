@@ -91,6 +91,17 @@ pub fn on_top(pid: u32) {
     });
 }
 
+/// Waits (5 s at most) until nobody has this name on the desktop's message bus.
+pub fn name_is_free(name: &str) {
+    let Ok(c) = Connection::session() else { return };
+    for _ in 0..50 {
+        let taken = c.call_method(Some("org.freedesktop.DBus"), "/", Some("org.freedesktop.DBus"), "NameHasOwner", &(name,)).ok()
+            .and_then(|m| m.body().deserialize::<bool>().ok()).unwrap_or(false);
+        if !taken { return }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 // ------------------------------------------------------------------------------------------------- PC control
 
 pub struct LinuxOs;

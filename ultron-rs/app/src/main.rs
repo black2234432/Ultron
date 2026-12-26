@@ -84,7 +84,7 @@ fn clear_the_way(root: &Path) -> bool {
     if !failsafe::ask("Ultron is already running, but he doesn't answer any more.\n\nClose him and start again?") {
         return false;
     }
-    if failsafe::end(pid) {
+    if failsafe::end(IDENTIFIER, pid) {
         note(root, "it was closed");
         return true;
     }
@@ -818,6 +818,7 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Ultron's window failed to start")
         .run(|_app, _event| {
+            if let tauri::RunEvent::Exit = _event { failsafe::leave_quietly(); }
             // Mac: his icon in the Dock was clicked while he runs
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {

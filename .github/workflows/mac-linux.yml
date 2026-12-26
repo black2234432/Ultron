@@ -159,7 +159,7 @@ jobs:
         timeout-minutes: 15
         run: |
           mkdir -p "$HOME_OF/models/voices" "$HOME_OF/models/whisper"
-          cp test-voices/* "$HOME_OF/models/voices/"; cp test-ears/whisper/* "$HOME_OF/models/whisper/"; cp -R test-ears/wake test-ears/voiceid "$HOME_OF/models/"
+          cp -R test-voices/* "$HOME_OF/models/voices/"; cp test-ears/whisper/* "$HOME_OF/models/whisper/"; cp -R test-ears/wake test-ears/voiceid "$HOME_OF/models/"
           "$EXE" --check-voice | tee voice.txt; [ "$(grep -c ': saved ' voice.txt)" = 2 ]
           "$EXE" --check-ears 0 | tee ears.txt; grep -qE "^Ultron's voice: .* -> " ears.txt
       # everything he needs, downloaded by himself, as at a first start
@@ -185,7 +185,8 @@ jobs:
           pulseaudio --start --exit-idle-time=-1; pactl load-module module-null-sink sink_name=test
           shot() { import -window root "shots/$1.png"; }
           "$EXE" --check-window > window.txt & p=$!
-          sleep 7; shot dashboard; sleep 7; shot bar; xprop -name Ultron _NET_WM_STATE | tee state.txt; wait $p; cat window.txt
+          sleep 7; shot dashboard; sleep 7; shot bar; xprop -name Ultron _NET_WM_STATE | tee state.txt; wait $p; ended=$?; cat window.txt
+          [ $ended = 0 ] || { echo "it ended with $ended"; exit 1; }
           grep -q 'dashboard loaded and talking to Ultron' window.txt || exit 1
           grep -qE 'after closing the dashboard: mode bar, .*size 360x56, visible true, minimized false' window.txt || exit 1
           grep -q _ABOVE state.txt || exit 1
@@ -198,6 +199,7 @@ jobs:
           kill -STOP $p; "$EXE" & n=$!   # frozen: the new one asks, then takes his place
           sleep 13; shot frozen; xdotool windowfocus "$(xdotool search --onlyvisible --class zenity | tail -1)" key alt+y
           sleep 20; cat "$HOME_OF/data/ultron.log"; kill -0 $p 2>/dev/null && exit 1; kill -0 $n || exit 1
+          [ "$(grep -c 'dashboard ready after' "$HOME_OF/data/ultron.log")" = 2 ] || exit 1   # (alive is not enough: he could be showing an error)
           kill $n; wait $n
           mousepad & m=$!
           sleep 4; "$EXE" --check-hands mousepad; ok=$?; shot hands; kill $m
@@ -213,7 +215,8 @@ jobs:
           log="$HOME_OF/data/ultron.log"
           shot() { screencapture -x "shots/$1.png"; }
           "$EXE" --check-window > window.txt & p=$!
-          sleep 7; shot dashboard; sleep 7; shot bar; wait $p; cat window.txt
+          sleep 7; shot dashboard; sleep 7; shot bar; wait $p; ended=$?; cat window.txt
+          [ $ended = 0 ] || { echo "it ended with $ended"; exit 1; }
           grep -q 'dashboard loaded and talking to Ultron' window.txt || exit 1
           grep -qE 'after closing the dashboard: mode bar, .*visible true, minimized false' window.txt || exit 1
           grep -q 'still running' window.txt && exit 1
@@ -223,6 +226,7 @@ jobs:
           grep -q 'dashboard ready after' "$log" || exit 1
           pkill -x ultron; sleep 2
           echo -n > /tmp/hands.txt; open -a TextEdit /tmp/hands.txt
+          killall UserNotificationCenter   # macOS' own questions (microphone, network), which nobody answers here, are in front
           sleep 5; "$EXE" --check-hands textedit; ok=$?; shot hands; pkill -x TextEdit
           [ $ok = 0 ] || exit 1
           "$EXE" --check-crash; grep 'the system stopped Ultron' "$log" || exit 1

@@ -166,6 +166,7 @@ pub fn start() {
 
 pub fn set_mode(m: &str) {
     *app().mode.borrow_mut() = m.to_string();
+    body_toggle("starting", false);
     body_toggle("mode-bar", m == "bar");
     body_toggle("mode-full", m == "full");
     body_toggle("mode-face", m == "face");
