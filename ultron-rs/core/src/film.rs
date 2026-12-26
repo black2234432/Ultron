@@ -253,7 +253,7 @@ mod tests {
         // a size that isn't a multiple of 16, a square that moves, a note of one second and a half
         let (w, h, n) = (200, 120, 60);
         let frame = |n: usize| (0..w * h).flat_map(|i| { let (x, y) = (i % w, i / w); if x / 20 == n / 6 && y / 20 == 2 { [255, 40, 40] } else { [x as u8, y as u8, 90] } }).collect::<Vec<u8>>();
-        let tone: Vec<f32> = (0..24000).map(|i| (i as f32 * 440.0 * 6.2832 / 16000.0).sin() * 0.4).collect();
+        let tone: Vec<f32> = (0..24000).map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / 16000.0).sin() * 0.4).collect();
         for (name, sound) in [("quiet.mp4", None), ("sound.mp4", Some((&tone[..], 16000)))] {
             let mut f = Film::new(w, h, 24).unwrap();
             (0..n).for_each(|n| f.add(&frame(n)).unwrap());
