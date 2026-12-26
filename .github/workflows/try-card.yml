@@ -1,0 +1,38 @@
+name: Graphics build, two ways (temporary)
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/try-card.yml"]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [vs, ninja]
+    steps:
+      - shell: bash
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" .
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          $v = '1.4.313.2'
+          curl.exe -sSfL --retry 3 -o "$env:RUNNER_TEMP\vulkan.exe" "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe"
+          Start-Process -Wait -FilePath "$env:RUNNER_TEMP\vulkan.exe" -ArgumentList '--accept-licenses --default-answer --confirm-command install'
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$v"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$v\Bin"
+      - working-directory: ultron-rs
+        run: |
+          New-Item -ItemType Directory -Force target | Out-Null
+          New-Item -ItemType Junction -Path D:\t -Target "$PWD\target" | Out-Null
+          $env:CARGO_TARGET_DIR = 'D:\t'
+          if ('${{ matrix.how }}' -eq 'ninja') {
+            $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+            cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object { if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] } }
+            $env:CMAKE_GENERATOR = 'Ninja'
+            $env:CXXFLAGS = '/EHsc'
+          }
+          cargo build --release -p ultron-brain --features card
