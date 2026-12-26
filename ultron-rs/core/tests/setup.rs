@@ -135,3 +135,30 @@ fn live_downloads_from_github() {
     assert!(names.iter().any(|n| n.ends_with(".int8.onnx")) && names.contains(&"tokens.txt".to_string()));
     assert!(std::fs::metadata(&spk.dest).unwrap().len() > 20_000_000);
 }
+
+/// Only some bytes of a file (the sound's word reader is one half of one), stopped on the way and resumed.
+#[test]
+fn a_piece_of_a_file() {
+    use std::io::{Read, Write};
+    let whole: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/model", l.local_addr().unwrap());
+    let file = whole.clone();
+    std::thread::spawn(move || for c in l.incoming() {
+        let (mut c, mut b) = (c.unwrap(), [0u8; 4096]);
+        let n = c.read(&mut b).unwrap();
+        let ask = String::from_utf8_lossy(&b[..n]).to_lowercase();
+        let (a, z) = ask.split("range: bytes=").nth(1).unwrap().split_once("\r\n").unwrap().0.split_once('-').map(|(a, z)| (a.parse::<usize>().unwrap(), z.parse::<usize>().unwrap())).unwrap();
+        let _ = write!(c, "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {a}-{z}/3000000\r\nConnection: close\r\n\r\n", z + 1 - a);
+        let _ = c.write_all(&file[a..=z]);
+    });
+    let d = tempfile::tempdir().unwrap();
+    let dest = d.path().join("half.bin");
+    let part = setup::Part { group: "pictures", label: "test".into(), url, dest: dest.clone(), mb: 2, kind: setup::Kind::Piece(500_000, 2_900_000), done_when: vec![dest.clone()] };
+    let first = setup::fetch(&part, &mut |_, _| false);
+    assert!(first == Err("stopped".into()) && !dest.exists(), "{first:?}");
+    let left = std::fs::metadata(d.path().join("half.bin.part")).unwrap().len();
+    assert!(left > 0 && left < 2_400_000);
+    setup::fetch(&part, &mut |_, total| { assert_eq!(total, 2_400_000); true }).unwrap();
+    assert!(std::fs::read(&dest).unwrap() == whole[500_000..2_900_000]);
+}

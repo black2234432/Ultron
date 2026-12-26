@@ -175,7 +175,7 @@ pub fn fetch(part: &Part, tick: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), 
     let mut resp = req.send().map_err(|e| format!("couldn't reach {}: {e}", host(&part.url)))?;
     let status = resp.status().as_u16();
     let (mut done, mut file) = match status {
-        206 => (have, std::fs::OpenOptions::new().append(true).open(&tmp).map_err(|e| e.to_string())?),
+        206 => (have, std::fs::OpenOptions::new().create(true).append(true).open(&tmp).map_err(|e| e.to_string())?),
         200 if matches!(part.kind, Kind::Piece(..)) => return Err(format!("{} can't send a part of a file", host(&part.url))),
         200 => (0, std::fs::File::create(&tmp).map_err(|e| e.to_string())?),
         416 => (have, std::fs::OpenOptions::new().append(true).open(&tmp).map_err(|e| e.to_string())?), // already complete
