@@ -278,11 +278,21 @@ impl Desk {
         }
         Ok((middle(&at), s))
     }
-    /// Does something of another program (Ultron's bar, for example) cover this place?
-    fn covered(&self, p: CGPoint) -> bool {
+    /// Another program that covers this place (Ultron's bar, for example). macOS says what is under the pointer; the list of windows
+    /// alone doesn't: the Dock has one as large as the screen, empty almost everywhere.
+    fn covered(&self, p: CGPoint) -> Result<(), String> {
         let pid = self.window.as_ref().map_or(0, |w| w.0);
-        // (layer 24 and up: the menu bar and what is drawn there)
-        windows().iter().find(|w| inside(p, &w.2) && w.1 < 24).is_some_and(|w| w.0 != pid)
+        let all = unsafe { AXUIElement::new_system_wide() };
+        let mut e: *const AXUIElement = std::ptr::null();
+        // SAFETY: `e` outlives the call; what it gives is ours to release
+        let there = unsafe {
+            if all.copy_element_at_position(p.x as f32, p.y as f32, NonNull::from(&mut e)) == AXError::Success { NonNull::new(e.cast_mut()).map(|e| pid_of(&CFRetained::from_raw(e))) } else { None }
+        };
+        let there = there.or_else(|| windows().iter().find(|w| w.1 == 0 && inside(p, &w.2)).map(|w| w.0)).unwrap_or(pid);
+        // (a browser's pages belong to helpers without a window: they cover nothing)
+        if there == pid || !windows().iter().any(|w| w.0 == there && inside(p, &w.2)) { return Ok(()) }
+        let who = NSRunningApplication::runningApplicationWithProcessIdentifier(there).and_then(|a| called(&a)).map_or("something".into(), |a| a.0);
+        Err(format!("{who} covers it"))
     }
 }
 
@@ -306,9 +316,9 @@ impl Screen for Desk {
     fn click(&mut self, n: usize, how: Click) -> Result<(), String> {
         self.ready()?;
         let (p, s) = self.place(n)?;
-        if self.covered(p) {
+        if let Err(e) = self.covered(p) {
             if how != Click::Right && act(&s.node, "AXPress") { return Ok(()) }
-            return Err("something covers it".into());
+            return Err(e);
         }
         mouse(CGEventType::MouseMoved, p, CGMouseButton::Left, 0)?;
         sleep(40);
@@ -375,7 +385,7 @@ impl Screen for Desk {
     fn scroll(&mut self, n: Option<usize>, down: bool) -> Result<(), String> {
         self.ready()?;
         let p = match n { Some(n) => self.place(n)?.0, None => middle(&place_of(&self.window.as_ref().ok_or("look first")?.1)) };
-        if self.covered(p) { return Err("something covers it".into()) }
+        self.covered(p)?;
         mouse(CGEventType::MouseMoved, p, CGMouseButton::Left, 0)?;
         for _ in 0..5 {
             let e = CGEvent::new_scroll_wheel_event2(None, CGScrollEventUnit::Line, 1, if down { -3 } else { 3 }, 0, 0).ok_or("the Mac refused the mouse")?;

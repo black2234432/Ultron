@@ -223,8 +223,18 @@ jobs:
           grep -q 'dashboard ready after' "$log" || exit 1
           pkill -x ultron; sleep 2
           echo -n > /tmp/hands.txt; open -a TextEdit /tmp/hands.txt
-          sleep 5; "$EXE" --check-hands textedit; shot hands; pkill -x TextEdit
+          sleep 5; "$EXE" --check-hands textedit; ok=$?; shot hands; pkill -x TextEdit
+          [ $ok = 0 ] || exit 1
           "$EXE" --check-crash; grep 'the system stopped Ultron' "$log" || exit 1
+      # small copies in the log, to look at them without a download
+      - name: The pictures
+        if: always()
+        run: |
+          for f in shots/*.png; do
+            [ -s "$f" ] || continue
+            if [ "$RUNNER_OS" = macOS ]; then sips -Z 800 -s format jpeg -s formatOptions 55 "$f" --out small.jpg >/dev/null; else convert "$f" -resize 800x -quality 55 small.jpg; fi
+            echo "PICTURE $f $(base64 < small.jpg | tr -d '\n')"
+          done
       - name: The AppImage starts too
         if: runner.os == 'Linux'
         timeout-minutes: 4
