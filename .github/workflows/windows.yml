@@ -126,8 +126,13 @@ jobs:
       - name: Build ultron.exe (release)
         timeout-minutes: 45
         env:
-          CMAKE_GENERATOR: Ninja # Visual Studio's own build runs the steps of llama.cpp's Vulkan part out of order
+          # Visual Studio's own build runs the steps of llama.cpp's Vulkan part out of order. With Ninja, C++ exceptions have to be asked for
+          CMAKE_GENERATOR: Ninja
+          CXXFLAGS: /EHsc
+          CARGO_TARGET_DIR: D:\t
         run: |
+          # the same folder under a short name: Windows' limit on the length of a path
+          New-Item -ItemType Junction -Path D:\t -Target "$PWD\target" | Out-Null
           # Ninja needs Microsoft's compiler in the environment
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
           cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object { if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] } }
