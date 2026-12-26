@@ -276,7 +276,7 @@ const MOTION: &str = "ByteDance/AnimateDiff-Lightning/resolve/027c893eec01df7330
 const ORIGINALS: [(&str, &str, u64, &[&str]); 3] = [(DREAM, "dream.safetensors", 1640, &[IMAGE, VIDEO]), (HYPER, "hyper.safetensors", 257, &[IMAGE]), (MOTION, "motion.safetensors", 866, &[VIDEO])];
 /// The two makers: the start of their file names. A new version of their training gets a new number.
 pub const IMAGE: &str = "image-2";
-pub const VIDEO: &str = "video-1";
+pub const VIDEO: &str = "video-2";
 /// Makes pictures twice as large and sharp, and finds what moved between two frames.
 pub const SHARP: &str = "sharp-1.onnx";
 pub const SMOOTH: &str = "smooth-1.onnx";

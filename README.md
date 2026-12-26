@@ -329,7 +329,18 @@ with [HPS v2.1](https://huggingface.co/xswu/HPSv2) (Apache-2.0) as the judge. A 
 | Step 50 at a quarter of its strength (152 other requests) | 21.53 | 21.67 (+0.14 +- 0.05) | **65 %: this one is in Ultron** |
 
 At full strength it had learned to please its own judge, with loud colours and too many details. The gain that is left is small but real.
-@@TRAIN@@
+
+The video model was trained the same way, for 40 steps, on descriptions from [OpenVid-1M](https://huggingface.co/datasets/nkp37/OpenVid-1M) (CC-BY-4.0; only its words, not its
+videos) and some of the picture requests, with a penalty when the video moves less. PickScore, which took no part in the training, compared before and after, with the same starting noise:
+
+| Test | Before | After | The trained video wins |
+|---|---|---|---|
+| Step 20 at full strength (48 requests) | 20.69 | 20.53 | 46 %: not used |
+| Step 40 at 40 % of its strength (the same 48 requests) | 20.69 | 21.05 (+0.36 +- 0.23) | 75 % |
+| The same, on 72 other requests | 20.16 | 20.59 (+0.43 +- 0.18) | 76 % |
+| The same 72, in the 8-bit numbers your PC uses | 20.16 | 20.57 (+0.42 +- 0.17) | **78 %: this one is in Ultron** |
+
+It moves as much as before (0.200 against 0.197). The judges look at three frames of each video, not at the movement itself.
 
 **The sound maker** normally needs a 2.4 GB model only to sum up the words. Ultron has a 1 MB replacement for it, trained on 4,000 descriptions from
 [AudioCaps](https://github.com/cdjkim/audiocaps) (MIT). On 24 other descriptions, a judge ([LAION CLAP](https://huggingface.co/laion/larger_clap_music_and_speech)) found the sounds fit the words as well as with
