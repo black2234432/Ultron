@@ -100,6 +100,8 @@ body.working .bar-work { display: inline; }
 body.working .bar-name, body.working .bar-sep, body.working .mini-wave { display: none; }
 /* he has something to say: the words take the place of the name (his face is there) */
 #bar:has(.bar-status:not(:empty)) :is(.bar-name, .bar-sep, .mini-wave) { display: none; }
+#bar:has(.bar-timer:not(:empty)):has(.bar-status:not(:empty)) .bar-time { display: none; }
+#bar .bar-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.working .bar-time { order: 9; margin-left: auto; }
 body.working .bar-timer:not(:empty) { order: 9; margin-left: auto; }
 body.working:has(.bar-timer:not(:empty)) .bar-time { display: none; } /* no room for both */
