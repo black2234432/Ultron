@@ -868,9 +868,14 @@ body.watching #bar .bar-status { flex: 1; letter-spacing: .02em; text-transform:
 }
 /* ================= TOOLS, MCP (tools.rs) ================= */
 body.tls-open #tlm { display: grid; }
-#tlWhat { flex: 1; min-height: 168px; resize: none; border-radius: 18px; line-height: 1.5; font-size: 12px; scrollbar-width: thin; scrollbar-color: #4a1010 transparent; }
-#tlAdd { margin: 2px 0 0; }
-#tlm .lr-list { height: 318px; }
+#tlWhat { flex: 1; min-height: 96px; resize: none; border-radius: 18px; line-height: 1.5; font-size: 12px; scrollbar-width: thin; scrollbar-color: #4a1010 transparent; }
+#tlm .lr-add { margin-top: 2px; }
+#tlm .lr-add .vbtn { margin: 0; }
+#tlReady { flex: none; gap: 6px; }
+#tlReady .lr-chip { padding: 6px 11px; font-size: 11.5px; }
+#tlm .tl-about { flex: none; min-height: 34px; font-size: 12px; line-height: 1.45; color: var(--text-2); letter-spacing: 0; text-transform: none; }
+#tlm [hidden] { display: none; }
+#tlm .lr-list { height: 340px; }
 #tlBoxes .lr-row, #tlTools .lr-row { align-items: center; }
 #tlBoxes .lr-row small, #tlTools .lr-row small { overflow-wrap: anywhere; }
 #tlBoxes .bad small { color: #ff9c9c; white-space: normal; }

@@ -45,6 +45,8 @@ pub struct Server {
     pub command: Vec<String>,
     /// for an address: a key, or "Header: value" lines. For a command: NAME=value lines
     pub key: String,
+    /// a program on this PC that is known to talk to the internet
+    pub online: bool,
     pub on: bool,
     pub tools: Vec<Tool>,
     /// these run without asking
@@ -54,7 +56,7 @@ pub struct Server {
 impl Server {
     /// Does it run on this PC or in the home network?
     pub fn here(&self) -> bool {
-        self.url.is_empty() || is_here(&self.url)
+        !self.online && (self.url.is_empty() || is_here(&self.url))
     }
     /// The address without what may be secret in it, or the command.
     fn shown(&self) -> String {
@@ -230,6 +232,13 @@ impl Mcp {
     pub fn add(&self, given: &str, name: &str, key: &str) -> Result<Vec<String>, &'static str> {
         let mut new = read(given, key)?;
         if new.len() == 1 && !plain(name).is_empty() { new[0].name = name.into() }
+        self.keep(new)
+    }
+    /// One of `boxes.rs`, with its key or folder.
+    pub fn add_ready(&self, id: &str, given: &str) -> Result<Vec<String>, &'static str> {
+        self.keep(vec![crate::boxes::find(id).ok_or("empty")?.server(given)?])
+    }
+    fn keep(&self, new: Vec<Server>) -> Result<Vec<String>, &'static str> {
         self.change(|list| {
             if list.len() + new.len() > MOST { return Err("too_many") }
             let mut names = vec![];

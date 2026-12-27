@@ -453,10 +453,12 @@
     <div class="lr-cols">
       <section>
         <h4>Add a tool box</h4>
+        <div class="lr-chips" id="tlReady" role="group" aria-label="Ready-made tool boxes"></div>
+        <p class="tl-about" id="tlAbout"></p>
         <textarea class="sp-input" id="tlWhat" maxlength="20000" spellcheck="false" aria-label="Address, command or settings of the tool box" placeholder="Paste what its page tells you:&#10;&#10;a command&#10;npx -y @modelcontextprotocol/server-filesystem C:\Notes&#10;&#10;an address&#10;https://mcp.example.com/mcp&#10;&#10;or its settings { &quot;mcpServers&quot;: … }"></textarea>
         <input class="sp-input" id="tlName" maxlength="30" autocomplete="off" spellcheck="false" placeholder="Name (optional)" aria-label="Name">
         <input class="sp-input" id="tlKey" type="password" maxlength="4000" autocomplete="off" spellcheck="false" placeholder="Key, or NAME=value (optional)" aria-label="Key">
-        <button class="vbtn primary" id="tlAdd" type="button">Add</button>
+        <div class="lr-add"><button class="vbtn" id="tlPage" type="button">Get a key</button><button class="vbtn primary" id="tlAdd" type="button">Add</button></div>
       </section>
       <section>
         <h4>Your tool boxes</h4>

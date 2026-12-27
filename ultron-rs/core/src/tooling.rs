@@ -141,7 +141,11 @@ impl Ultron {
         };
         let mut r = match method {
             "mcp_get" => ok(Ok(())),
-            "mcp_add" => match self.mcp.add(text(0), text(1), text(2)) {
+            "mcp_page" => {
+                if let Some(b) = crate::boxes::find(text(0)).filter(|b| !b.page.is_empty()) { self.open(b.page) }
+                ok(Ok(()))
+            }
+            "mcp_add" | "mcp_ready" => match if method == "mcp_ready" { self.mcp.add_ready(text(0), text(1)) } else { self.mcp.add(text(0), text(1), text(2)) } {
                 Ok(names) => {
                     self.store.log("tools", &format!("Added {}", names.join(", ")));
                     names.into_iter().for_each(look);
@@ -159,7 +163,7 @@ impl Ultron {
             "mcp_remove" => ok(self.mcp.remove(text(0))),
             _ => return None,
         };
-        r["mcp"] = json!({"boxes": self.mcp.list(), "local_only": self.brain.local_only()});
+        r["mcp"] = json!({"boxes": self.mcp.list(), "local_only": self.brain.local_only(), "ready": crate::boxes::list()});
         Some(r)
     }
 }

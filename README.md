@@ -216,13 +216,28 @@ your keys. Questions about your own files are always answered on this laptop, wh
 MCP is the common way to give an AI tools: your notes, a folder, a calendar, a database… Many programs and websites offer such a
 "tool box". Click the **AI** chip, then **Tools for the AIs · MCP**:
 
-1. Paste what the page of the tool box tells you: a command (`npx -y @modelcontextprotocol/server-filesystem C:\Notes`), an address
+1. Choose a ready-made one (table below), press **Get a key**, paste the key and press **Add**. Or choose **Something else** and paste
+   what the page of the tool box tells you: a command (`npx -y @modelcontextprotocol/server-filesystem C:\Notes`), an address
    (`https://…/mcp`), or its settings (`{ "mcpServers": … }`). Add its key if it needs one, and press **Add**.
 2. Ask Ultron in your own words: "read karim.txt in C:\Notes and tell me when I meet Karim".
 3. He says which tool he wants and with what, and waits: **yes**, **no**, or **always**. The window shows every tool and lets you switch it
    between *Asks first* and *Allowed*. When a tool changes its description, he asks again.
 
+| Ready-made | What it gives the AIs | What you need |
+|---|---|---|
+| Firecrawl | search the web, read whole pages | a Firecrawl key |
+| Perplexity | answers from the web of today | a Perplexity key, with credit |
+| Composio | Gmail, Slack, GitHub and many more with one key | a Composio key; connect each app on its website |
+| Instagram | through Composio | the same, and a Business or Creator account |
+| Discord | read and write in your servers | the token of your own bot; Node.js |
+| HeyGen | videos with a talking avatar | a HeyGen key, with credit; uv |
+| Notion | your Notion pages | a Notion key; Node.js |
+| Files, Memory | one folder; a notebook of facts. Both on this PC | Node.js |
+
 ChatGPT, Claude, Grok and the brain on this laptop can all use them. Good to know:
+
+- All but Files and Memory send what you ask to that company, so they aren't used while "Local only" is on.
+- Keep **Asks first** for what posts, sends or deletes. With Composio one tool runs all the others: *Allowed* there covers all your apps.
 
 - A command starts a program on your PC **with your rights**: add only what you trust. Many need Node.js (`npx`) or uv (`uvx`) installed first.
 - The AI that answers reads what the tool found. With "Local only" on, that is the brain on this laptop, and tool boxes on the internet

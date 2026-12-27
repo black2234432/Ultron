@@ -667,6 +667,8 @@ impl Demo {
                 let (name, list) = (arg(0), self.mcp.as_array_mut().unwrap());
                 let mut r = json!({"ok": true});
                 match m {
+                    "mcp_ready" if arg(1) == "" && name != "memory" => r = json!({"ok": false, "error": if name == "files" { "no_folder" } else { "no_key" }}),
+                    "mcp_ready" => list.push(json!({"name": name, "where": "", "here": false, "program": false, "on": true, "key": true, "busy": true, "error": "", "tools": []})),
                     "mcp_add" if name.as_str().unwrap_or("").trim().is_empty() => r = json!({"ok": false, "error": "empty"}),
                     "mcp_add" => list.push(json!({"name": arg(1).as_str().filter(|n| !n.is_empty()).unwrap_or("new-box"), "where": name, "here": true, "program": true, "on": true, "key": false, "busy": true, "error": "", "tools": []})),
                     "mcp_remove" => list.retain(|b| b["name"] != name),
@@ -677,7 +679,17 @@ impl Demo {
                     },
                     _ => {}
                 }
-                r["mcp"] = json!({"boxes": self.mcp, "local_only": false});
+                let one = |id: &str, name: &str, about: &str, hint: &str, online: bool| json!({"id": id, "name": name, "about": about, "hint": hint, "page": online, "online": online, "secret": online});
+                r["mcp"] = json!({"boxes": self.mcp, "local_only": false, "ready": [
+                    one("firecrawl", "Firecrawl", "Searches the web and reads whole pages.", "Key (starts with fc-)", true),
+                    one("perplexity", "Perplexity", "Answers from the web of today, with its sources. Its key uses credit you buy there.", "Key (starts with pplx-)", true),
+                    one("composio", "Composio", "One key for many apps: Gmail, Slack, Notion, GitHub… You connect each app on its website.", "Key (starts with ck_)", true),
+                    one("instagram", "Instagram", "Through Composio, as Instagram has no tool box of its own. Only for a Business or Creator account: connect it on Composio's website.", "Composio key (starts with ck_)", true),
+                    one("discord", "Discord", "Reads and writes in your servers, as a bot you create and invite. Made by a volunteer, not by Discord. Needs Node.js.", "The token of your bot", true),
+                    one("heygen", "HeyGen", "Videos with a talking avatar. Each video uses your HeyGen credit. Needs uv.", "HeyGen key", true),
+                    one("notion", "Notion", "Your Notion pages: finds, reads and writes those you share with the key. Needs Node.js.", "Key (starts with ntn_)", true),
+                    one("files", "Files", "Reads and writes files in one folder, and nowhere else. Needs Node.js.", "Folder, like C:\\Notes", false),
+                    one("memory", "Memory", "A notebook on this PC where the AIs keep facts and how they are linked. Needs Node.js.", "", false)]});
                 r
             }
             m if m.starts_with("home_") => {

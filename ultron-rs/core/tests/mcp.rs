@@ -217,12 +217,23 @@ fn what_doesnt_start_says_why() {
     k.call("mcp_add", json!(["no-such-program-here x", "", ""]));
     assert!(k.ready()["error"].as_str().unwrap().contains("isn't installed"));
     for (bad, why) in [("http://notes.example/mcp", "bad_url"), ("", "empty"), ("{", "bad_json")] { assert_eq!(k.call("mcp_add", json!([bad, "", ""]))["error"], why) }
-    // "Local only": a tool box on the internet isn't used
+    // the ready-made ones: only with what they need, and each key only where it belongs
+    let opened = Arc::new(Mutex::new(vec![]));
+    let o = opened.clone();
+    k.u.set_opener(Box::new(move |u| o.lock().push(u.to_string())));
+    for (a, why) in [(json!(["firecrawl", ""]), "no_key"), (json!(["files", "no/such"]), "bad_folder"), (json!(["nobody", "x"]), "empty")] { assert_eq!(k.call("mcp_ready", a)["error"], why) }
+    k.call("mcp_page", json!(["firecrawl"]));
+    k.call("mcp_page", json!(["https://evil.example"]));
+    assert_eq!(*opened.lock(), ["https://www.firecrawl.dev/app/api-keys"]);
+    let ready = k.call("mcp_get", json!([]))["mcp"]["ready"].clone();
+    assert!(["firecrawl", "perplexity", "composio", "instagram", "discord", "heygen"].iter().all(|id| ready.as_array().unwrap().iter().any(|r| r["id"] == *id && r["online"] == true)));
+    // "Local only": a tool box on the internet isn't used, also when a program here goes there
     let m = k.u.tools();
     let f = k.dir.path().join("secrets").join("mcp.json");
-    std::fs::write(&f, r#"[{"name": "far", "url": "https://far.example/mcp", "on": true, "tools": [{"name": "a", "about": "", "takes": {}}]}]"#).unwrap();
+    std::fs::write(&f, r#"[{"name": "far", "url": "https://far.example/mcp", "on": true, "tools": [{"name": "a", "about": "", "takes": {}}]},
+        {"name": "goes", "command": ["x"], "online": true, "on": true, "tools": [{"name": "a", "about": "", "takes": {}}]}]"#).unwrap();
     let far = ultron_core::mcp::Mcp::new(k.dir.path());
-    assert_eq!((far.offers(true).len(), far.offers(false).len(), m.offers(true).len()), (0, 1, 0));
+    assert_eq!((far.offers(true).len(), far.offers(false).len(), m.offers(true).len()), (0, 2, 0));
 }
 
 fn main() {
