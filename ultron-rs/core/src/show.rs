@@ -205,6 +205,12 @@ struct Notes {
     last_press: Option<(Instant, i32, i32)>,
     /// the field being written in: its step, what it said before, what it says now
     field: Option<(Step, String, String)>,
+    /// fields just left, whose last letters may not have been read yet: the step, what they said before and at the end, when
+    left: Vec<(usize, String, String, Instant)>,
+}
+/// What was written: in a document what was added at its end, else it can't be done again exactly.
+fn written(role: &str, before: &str, now: &str) -> String {
+    if role == "document" { now.strip_prefix(before).unwrap_or(now) } else { now }.chars().take(MAX_TEXT).collect()
 }
 
 impl Notes {
@@ -232,11 +238,27 @@ impl Notes {
         }
         // what was pasted is in the text already
         if self.steps.last().is_some_and(|s| s.kind == "keys" && ["ctrl+v", "cmd+v"].contains(&s.text.as_str())) { self.steps.pop(); }
-        // a document: what was added at its end, else it can't be done again exactly
-        s.text = if s.role == "document" { now.strip_prefix(before.as_str()).unwrap_or(&now).to_string() } else { now };
-        s.text = s.text.chars().take(MAX_TEXT).collect();
+        s.text = written(&s.role, &before, &now);
         self.place();
+        let (n, steps) = (self.steps.len(), &self.steps);
+        self.left.retain(|l| (&steps[l.0].role, &steps[l.0].name, steps[l.0].nth) != (&s.role, &s.name, s.nth));
         self.add(s);
+        if self.steps.len() > n { self.left.push((n, before, now, Instant::now())) }
+    }
+    /// A new look at the window: a field left right after its last letter says now how it really ended.
+    fn see(&mut self, new: Shot) {
+        for (n, before, now, at) in std::mem::take(&mut self.left) {
+            let s = &mut self.steps[n];
+            if !same_app(&s.app, &new.view.app) {
+                self.left.push((n, before, now, at));
+                continue;
+            }
+            // being written in again, or changed much later: that is another step
+            if at.elapsed() > Duration::from_secs(5) || self.field.as_ref().is_some_and(|f| (&f.0.role, &f.0.name, f.0.nth) == (&s.role, &s.name, s.nth)) { continue }
+            let ended = new.view.items.iter().filter(|i| i.role == s.role && i.name == s.name).nth(s.nth);
+            if let Some(i) = ended.filter(|i| !is_secret(i) && i.value.len() > now.len() && i.value.starts_with(&now)) { s.text = written(&s.role, &before, &i.value) }
+        }
+        self.shot = Some(new);
     }
     fn look_at_field(&mut self, f: Option<Item>) {
         let Some(f) = f.filter(|f| ["edit", "document", "combo box"].contains(&f.role.as_str()) && !is_secret(f)) else { return };
@@ -367,11 +389,16 @@ impl Show {
         let mut waiting: Vec<Event> = vec![];
         loop {
             let ending = self.stop.load(SeqCst) || over() || start.elapsed() > MAX_TIME || n.steps.len() >= MAX_STEPS;
-            for w in self.said.lock().drain(..) {
+            waiting.extend(rx.try_iter());
+            let said = std::mem::take(&mut *self.said.lock());
+            if !said.is_empty() {
+                if waiting.iter().any(|e| matches!(e, Event::Typing)) { typed = Some(Instant::now()) }
+                n.look_at_typed(typed, screen);
+            }
+            for w in said {
                 n.close_field();
                 n.add(Step { kind: "note".into(), text: w, ..Default::default() });
             }
-            waiting.extend(rx.try_iter());
             let busy = !waiting.is_empty();
             for e in std::mem::take(&mut waiting) {
                 match e {
@@ -386,7 +413,7 @@ impl Show {
                         // the window as it was before the click; if it's another one, it is read now
                         if i.pid != 0 && n.shot.as_ref().is_none_or(|s| s.window.0 != i.window && s.window != (0, 0)) {
                             if let Some(new) = shoot(screen) {
-                                if new.window.0 == i.window || new.window.1 == i.pid { n.close_field(); n.shot = Some(new) }
+                                if new.window.0 == i.window || new.window.1 == i.pid { n.close_field(); n.see(new) }
                             }
                         }
                         n.press(right, &i, at);
@@ -398,6 +425,9 @@ impl Show {
             if ending {
                 n.look_at_typed(typed, screen);
                 n.close_field();
+                if !n.left.is_empty() {
+                    if let Some(new) = shoot(screen) { n.see(new) }
+                }
                 return n.steps;
             }
             if typed.is_some_and(|t| t.elapsed() < Duration::from_millis(1500)) {
@@ -412,7 +442,7 @@ impl Show {
                         else if let Some(f) = new.view.items.iter().find(|i| i.focused && i.role != "document" && i.value != n.known(i)) {
                             if n.shot.as_ref().is_some_and(|s| s.view.items.iter().any(|o| o.focused && o.role == f.role && o.name == f.name)) { n.look_at_field(Some(f.clone())) }
                         }
-                        n.shot = Some(new);
+                        n.see(new);
                     }
                 }
                 looked = Some(Instant::now());

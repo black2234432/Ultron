@@ -18,6 +18,8 @@ struct World {
     log: Vec<String>,
     /// how many times the mouse was looked at
     looks: usize,
+    /// how long reading the window takes, in ms
+    slow: u64,
 }
 static WORLD: Mutex<Option<World>> = Mutex::new(None);
 fn world<T>(f: impl FnOnce(&mut World) -> T) -> T {
@@ -40,7 +42,11 @@ impl Http for Gpt {
 
 struct Desk;
 impl Screen for Desk {
-    fn look(&mut self) -> Result<View, String> { Ok(world(|w| w.view.clone())) }
+    fn look(&mut self) -> Result<View, String> {
+        let v = world(|w| w.view.clone());
+        ms(world(|w| w.slow)); // a slow computer: what was read is old already
+        Ok(v)
+    }
     fn click(&mut self, n: usize, how: Click) -> Result<(), String> {
         world(|w| { let l = format!("{how:?} {}", w.view.items[n].name); w.log.push(l) });
         Ok(())
@@ -93,9 +99,13 @@ fn press(k: &[u8]) {
 
 #[test]
 fn watches_then_goes_on() {
+    watch_and_go_on(0);
+    watch_and_go_on(120);
+}
+fn watch_and_go_on(slow: u64) {
     let item = |role: &str, name: &str| Item { role: role.into(), name: name.into(), enabled: true, ..Default::default() };
     let items = vec![item("edit", "Name"), item("edit", "City"), item("button", "Next"), Item { password: true, ..item("edit", "Password") }, item("button", "Delete all"), item("document", "Notes")];
-    *WORLD.lock() = Some(World { input: Input::default(), looks: 0, log: vec![], view: View { app: "table.exe".into(), title: "Clients".into(), items } });
+    *WORLD.lock() = Some(World { input: Input::default(), looks: 0, slow, log: vec![], view: View { app: "table.exe".into(), title: "Clients".into(), items } });
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
     for f in ["settings.yaml", "apps.yaml"] { std::fs::copy(Path::new(REPO).join("config").join(f), dir.path().join("config").join(f)).unwrap(); }
