@@ -31,7 +31,7 @@ use parking_lot::{Mutex, RwLock};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 
 /// What the dashboard may still call while Ultron is locked.
@@ -171,6 +171,8 @@ pub struct Ultron {
     designing: AtomicBool,
     /// "I'm drawing it, sir" is in the chat (the result comes after it, even from a very quick AI)
     design_said: AtomicBool,
+    /// questions being answered right now, whose reply isn't in the chat yet
+    saying: AtomicUsize,
     modeler: modeler::Modeler,
     /// 3D models from words and photos (carver.rs, sculptor.rs)
     carver: carver::Carver,
@@ -306,7 +308,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
-            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root), face: faceguard::FaceGuard::new(root),
+            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), saying: AtomicUsize::new(0), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root), face: faceguard::FaceGuard::new(root),
         }}))
     }
 
@@ -853,6 +855,11 @@ impl Ultron {
             }),
         };
         let action = if status == "done" { format!("web · {} sources", sources.len()) } else { "web search".into() };
+        // a very quick search can be done before "One moment, sir" is in the chat: that comes first
+        for _ in 0..100 {
+            if self.saying.load(Ordering::SeqCst) == 0 { break }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         self.store.add_message("ultron", &answer, "system", Some(&action), lang);
         self.store.log("search", query);
         if let Some(turn) = phone {
@@ -1012,6 +1019,10 @@ impl Ultron {
         if text.is_empty() {
             return json!({"ok": false});
         }
+        struct Saying<'a>(&'a AtomicUsize);
+        impl Drop for Saying<'_> { fn drop(&mut self) { self.0.fetch_sub(1, Ordering::SeqCst); } }
+        self.saying.fetch_add(1, Ordering::SeqCst);
+        let _saying = Saying(&self.saying);
         let bare = strip_wake(text);
         let mut lang = detect_lang(if bare.is_empty() { text } else { &bare });
         self.store.add_message("user", text, source, None, lang);
