@@ -227,11 +227,21 @@ fn letter_keys() -> Result<Vec<(u8, u16)>, String> {
         // a keyboard without our letters (Arabic, Russian...): macOS uses the English places for shortcuts
         if all.iter().filter(|k| k.0.is_ascii_alphabetic()).count() < 26 { ENGLISH.iter().enumerate().filter(|(_, c)| **c > 32).map(|(i, c)| (*c, i as u16)).collect() } else { all }
     }
-    // macOS only answers about the keyboard on the main thread
-    if MainThreadMarker::new().is_some() { return Ok(read()) }
+    // macOS only answers about the keyboard on the main thread; when that one is busy, the keyboard is the one of the last time
+    static LAST: parking_lot::Mutex<Vec<(u8, u16)>> = parking_lot::Mutex::new(vec![]);
+    if MainThreadMarker::new().is_some() {
+        let now = read();
+        *LAST.lock() = now.clone();
+        return Ok(now);
+    }
+    let last = LAST.lock().clone();
     let (tx, rx) = std::sync::mpsc::channel();
     dispatch2::DispatchQueue::main().exec_async(move || { let _ = tx.send(read()); });
-    rx.recv_timeout(Duration::from_secs(3)).map_err(|_| "I can't read the keyboard".into())
+    match rx.recv_timeout(Duration::from_millis(if last.is_empty() { 3000 } else { 300 })) {
+        Ok(now) => { *LAST.lock() = now.clone(); Ok(now) }
+        Err(_) if !last.is_empty() => Ok(last),
+        Err(_) => Err("I can't read the keyboard".into()),
+    }
 }
 
 fn key(code: u16, down: bool, flags: u64) -> Result<(), String> {

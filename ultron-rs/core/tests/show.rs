@@ -16,6 +16,8 @@ struct World {
     input: Input,
     view: View,
     log: Vec<String>,
+    /// how many times the mouse was looked at
+    looks: usize,
 }
 static WORLD: Mutex<Option<World>> = Mutex::new(None);
 fn world<T>(f: impl FnOnce(&mut World) -> T) -> T {
@@ -55,11 +57,23 @@ impl Screen for Desk {
 }
 
 fn ms(n: u64) { std::thread::sleep(Duration::from_millis(n)) }
+/// Until the mouse, as it is now, was looked at (however slow this computer is).
+fn seen() {
+    let (n, t) = (world(|w| w.looks), Instant::now());
+    while world(|w| w.looks) < n + 2 {
+        assert!(t.elapsed() < Duration::from_secs(5), "nobody looks at the mouse");
+        ms(1);
+    }
+}
+fn tap(n: i32, own: bool) {
+    world(|w| w.input = Input { x: 50, y: n * 20 + 10, left: true, window: 7, pid: 7, own, ..Default::default() });
+    seen();
+    world(|w| w.input.left = false);
+    seen();
+}
 /// Clicks on item `n` as the owner would.
 fn click(n: i32, own: bool) {
-    world(|w| w.input = Input { x: 50, y: n * 20 + 10, left: true, window: 7, pid: 7, own, ..Default::default() });
-    ms(60);
-    world(|w| w.input.left = false);
+    tap(n, own);
     ms(120);
 }
 fn write(n: usize, text: &str) {
@@ -81,14 +95,14 @@ fn press(k: &[u8]) {
 fn watches_then_goes_on() {
     let item = |role: &str, name: &str| Item { role: role.into(), name: name.into(), enabled: true, ..Default::default() };
     let items = vec![item("edit", "Name"), item("edit", "City"), item("button", "Next"), Item { password: true, ..item("edit", "Password") }, item("button", "Delete all"), item("document", "Notes")];
-    *WORLD.lock() = Some(World { input: Input::default(), log: vec![], view: View { app: "table.exe".into(), title: "Clients".into(), items } });
+    *WORLD.lock() = Some(World { input: Input::default(), looks: 0, log: vec![], view: View { app: "table.exe".into(), title: "Clients".into(), items } });
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("config")).unwrap();
     for f in ["settings.yaml", "apps.yaml"] { std::fs::copy(Path::new(REPO).join("config").join(f), dir.path().join("config").join(f)).unwrap(); }
     let gpt = Arc::new(Gpt::default());
     let u = Ultron::with_http(dir.path(), &dir.path().join("Ultron.exe"), gpt.clone()).unwrap();
     u.set_opener(Box::new(|_| {}));
-    u.hands().set_maker(Maker { screen: Box::new(|| Ok(Box::new(Desk))), esc: || false, eyes: || Some(Box::new(|| world(|w| w.input.clone()))) });
+    u.hands().set_maker(Maker { screen: Box::new(|| Ok(Box::new(Desk))), esc: || false, eyes: || Some(Box::new(|| world(|w| { w.looks += 1; w.input.clone() }))) });
     let call = |m: &str, a: Value| u.call(m, a.as_array().unwrap()).unwrap();
     let say = |s: &str| { let r = call("send_message", json!([s])); (r["reply"].as_str().unwrap().to_string(), r["action"].as_str().unwrap_or("").to_string()) };
     let until = |what: &str, f: &dyn Fn(&Value) -> bool| {
@@ -116,7 +130,7 @@ fn watches_then_goes_on() {
     ms(250); // still in that field: it isn't written twice
     write(3, "hunter2"); // the password field
     press(&[0x11, b'S']);
-    click(2, false);
+    tap(2, false);
     click(2, false); // twice, quickly
     write(5, "ok");
     click(3, true); // Ultron's own bar

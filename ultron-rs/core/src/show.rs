@@ -332,12 +332,12 @@ impl Show {
 
     /// Watches on this thread, after `take`, until `stop` (or `over`). The steps, or why it can't.
     pub fn watch(&self, maker: &Arc<Maker>, over: &(dyn Fn() -> bool + Sync)) -> Result<Vec<Step>, String> {
-        let quit = AtomicBool::new(false);
+        let (quit, blind) = (AtomicBool::new(false), AtomicBool::new(false));
         let out = std::thread::scope(|sc| {
             let (tx, rx) = mpsc::channel();
             sc.spawn(|| {
                 let tx = tx; // ends with this thread
-                let Some(mut eyes) = (maker.eyes)() else { return };
+                let Some(mut eyes) = (maker.eyes)() else { return blind.store(true, SeqCst) };
                 let mut was = eyes(); // what is down already doesn't count
                 while !quit.load(SeqCst) {
                     std::thread::sleep(Duration::from_millis(10));
@@ -350,12 +350,13 @@ impl Show {
                     was = i;
                 }
             });
-            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (maker.screen)().map(|mut s| self.follow(&mut *s, &rx, over))))
+            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (maker.screen)().map(|mut s| self.follow(&mut *s, &rx, &|| over() || blind.load(SeqCst)))))
                 .unwrap_or_else(|_| Err("something broke while I was watching".into()));
             quit.store(true, SeqCst);
             out
         });
         self.on.store(false, SeqCst);
+        if blind.load(SeqCst) { return Err("the mouse and the keyboard can't be followed right now".into()) }
         out
     }
 
