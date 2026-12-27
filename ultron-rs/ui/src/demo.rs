@@ -25,6 +25,8 @@ pub struct Demo {
     pos: f64,
     t0: f64,
     msgs: Vec<Value>,
+    /// the stop button was pressed
+    pub stop: bool,
     objs: Vec<Value>,
     timers: Vec<Value>,
     rems: Vec<Value>,
@@ -105,6 +107,7 @@ impl Demo {
             pos: 74000.0,
             t0: now_ms(),
             said: 0.0,
+            stop: false,
             msgs: vec![
                 msg(1, "user", "Ultron, ouvre Spotify et mets ma playlist focus.", "voice", Value::Null, now - 360.0),
                 msg(2, "ultron", "Bien sûr, monsieur. Spotify est ouvert, la playlist « Focus » est en lecture.", "typed",
@@ -170,10 +173,19 @@ impl Demo {
         json!({"order": [one("chatgpt", "ChatGPT", "chat-latest", self.ai.0, 48200.0), one("claude", "Claude", "claude-opus-5-5", self.ai.1, 9100.0),
                          one("grok", "Grok", "grok-4.7", self.ai.2, 3400.0),
                          {"id": "local", "label": "This PC", "state": "ready", "model": "qwen2.5-3b-instruct-q4_k_m"}],
-               "source": next, "next": next})
+               "source": next, "next": next, "pick": self.pick(), "effort": self.effort(), "local_only": self.prefs["local_only"]})
+    }
+
+    fn pick(&self) -> String {
+        self.prefs["chat_ai"].as_str().unwrap_or("auto").into()
+    }
+    fn effort(&self) -> u64 {
+        self.prefs["effort"].as_u64().unwrap_or(1)
     }
 
     fn next_ai(&self) -> &'static str {
+        if crate::util::truthy(&self.prefs["local_only"]) { return "local" }
+        match self.pick().as_str() { "local" => return "local", "chatgpt" if self.ai.0 => return "chatgpt", "claude" if self.ai.1 => return "claude", "grok" if self.ai.2 => return "grok", _ => {} }
         match self.ai {
             (true, _, _) => "chatgpt",
             (_, true, _) => "claude",
@@ -216,7 +228,7 @@ impl Demo {
                          {"text": "Unknown voice → ignored", "ts": now - 6000.0}, {"text": "Started with Windows", "ts": now - 9800.0}],
             "phone": {"connected": self.phone, "problem": null},
             "calendar": {"connected": self.gcal, "problem": null, "events": if self.gcal { self.events.clone() } else { vec![] }},
-            "brain": {"status": param("brain").unwrap_or("ready".into()), "model": "qwen2.5-3b-instruct-q4_k_m", "source": next, "next": next,
+            "brain": {"status": param("brain").unwrap_or("ready".into()), "model": "qwen2.5-3b-instruct-q4_k_m", "source": next, "next": next, "pick": self.pick(), "effort": self.effort(), "local_only": self.prefs["local_only"],
                       "gemma": {"on": self.prefs["gemma"], "downloaded": true, "percent": null, "using": self.prefs["gemma"]},
                       "coder": {"on": self.prefs["coder"], "downloaded": true, "percent": null, "using": false}},
             "memory_count": 12,
@@ -283,6 +295,16 @@ impl Demo {
             "get_state" => {
                 if let Some(a) = param("about") { crate::face::about(&a) }
                 self.state(num(0))
+            }
+            "stop_answer" => {
+                self.stop = true;
+                Value::Null
+            }
+            "send_message" if self.stop => {
+                let (now, id) = (now(), self.msgs.len() as i64 + 1);
+                self.msgs.push(json!({"id": id, "role": "user", "text": text(0), "source": text(1), "ts": now}));
+                self.msgs.push(json!({"id": id + 1, "role": "ultron", "text": "Stopped, sir.", "action": "stopped", "source": "typed", "ts": now}));
+                json!({"ok": true, "reply": "Stopped, sir.", "lang": "en", "action": "stopped", "silent": true})
             }
             "send_message" => {
                 let (now, id) = (now(), self.msgs.len() as i64 + 1);
@@ -371,6 +393,7 @@ impl Demo {
             }
             "face_cameras" => json!(["Integrated Webcam", "USB Camera"]),
             "face_forget" | "face_cancel" => ok,
+            "unlock" if text(0) == "0000" => json!({"ok": false, "error": "wrong", "left": 4}),
             "unlock" => {
                 self.locked = false;
                 ok

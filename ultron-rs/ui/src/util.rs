@@ -64,6 +64,10 @@ pub fn input(sel: &str) -> HtmlInputElement {
     el(sel).unchecked_into()
 }
 
+pub fn area(sel: &str) -> web_sys::HtmlTextAreaElement {
+    el(sel).unchecked_into()
+}
+
 pub fn all(sel: &str) -> Vec<Element> {
     let Ok(list) = doc().query_selector_all(sel) else { return vec![] };
     (0..list.length()).filter_map(|i| list.item(i)).filter_map(|n| n.dyn_into::<Element>().ok()).collect()

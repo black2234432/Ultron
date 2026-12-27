@@ -17,6 +17,7 @@ pub fn render_all(s: &Value) {
     render_lists(s);
     render_messages(s.list("messages"));
     render_footer(s);
+    crate::prompt::render(s);
     render_guard(s);
     render_music(s);
     render_links(s);
@@ -252,6 +253,13 @@ pub fn render_messages(msgs: &[Value]) {
         bubble.set_class_name(&format!("msg {}", if m.str("role") == "user" { "user" } else { "ultron" }));
         bubble.set_inner_html(&format!("<small>{who} · {}</small>{}{}", hhmm(m.num("ts")), crate::code::html(&m.str("text")),
             if m.on("action") { format!("<div class=\"act\">action: {}</div>", esc(&m.str("action"))) } else { String::new() }));
+        if m.str("role") == "user" && m.str("source") != "phone" {
+            // the bubble shown the moment you pressed Enter: this is the same message, now saved
+            if let Some(now) = chat.query_selector(".msg.now").ok().flatten() {
+                now.remove();
+                style(&bubble, "animation", "none");
+            }
+        }
         let typing = chat.query_selector(".typing").ok().flatten();
         let _ = chat.insert_before(&bubble, typing.as_ref().map(|t| t.unchecked_ref::<web_sys::Node>()));
         added = true;

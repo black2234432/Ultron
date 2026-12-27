@@ -196,7 +196,7 @@ fn stage(st: &'static str, err: &str) {
             clear("#fid");
             set_text("#fidPrompt", if known { "Learn your face again?" } else { "Teach Ultron your face" });
             set_text("#fidHint", "FRONT, LEFT, RIGHT, UP · 20 SECONDS · GOOD LIGHT, NO SUNGLASSES");
-            input("#fidPin").set_value("");
+            crate::slots::clear("#fidPin");
             timeout(50, || focus("#fidPin"));
         }
         "look" => set_text("#fidHint", "NO PICTURE IS KEPT · AUCUNE IMAGE N'EST GARDÉE"),
@@ -234,6 +234,7 @@ async fn go() {
     }
     let r = call("face_begin", vec![json!(input("#fidPin").value())]).await;
     if !r.on("ok") {
+        crate::slots::fail("#fidPin");
         return stage("pin", match r.str("error").as_str() { "wrong_pin" => "WRONG PIN · CODE INCORRECT", "not_ready" => "STILL DOWNLOADING", _ => "NOT NOW" });
     }
     stage("look", "");

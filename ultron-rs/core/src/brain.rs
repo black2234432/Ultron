@@ -10,6 +10,7 @@ use crate::learn::Found;
 use chrono::{DateTime, Local};
 use parking_lot::{Mutex, MutexGuard};
 use serde_json::Value;
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -73,6 +74,60 @@ impl Drop for Waiting {
         WAITING.fetch_sub(1, Ordering::SeqCst);
     }
 }
+/// What an engine says when the owner pressed stop.
+pub const STOPPED: &str = "stopped by the owner";
+static STOP: AtomicBool = AtomicBool::new(false);
+thread_local! {
+    /// is this the thread that answers the owner's chat? Only that one obeys the stop button
+    static ANSWERING: Cell<bool> = const { Cell::new(false) };
+    static CUT: Cell<bool> = const { Cell::new(false) };
+}
+/// While this lives, what this thread asks the brain can be stopped with `stop_answer`.
+pub struct Answering;
+impl Answering {
+    pub fn start() -> Self {
+        STOP.store(false, Ordering::SeqCst);
+        CUT.set(false);
+        ANSWERING.set(true);
+        Answering
+    }
+    /// Was something really given up? (A stop pressed when the answer was already there changes nothing.)
+    pub fn cut(&self) -> bool {
+        CUT.get()
+    }
+}
+impl Drop for Answering {
+    fn drop(&mut self) {
+        ANSWERING.set(false);
+    }
+}
+pub fn stop_answer() {
+    STOP.store(true, Ordering::SeqCst);
+}
+/// Must this thread give up now? Whoever asks and hears yes does give up.
+pub fn stopped() -> bool {
+    let yes = ANSWERING.get() && STOP.load(Ordering::SeqCst);
+    if yes { CUT.set(true) }
+    yes
+}
+/// Runs something that can't be interrupted (a question sent over the network), but doesn't wait for it after a stop.
+pub fn unless_stopped<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    if !ANSWERING.get() {
+        return Some(f());
+    }
+    if stopped() {
+        return None;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new().name("ask".into()).spawn(move || { let _ = tx.send(f()); }).ok()?;
+    loop {
+        match rx.recv_timeout(std::time::Duration::from_millis(40)) {
+            Ok(v) => return Some(v),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if !stopped() => {}
+            Err(_) => return None,
+        }
+    }
+}
 /// What an engine says when the messages don't fit its memory (the brain then shortens them and tries again).
 pub const TOO_LONG: &str = "too long for my memory";
 
@@ -113,11 +168,24 @@ pub struct Brain {
     last: Mutex<String>,
     /// "Local only" in the settings: no AI on the internet is asked anything
     local_only: AtomicBool,
+    /// the AI chosen in the chat bar, asked first ("": the usual order; "local": only this PC)
+    pick: Mutex<String>,
+    effort: AtomicUsize,
     /// the owner's other PCs, when they think for this one
     helper: Mutex<Option<Arc<dyn Helper>>>,
     /// the PC that gave the last answer, when it wasn't this one
     helped: Mutex<Option<String>>,
 }
+
+/// How far Ultron goes for an answer (the chat bar): short, as usual, detailed, as deep as he can.
+pub const EFFORTS: usize = 4;
+pub const USUAL: usize = 1;
+/// The most the brain on this PC may write, and an internet AI (its thinking included), for each effort.
+const LENGTHS: [u32; EFFORTS] = [110, CHAT.max_tokens, 450, 900];
+const CLOUD_LENGTHS: [u32; EFFORTS] = [CLOUD_TOKENS, CLOUD_TOKENS, 6000, 16000];
+const EFFORT_NOTES: [&str; EFFORTS] = ["Answer in one short sentence.", "",
+    "The owner wants detail this time: think it through and answer in 4 to 8 sentences.",
+    "The owner wants your deepest answer this time: reason step by step, check yourself, give the reasons and an example, as long as it needs."];
 
 /// The most an internet AI may write for one answer (its thinking included). Replies stay short (the
 /// instructions ask for 1 to 3 sentences); this only stops a runaway answer.
@@ -132,7 +200,7 @@ impl Brain {
         Arc::new(Self {
             path: Mutex::new(path), download: Mutex::new(None), threads: threads.unwrap_or((cpus / 2).max(2)), ctx,
             status: Mutex::new((status, None)), loader: Mutex::new(None), waker: Mutex::new(None), engine: Mutex::new(None),
-            clouds: Mutex::new(None), last: Mutex::new(String::new()), local_only: AtomicBool::new(false), helper: Mutex::new(None), helped: Mutex::new(None), held: Default::default(),
+            clouds: Mutex::new(None), last: Mutex::new(String::new()), local_only: AtomicBool::new(false), pick: Mutex::new(String::new()), effort: AtomicUsize::new(USUAL), helper: Mutex::new(None), helped: Mutex::new(None), held: Default::default(),
         })
     }
 
@@ -159,7 +227,7 @@ impl Brain {
     }
     /// Another PC answers these messages. None: there is none, or it couldn't.
     fn away(&self, messages: &[Msg], gen: &Gen) -> Option<String> {
-        let (text, who) = self.helper()?.think(messages, gen, false).map_err(|e| println!("[brain] the other PC didn't answer: {e:#}")).ok()?;
+        let (text, who) = Self::ask_helper(&self.helper()?, messages, *gen, false).map_err(|e| println!("[brain] the other PC didn't answer: {e:#}")).ok()?;
         *self.helped.lock() = Some(who);
         Some(text)
     }
@@ -183,8 +251,48 @@ impl Brain {
     pub fn set_local_only(&self, on: bool) {
         self.local_only.store(on, Ordering::SeqCst);
     }
+    /// Nothing is asked on the internet: by the setting, or because "This PC" is chosen in the chat bar.
     pub fn local_only(&self) -> bool {
+        self.local_set() || *self.pick.lock() == LOCAL
+    }
+    /// The setting alone.
+    pub fn local_set(&self) -> bool {
         self.local_only.load(Ordering::SeqCst)
+    }
+    pub fn set_pick(&self, id: &str) {
+        *self.pick.lock() = if id == "auto" { String::new() } else { id.into() };
+    }
+    pub fn pick(&self) -> String {
+        Some(self.pick.lock().clone()).filter(|p| !p.is_empty()).unwrap_or_else(|| "auto".into())
+    }
+    pub fn set_effort(&self, n: usize) {
+        self.effort.store(n.min(EFFORTS - 1), Ordering::SeqCst);
+    }
+    pub fn effort(&self) -> usize {
+        self.effort.load(Ordering::SeqCst)
+    }
+    /// The AIs in the order they are asked now: the chosen one, then the others as in the settings.
+    fn order(&self) -> Vec<String> {
+        let Some(c) = self.clouds() else { return vec![LOCAL.into()] };
+        let (mut order, pick) = (c.order().to_vec(), self.pick.lock().clone());
+        order.sort_by_key(|id| *id != pick); // keeps the rest as it was
+        order
+    }
+    fn chat_gen(&self) -> Gen {
+        Gen { max_tokens: LENGTHS[self.effort()].min(self.ctx / 3).max(CHAT.max_tokens.min(LENGTHS[self.effort()])), ..CHAT }
+    }
+    /// The effort in words, with the note that comes just before the question.
+    fn with_effort(&self, mut messages: Vec<Msg>) -> Vec<Msg> {
+        let (note, last) = (EFFORT_NOTES[self.effort()], messages.len().saturating_sub(2));
+        if let Some(m) = messages.get_mut(last).filter(|m| m.role == "system" && !note.is_empty()) {
+            m.content = format!("{} {note}", m.content);
+        }
+        messages
+    }
+    /// Another PC of the owner is asked, and not waited for after a stop.
+    fn ask_helper(h: &Arc<dyn Helper>, messages: &[Msg], gen: Gen, code: bool) -> anyhow::Result<(String, String)> {
+        let (h, m) = (h.clone(), messages.to_vec());
+        unless_stopped(move || h.think(&m, &gen, code)).unwrap_or_else(|| Err(anyhow::anyhow!(STOPPED)))
     }
     /// Who wrote the last answer: "chatgpt", "claude", "grok", "local", or "" before the first.
     pub fn last_source(&self) -> String {
@@ -195,10 +303,14 @@ impl Brain {
         if self.local_only() {
             return LOCAL.into();
         }
-        let Some(c) = self.clouds() else { return LOCAL.into() };
-        let st = c.status();
-        st.as_array().and_then(|a| a.iter().find(|v| v["id"] == LOCAL || v["state"] == "ready"))
-            .and_then(|v| v["id"].as_str()).unwrap_or(LOCAL).to_string()
+        self.next_cloud_before_local().unwrap_or_else(|| LOCAL.into())
+    }
+    fn next_cloud_before_local(&self) -> Option<String> {
+        let st = self.clouds()?.status();
+        self.order().into_iter().take_while(|id| id != LOCAL).find(|id| Self::ready(&st, id))
+    }
+    fn ready(status: &Value, id: &str) -> bool {
+        status.as_array().is_some_and(|a| a.iter().any(|v| v["id"] == id && v["state"] == "ready"))
     }
 
     /// The desktop app hands over llama.cpp here (tests hand over a fake).
@@ -389,7 +501,7 @@ impl Brain {
                 public.push(h.clone());
             }
         }
-        let order: Vec<String> = clouds.as_ref().map(|c| c.order().to_vec()).unwrap_or_else(|| vec![LOCAL.into()]);
+        let order = self.order();
         let mut why_not_local = None;
         for id in &order {
             if id == LOCAL {
@@ -402,12 +514,13 @@ impl Brain {
                 }
             } else if let Some(c) = &clouds {
                 // the internet AIs have room for the whole conversation and every memory
-                let messages = Self::messages(user_text, lang, &public, memory, &Local::now());
-                if let Ok(text) = c.ask_one(id, &messages, CLOUD_TOKENS) {
+                let messages = self.with_effort(Self::messages(user_text, lang, &public, memory, &Local::now()));
+                if let Ok(text) = c.ask_with(id, &messages, CLOUD_LENGTHS[self.effort()], self.effort()) {
                     *self.last.lock() = id.clone();
                     *self.helped.lock() = None;
                     return Ok(Self::or_nothing(text.trim(), lang));
                 }
+                if stopped() { return Err(STOPPED.into()) }
             }
         }
         Ok(why_not_local.unwrap_or_else(|| t(lang, "None of my AIs can answer right now, sir.",
@@ -489,7 +602,7 @@ impl Brain {
     /// `history`: the conversation. `files`: pieces of the owner's own files, which only the brain on this PC reads.
     pub fn code(&self, ask: &str, lang: &str, history: &[Value], files: &[Found], coder: Option<&Path>) -> Result<String, String> {
         let order: Vec<String> = match self.clouds().filter(|_| !self.local_only() && files.is_empty()) {
-            Some(c) => c.order().to_vec(),
+            Some(_) => self.order(),
             None => vec![LOCAL.into()],
         };
         let mut why_not_local = None;
@@ -502,7 +615,10 @@ impl Brain {
                         return self.local_code(ask, lang, &coder::talk(history, true), files, coder);
                     }
                 }
-            } else if let Some(text) = self.clouds().and_then(|c| c.ask_one(id, &coder::messages(ask, lang, &coder::talk(history, false)), CLOUD_CODE_TOKENS).ok()) {
+            } else if stopped() {
+                return Err(STOPPED.into());
+            } else if let Some(text) = self.clouds().and_then(|c| c.ask_with(id, &coder::messages(ask, lang, &coder::talk(history, false)),
+                                                                            CLOUD_CODE_TOKENS.max(CLOUD_LENGTHS[self.effort()]), self.effort()).ok()) {
                 *self.last.lock() = id.clone();
                 *self.helped.lock() = None;
                 return Ok(Self::or_nothing(&coder::whole(&text, lang), lang));
@@ -515,7 +631,7 @@ impl Brain {
     fn local_code(&self, ask: &str, lang: &str, talk: &[Value], files: &[Found], coder: Option<&Path>) -> Result<String, String> {
         if let Some(h) = self.helper() {
             let mut who = String::new();
-            let r = Self::write_code(ask, lang, talk, files, &mut |m| h.think(m, &coder::CODE, true).map(|(text, name)| { who = name; text }));
+            let r = Self::write_code(ask, lang, talk, files, &mut |m| Self::ask_helper(&h, m, coder::CODE, true).map(|(text, name)| { who = name; text }));
             match r {
                 Ok(text) => {
                     *self.helped.lock() = Some(who);
@@ -570,7 +686,7 @@ impl Brain {
     fn local_reply(&self, user_text: &str, lang: &str, history: &[Value], memory: &[String], studied: &[Found]) -> Result<String, String> {
         if let Some(h) = self.helper() {
             let mut who = String::new();
-            let r = Self::write_reply(user_text, lang, history, memory, studied, &mut |m| h.think(m, &CHAT, false).map(|(text, name)| { who = name; text }));
+            let r = Self::write_reply(user_text, lang, history, memory, studied, &mut |m| Self::ask_helper(&h, &self.with_effort(m.to_vec()), self.chat_gen(), false).map(|(text, name)| { who = name; text }));
             match r {
                 Ok(text) => {
                     *self.helped.lock() = Some(who);
@@ -586,7 +702,7 @@ impl Brain {
         let _waiting = Waiting::new();
         let mut engine = self.usual();
         let engine = engine.as_mut().ok_or("no engine")?;
-        Self::write_reply(user_text, lang, history, memory, studied, &mut |m| engine.chat(m, &CHAT))
+        Self::write_reply(user_text, lang, history, memory, studied, &mut |m| engine.chat(&self.with_effort(m.to_vec()), &self.chat_gen()))
     }
     /// Too long for the model's memory: forgets the oldest messages first, then the oldest saved memories.
     fn write_reply(user_text: &str, lang: &str, history: &[Value], memory: &[String], studied: &[Found], chat: &mut dyn FnMut(&[Msg]) -> anyhow::Result<String>) -> Result<String, String> {
@@ -620,7 +736,7 @@ impl Brain {
             return None;
         }
         let c = self.clouds()?;
-        c.order().iter().filter(|id| *id != LOCAL).find_map(|id| {
+        self.order().iter().filter(|id| *id != LOCAL).find_map(|id| {
             let text = c.ask_one(id, messages, max_tokens).ok()?;
             *self.last.lock() = id.clone();
             Some(text)
@@ -631,7 +747,8 @@ impl Brain {
         if self.local_only() {
             return None;
         }
-        self.clouds()?.status().as_array()?.iter().find(|v| v["id"] != LOCAL && v["state"] == "ready")?["id"].as_str().map(String::from)
+        let st = self.clouds()?.status();
+        self.order().into_iter().find(|id| id != LOCAL && Self::ready(&st, id))
     }
 
     /// A short spoken answer from web search snippets. None if the brain isn't ready.
@@ -642,7 +759,7 @@ impl Brain {
         let messages = [Msg { role: "system", content: system },
                         Msg { role: "user", content: format!("Question: {question}\n\nSearch results:\n{context}") }];
         if let Some(c) = self.clouds().filter(|_| !self.local_only()) {
-            for id in c.order() {
+            for id in &self.order() {
                 if id == LOCAL {
                     break;
                 }

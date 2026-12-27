@@ -71,6 +71,10 @@ pub trait Cloud: Send + Sync {
     fn model(&self) -> String;
     /// `max_tokens`: the most it may write (its thinking included, for models that think).
     fn chat(&self, key: &str, messages: &[Msg], max_tokens: u32) -> Result<Answer, Fail>;
+    /// The same with the effort chosen in the chat bar (`brain::EFFORTS`), for an AI that has such a setting of its own.
+    fn chat_with(&self, key: &str, messages: &[Msg], max_tokens: u32, _effort: usize) -> Result<Answer, Fail> {
+        self.chat(key, messages, max_tokens)
+    }
 }
 
 // ------------------------------------------------------------------ ChatGPT (OpenAI Chat Completions)
@@ -272,6 +276,9 @@ impl Cloud for Claude {
         self.model.clone()
     }
     fn chat(&self, key: &str, messages: &[Msg], max_tokens: u32) -> Result<Answer, Fail> {
+        self.chat_with(key, messages, max_tokens, crate::brain::USUAL)
+    }
+    fn chat_with(&self, key: &str, messages: &[Msg], max_tokens: u32, effort: usize) -> Result<Answer, Fail> {
         use anthropic::types::beta::messages::{
             BetaEffortLevel, BetaFallbacksParam, BetaMessageParam, BetaOutputConfig, BetaStopReason, MessageCreateParams,
         };
@@ -289,11 +296,11 @@ impl Cloud for Claude {
         if turns.is_empty() {
             return Err(Fail::Other("nothing to ask".into()));
         }
-        // a spoken assistant: little thinking, so it answers quickly. If this model declines a question for safety
+        // a spoken assistant: little thinking, so it answers quickly, unless the owner asks for more. If this model declines a question for safety
         // reasons, Anthropic's server tries the fallback model it picks for that kind of question.
         let params = MessageCreateParams::new(self.model.as_str(), turns, i64::from(max_tokens))
             .system(system)
-            .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Low))
+            .output_config(BetaOutputConfig::new().effort(match effort { 0 | 1 => BetaEffortLevel::Low, 2 => BetaEffortLevel::High, _ => BetaEffortLevel::Max }))
             .add_beta("server-side-fallback-2026-07-01")
             .fallbacks(BetaFallbacksParam::Default);
         // the SDK is async: run it on a thread of its own, outside any runtime the caller may be in
@@ -580,9 +587,14 @@ impl Clouds {
 
     /// Asks one AI by id. Err(reason) when it's skipped or fails.
     pub fn ask_one(&self, id: &str, messages: &[Msg], max_tokens: u32) -> Result<String, String> {
+        self.ask_with(id, messages, max_tokens, crate::brain::USUAL)
+    }
+    /// The same with an effort. Err("stopped"): the owner didn't want to wait; the AI isn't at fault.
+    pub fn ask_with(&self, id: &str, messages: &[Msg], max_tokens: u32, effort: usize) -> Result<String, String> {
         let cloud = self.cloud(id).ok_or("unknown")?.clone();
         let key = self.usable(id).map_err(str::to_string)?;
-        match cloud.chat(&key, messages, max_tokens) {
+        let m = messages.to_vec();
+        match crate::brain::unless_stopped(move || cloud.chat_with(&key, &m, max_tokens, effort)).ok_or("stopped")? {
             Ok(a) => {
                 self.succeeded(id, a.tokens);
                 Ok(a.text)

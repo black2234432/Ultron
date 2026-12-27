@@ -91,7 +91,7 @@ fn vid_set(stage: &'static str, err: &str, hint: &str) {
             h.set_text_content(Some("7 SHORT RECORDINGS · ABOUT 1 MINUTE · QUIET ROOM"));
             go.set_text_content(Some("Start"));
             if stage == "pin" {
-                input("#vidPin").set_value("");
+                crate::slots::clear("#vidPin");
                 timeout(50, || focus("#vidPin"));
             }
         }
@@ -136,6 +136,7 @@ async fn vid_go() {
         let r = call("voiceid_begin", vec![json!(input("#vidPin").value())]).await;
         if !r.on("ok") {
             let err = if r.str("error") == "wrong_pin" { "WRONG PIN · CODE INCORRECT".to_string() } else { js_string(r.at("error")).to_uppercase() };
+            crate::slots::fail("#vidPin");
             return vid_set(stage, &err, "");
         }
         {
@@ -685,7 +686,7 @@ async fn refresh_ai() {
     app().ai_timer.set(timeout(3000, || spawn(refresh_ai())));
 }
 
-fn open_ai() {
+pub fn open_ai() {
     if locked() {
         return;
     }
@@ -938,13 +939,7 @@ pub fn bind_ui() {
             tick().await;
         });
     });
-    on("#chatForm", "submit", |e| {
-        e.prevent_default();
-        let i = input("#chatInput");
-        spawn(send(i.value(), "typed"));
-        i.set_value("");
-    });
-    on("#btnMic", "click", |_| spawn(listen(false)));
+    crate::prompt::init();
     on("#lockMic", "click", |_| spawn(listen(false)));
     on("#chipVoice", "click", |_| open_voice_id());
     on("#chipSpotify", "click", |_| spawn(open_spotify()));
@@ -1041,14 +1036,10 @@ pub fn bind_ui() {
             tick().await;
         });
     });
-    on("#pinInput", "input", |_| {
-        let i = input("#pinInput");
-        let v: String = i.value().chars().filter(|c| c.is_ascii_digit()).collect();
-        i.set_value("");
-        for c in v.chars() {
-            crate::lock::pin_key(&c.to_string());
-        }
-    });
+    for sel in ["#pinInput", "#vidPin", "#fidPin"] {
+        crate::slots::init(sel);
+    }
+    on("#pinInput", "input", |_| set_text("#pinErr", ""));
     listen_on(&doc(), "keydown", |e| {
         let Some(k) = e.dyn_ref::<KeyboardEvent>() else { return };
         let key = k.key();
@@ -1087,9 +1078,10 @@ pub fn bind_ui() {
             if key == "Enter" {
                 e.prevent_default();
                 crate::lock::pin_key("ok");
-            } else if key == "Backspace" {
+            } else if !is_focused("#pinInput") && (key == "Backspace" || key.chars().all(|c| c.is_ascii_digit())) {
                 e.prevent_default();
-                crate::lock::pin_key("del");
+                focus("#pinInput");
+                crate::lock::pin_key(if key == "Backspace" { "del" } else { &key });
             }
             return;
         }

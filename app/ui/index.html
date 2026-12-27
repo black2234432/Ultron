@@ -112,12 +112,18 @@
     <article class="glass card chat">
       <h3>Conversation</h3>
       <div class="messages" id="messages"></div>
-      <form class="chat-input pill glass" id="chatForm">
-        <span class="caret">›</span>
-        <input id="chatInput" placeholder="Type to Ultron…" autocomplete="off" maxlength="20000">
-        <span class="kbd" id="kbdHint">Ctrl + Space · talk: Ctrl + Shift + Space</span>
-        <button type="button" class="mic" id="btnMic" title="Talk to Ultron (Ctrl+Shift+Space)"><span class="mic-ring" id="micRing"></span><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-        <button class="send" title="Send (Enter)"><svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2-7z"/></svg></button>
+      <form class="chat-input glass" id="chatForm">
+        <span class="pb-glow" id="pbGlow" aria-hidden="true"><i></i></span>
+        <div class="pb-menu" id="pbMenu" role="listbox"></div>
+        <textarea id="chatInput" rows="1" placeholder="Type to Ultron…  @ to look somewhere, / for orders" autocomplete="off" spellcheck="false" maxlength="20000" role="combobox" aria-label="Message to Ultron" aria-controls="pbMenu" aria-expanded="false" aria-autocomplete="list"></textarea>
+        <div class="pb-row">
+          <button type="button" class="pb-btn round" id="pbPlus" title="Where to look · Où chercher" aria-label="Where to look" aria-haspopup="listbox"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button type="button" class="pb-btn" id="pbModel" title="Which AI answers · Quelle IA répond" aria-haspopup="listbox"><b>Automatic</b><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></button>
+          <button type="button" class="pb-btn" id="pbEffort" title="How much effort · Quel effort" aria-haspopup="true"><b></b><svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></button>
+          <span class="kbd" id="kbdHint">Ctrl + Space · talk: Ctrl + Shift + Space</span>
+          <button type="button" class="mic" id="btnMic" title="Talk to Ultron (Ctrl+Shift+Space)"><span class="mic-ring" id="micRing"></span><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+          <button type="button" class="send" id="pbSend"><svg viewBox="0 0 24 24"><path d=""/></svg></button>
+        </div>
       </form>
     </article>
   </section>
@@ -178,7 +184,6 @@
     <h1 id="lockTitle">ULTRON · LOCKED</h1>
     <p id="lockSub">VOICE NOT RECOGNISED · VOIX NON RECONNUE</p>
     <p class="hint" id="lockHint">ENTER PIN TO UNLOCK · ENTREZ LE CODE PIN</p>
-    <div class="pin-dots" id="pinDots"></div>
     <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" maxlength="8">
     <p class="err" id="pinErr"></p>
     <div class="keypad" id="keypad"></div>

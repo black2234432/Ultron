@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 pub const KEYS: &[(&str, &str)] = &[("speak", "bool"), ("sounds", "bool"), ("briefing", "bool"),
     ("phone_briefing", "bool"), ("brief_time", "str"), ("lock_on_start", "bool"), ("face_again", "str"), ("camera", "str"), ("use_pc", "bool"),
-    ("local_only", "bool"), ("gemma", "bool"), ("coder", "bool"), ("library", "bool"), ("watch", "bool"), ("study_on", "bool"), ("study_time", "str"), ("study_minutes", "int"), ("study_web", "bool"),
+    ("local_only", "bool"), ("chat_ai", "str"), ("effort", "int"), ("gemma", "bool"), ("coder", "bool"), ("library", "bool"), ("watch", "bool"), ("study_on", "bool"), ("study_time", "str"), ("study_minutes", "int"), ("study_web", "bool"),
     ("home_on", "bool"), ("home_sync", "bool"), ("home_think", "bool"), ("home_lend", "str")];
 
 pub struct Prefs {
@@ -59,6 +59,8 @@ impl Prefs {
             ("str", Value::String(s)) if key == "face_again" && ["always", "5", "15", "start"].contains(&s.as_str()) => value,
             ("str", Value::String(s)) if key == "camera" && s.len() <= 200 && !s.chars().any(char::is_control) => value,
             ("str", Value::String(s)) if key == "home_lend" && ["off", "little", "full"].contains(&s.as_str()) => value,
+            ("str", Value::String(s)) if key == "chat_ai" && ["auto", "chatgpt", "claude", "grok", "local"].contains(&s.as_str()) => value,
+            ("int", Value::Number(n)) if key == "effort" => if n.as_u64().is_some_and(|n| n < crate::brain::EFFORTS as u64) { value } else { return false },
             ("int", Value::Number(n)) if n.as_i64().is_some_and(|n| (10..=480).contains(&n)) => value,
             _ => return false,
         };
@@ -92,6 +94,8 @@ mod tests {
         let prefs = Prefs::new(p.clone(), defaults.clone());
         assert!(prefs.get_bool("speak"));
         assert!(prefs.set("speak", json!(false)) && prefs.set("brief_time", json!("6:05")));
+        assert!(prefs.set("effort", json!(3)) && prefs.set("chat_ai", json!("claude")));
+        assert!(!prefs.set("effort", json!(4)) && !prefs.set("effort", json!(-1)) && !prefs.set("chat_ai", json!("gemini")) && !prefs.set("study_minutes", json!(3)));
         assert!(!prefs.set("speak", json!("no")) && !prefs.set("brief_time", json!("25:00")) && !prefs.set("hack", json!(true)));
         let again = Prefs::new(p.clone(), defaults.clone());
         assert!(!again.get_bool("speak"));

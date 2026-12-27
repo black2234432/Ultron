@@ -34,7 +34,6 @@ pub struct App {
     pub lang: RefCell<String>,
     pub shown: RefCell<HashSet<i64>>,
     // the PIN pad
-    pub pin: RefCell<String>,
     pub pin_stage: Cell<&'static str>,
     pub first_pin: RefCell<String>,
     // you talking, Ultron talking
@@ -108,7 +107,6 @@ pub fn start() {
         busy: Cell::new(false),
         lang: RefCell::new("en".into()),
         shown: RefCell::new(HashSet::new()),
-        pin: RefCell::new(String::new()),
         pin_stage: Cell::new("unlock"),
         first_pin: RefCell::new(String::new()),
         listening: Cell::new(false),

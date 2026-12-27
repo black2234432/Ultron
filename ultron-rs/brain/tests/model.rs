@@ -229,3 +229,22 @@ fn a_linked_pc_thinks_with_a_real_model() {
         assert!(small.brain().helped().is_some(), "{r}");
     }
 }
+
+/// The stop square of the chat: a long answer ends at once, and the next question is answered as usual.
+#[test]
+fn stops_when_asked() {
+    use ultron_core::brain::{stop_answer, Answering, STOPPED};
+    let Some(path) = model() else { return eprintln!("ULTRON_TEST_MODEL not set: skipped") };
+    let mut engine = ultron_brain::load(&path, 4, 2048).expect("model loads");
+    let ask = |t: &str| vec![Msg { role: "user", content: t.into() }];
+    let owner = Answering::start();
+    let presses = std::thread::spawn(|| { std::thread::sleep(std::time::Duration::from_secs(3)); stop_answer(); Instant::now() });
+    let r = engine.chat(&ask("Write a very long story about a robot, at least 2000 words."), &Gen { max_tokens: 1500, ..CHAT });
+    let late = presses.join().unwrap().elapsed().as_secs_f32();
+    println!("[model] stopped {late:.2}s after the button");
+    assert_eq!(r.expect_err("it went on to the end").to_string(), STOPPED);
+    assert!(owner.cut() && late < 2.0);
+    drop(owner);
+    let owner = Answering::start();
+    assert!(!engine.chat(&ask("Say hi."), &Gen { max_tokens: 20, ..CHAT }).expect("the next answer").is_empty() && !owner.cut());
+}

@@ -68,9 +68,18 @@ Needs Ubuntu 24.04, Mint 22, Debian 13, Fedora 40 or anything as recent (glibc 2
 | Click the red bar at the top of the screen | The full dashboard opens: "Hello, sir." |
 | `Ctrl + Space` (anywhere) | Opens Ultron and puts the cursor in the chat box |
 | `Ctrl + Shift + Space` (anywhere) or the 🎙 button | **Talk to Ultron.** Speak, then pause: he answers out loud |
+| The arrow in the chat, or `Enter` (`Shift + Enter`: a new line) | Sends what you wrote. While Ultron thinks, the arrow is a square: click it and he stops |
 | `Esc` or the **⌃** button | Back to the small bar |
 | 🔒 button or type "lock" | Locks Ultron; your PIN unlocks it |
 | `Esc` while Ultron talks, click the orb, or type "stop" / "tais-toi" | Ultron stops talking |
+
+**The chat bar.** Under your text:
+
+- **+** or `@` says where to look: `@web`, `@youtube`, `@spotify`. `/` lists what he can do: `/picture`, `/video`, `/3d`, `/code`, `/timer`, `/remind`, `/pc`, `/design`. Type the rest after it ("/timer 10 minutes"), in English or French.
+- **Which AI answers.** *Automatic* follows the usual order. Choose ChatGPT, Claude or Grok to ask that one first (if it can't answer, the next one does), or *This PC* so that nothing leaves it. With *Local only* on, the internet ones are greyed out.
+- **How much effort**, from *Low* (one short sentence, the fastest) to *Max* (the most detail, the slowest). With the brain on this PC it sets how long the answer may be, so *Max* can take minutes on a small laptop. With an online AI it can cost more.
+
+While he thinks, nine small lights turn in the chat with a stopwatch, then: "Done in 1.2s", "Stopped after" or "Failed after".
 
 **His avatar.** With the dashboard closed, the small bar shows Ultron as a soft little thing with two eyes, and another one for each thing he does. One melts into the next, in the colour of your dashboard:
 

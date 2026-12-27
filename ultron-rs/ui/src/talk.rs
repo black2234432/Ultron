@@ -2,6 +2,7 @@
 //! deep voice (or a Windows voice until it is installed), the beeps and chimes, the toast and the orb's label.
 use crate::app::{app, call, mode, state, tick};
 use crate::render::{scroll_chat, set_bar_status};
+use crate::lattice::{End, Loader};
 use crate::util::*;
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
@@ -260,19 +261,22 @@ pub async fn send(text: String, source: &str) {
     // your bubble right away, while Ultron works
     let bx = el("#messages");
     let tmp = doc().create_element("div").expect("a div");
-    tmp.set_class_name("msg user");
+    tmp.set_class_name("msg user now");
     tmp.set_inner_html(&format!("<small>You · {} · now</small>{}", if source == "voice" { "🎙 voice" } else { "⌨ typed" }, crate::code::html(&text)));
-    let typing = doc().create_element("div").expect("a div");
-    typing.set_class_name("msg ultron typing");
-    typing.set_inner_html("<span></span><span></span><span></span>");
+    for old in all_in(&bx, ".ll") {
+        old.remove(); // the time of the last answer
+    }
+    let loader = Loader::start();
+    crate::prompt::set_busy(true);
     let _ = bx.append_child(&tmp);
-    let _ = bx.append_child(&typing);
+    let _ = bx.append_child(loader.element());
     scroll_chat();
     match a.api.try_call("send_message", vec![json!(text), json!(source)]).await {
         Ok(r) => {
             tmp.remove();
-            typing.remove();
             tick().await;
+            loader.end(if r.str("action") == "stopped" { End::Stopped } else if r.on("ok") && !r.on("failed") { End::Done } else { End::Failed });
+            scroll_chat();
             if r.on("ok") {
                 *a.lang.borrow_mut() = r.str("lang");
                 let action = r.str("action");
@@ -289,11 +293,12 @@ pub async fn send(text: String, source: &str) {
             }
         }
         Err(e) => {
-            typing.remove();
+            loader.end(End::Failed);
             log_error(&e);
         }
     }
     a.busy.set(false);
+    crate::prompt::set_busy(false);
     body_remove(&["thinking"]);
     set_orb_label("");
 }

@@ -45,7 +45,19 @@ impl Api {
     /// `api.method(args…)`: what Rust answered, or why it failed.
     pub async fn try_call(&self, method: &str, args: Vec<Value>) -> Result<Value, String> {
         match self {
-            Api::Demo(d) => Ok(d.borrow_mut().call(method, &args)),
+            Api::Demo(d) => {
+                if method == "send_message" {
+                    // it thinks for a moment, as a real AI does (?think=ms)
+                    d.borrow_mut().stop = false;
+                    let ms = crate::util::param("think").and_then(|v| v.parse::<u32>().ok()).unwrap_or(1200);
+                    for _ in 0..ms / 50 {
+                        crate::util::sleep(50).await;
+                        if d.borrow().stop { break }
+                    }
+                }
+                let r = d.borrow_mut().call(method, &args);
+                Ok(r)
+            }
             Api::Tauri => {
                 let (internals, invoke) = tauri().ok_or("Tauri is gone")?;
                 let payload = to_js(&json!({ "method": method, "args": args }));

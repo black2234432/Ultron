@@ -191,6 +191,7 @@ rx!(ASK, r"\b(?:how|why|what|which|when|difference|comment|pourquoi|qu['’]est|
 rx!(ERROR, r"error\[E\d{4}\]|traceback \(most recent|\b(?:type|syntax|reference|name|value|index|key|attribute|import|indentation)error\b|null ?pointer|segmentation fault|undefined is not|cannot borrow|does(?:n't| not) compile|ne compile pas|stack overflow|npm err");
 rx!(NOT, r"\b(?:qr|bar|zip|postal|pin|promo|dress|secret|morse|area|discount|country|penal|civil|building|da vinci) ?codes?\b|\bcodes? (?:qr|barres?|postal|pin|promo|secret|morse|p[ée]nal|civil|de la route|wifi|du b[âa]timent)\b|",
     r"\b(?:snakes?|serpents?|monty|workout|sport|musculation|diet|r[ée]gime|entra[iî]nement|rouille|rusty?\b.{0,20}\b(?:car|metal|iron|stain|pan|bike)|(?:remove|stop|clean) (?:the )?rust|island|coffee|caf[ée]|t[ée]l[ée]vision|tv)\b");
+rx!(GAME, r"\b(?:snake|serpent) game\b|\b(?:jeu|game) (?:du |de |of )?(?:snake|serpent)\b");
 rx!(CRATE, r"\b(?:crates?|cargo|tokio|serde|reqwest|tauri|clap|regex|rayon|axum|actix|anyhow|egui|bevy|use \w+::)\b");
 rx!(ABOUT_IT, r"^(?:continue|go on|continuez|la suite|and |now |et |maintenant )|\b(?:it|that|this|them|the code|the function|line \d+|ligne \d+|[çc]a|cela|ce code|le code|la fonction|celle|celui|faster|shorter|simpler|plus (?:rapide|court|simple)|",
     r"comments?|commentaires?|error|erreur|bug|tests?|instead|plut[ôo]t|does(?:n't| not) work|marche pas|fonctionne pas|rename|renomme|add|ajoute|remove|enl[èe]ve|change|remplace|version)\b");
@@ -203,7 +204,7 @@ pub fn asks(text: &str, after_code: bool) -> bool {
     if ORDER.is_match(text) {
         return false;
     }
-    if !NOT.is_match(text) && ((LANG.is_match(text) && (VERB.is_match(text) || ASK.is_match(text) || THING.is_match(text))) || (THING.is_match(text) && VERB.is_match(text))) {
+    if (!NOT.is_match(text) || GAME.is_match(text)) && ((LANG.is_match(text) && (VERB.is_match(text) || ASK.is_match(text) || THING.is_match(text))) || (THING.is_match(text) && VERB.is_match(text))) {
         return true;
     }
     after_code && ABOUT_IT.is_match(text)
@@ -255,6 +256,7 @@ mod tests {
             assert!(!asks(no, false), "{no}");
         }
         assert!(asks("now make it faster", true) && asks("ajoute des commentaires", true) && asks("continue", true) && !asks("now make it faster", false));
+        assert!(asks("write a snake game in python", false) && asks("écris un jeu de serpent en python", false) && !asks("make the python snake eat", false));
         assert!(!asks("Who was Napoleon?", true) && !asks("open Spotify", true));
     }
 

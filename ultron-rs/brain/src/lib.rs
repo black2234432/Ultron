@@ -16,7 +16,7 @@ use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
-use ultron_core::brain::{chatml, Brain, Engine, Gen, Msg, CHAT, INTERRUPTED, WAITING};
+use ultron_core::brain::{chatml, Brain, Engine, Gen, Msg, stopped, CHAT, INTERRUPTED, STOPPED, WAITING};
 use std::time::Instant;
 
 static BACKEND: OnceLock<Result<LlamaBackend, String>> = OnceLock::new();
@@ -242,13 +242,12 @@ impl Llama {
         self.read.truncate(keep);
         let new = &tokens[keep..];
         // study gives way to the owner's questions: it reads in small bites and looks up after each
-        let gives_way = || gen.background && WAITING.load(Ordering::SeqCst) > 0;
-        let bite = if gen.background { 64 } else { new.len().max(1) };
+        let gives_way = || if gen.background && WAITING.load(Ordering::SeqCst) > 0 { bail!(INTERRUPTED) } else if stopped() { bail!(STOPPED) } else { Ok(()) };
+        // (512: what llama.cpp reads at once anyway, so looking up in between costs nothing)
+        let bite = if gen.background { 64 } else { 512 };
         let mut last = 0;
         for (b, part) in new.chunks(bite).enumerate() {
-            if gives_way() {
-                bail!(INTERRUPTED);
-            }
+            gives_way()?;
             let mut batch = LlamaBatch::new(part.len(), 1);
             last = part.len() - 1;
             for (i, tok) in part.iter().enumerate() {
@@ -279,9 +278,7 @@ impl Llama {
         }
         let mut tok = sampler.sample(session.ctx(), last as i32); // also accepts it (repeat penalty)
         'talk: loop {
-            if gives_way() {
-                bail!(INTERRUPTED);
-            }
+            gives_way()?;
             if vocab.is_eog(tok) {
                 break;
             }
@@ -342,7 +339,7 @@ impl Engine for Llama {
         if let Some(c) = &self.card { card::answering(c, true) }
         let answer = self.answer(&tokens, gen);
         if let Some(c) = &self.card { card::answering(c, false) }
-        if answer.as_ref().is_err_and(|e| e.to_string() != INTERRUPTED) {
+        if answer.as_ref().is_err_and(|e| ![INTERRUPTED, STOPPED].contains(&e.to_string().as_str())) {
             self.forget(); // start clean next time
         }
         answer

@@ -424,3 +424,87 @@ fn claude_alone_through_the_chain() {
     assert_eq!(clouds.ask_one("claude", &m, 100).unwrap_err(), "busy"); // not asked: still waiting
     assert_eq!(mock.requests().len(), 1);
 }
+
+// ------------------------------------------------------------------ the chat bar: which AI, how much effort, stop
+
+#[test]
+fn the_ai_chosen_in_the_chat_bar_is_asked_first() {
+    let c = chain(json!({}));
+    c.brain.set_pick("claude");
+    assert_eq!((c.brain.pick().as_str(), c.brain.next_source().as_str()), ("claude", "claude"));
+    assert_eq!(ask(&c, "a"), "Claude answers");
+    assert_eq!(c.brain.next_cloud().as_deref(), Some("claude"));
+    // it can't: the others, as usual
+    c.claude.then(Err(Fail::Offline("x".into())));
+    assert_eq!(ask(&c, "b"), "ChatGPT answers");
+    c.brain.set_pick("auto");
+    assert_eq!((c.brain.pick().as_str(), c.brain.next_source().as_str()), ("auto", "chatgpt"));
+}
+
+#[test]
+fn this_pc_chosen_means_nothing_leaves_it() {
+    let c = chain(json!({}));
+    c.brain.set_pick(LOCAL);
+    assert!(ask(&c, "a").contains("brain isn't installed"));
+    assert!(c.brain.summarize("weather", "snippets", "en").is_none());
+    assert!(c.brain.ask_clouds(&convo(), 100).is_none() && c.brain.next_cloud().is_none());
+    let _ = c.brain.code("write a rust function", "en", &[], &[], None);
+    assert_eq!((c.gpt.times(), c.claude.times()), (0, 0));
+    assert!(c.brain.local_only() && !c.brain.local_set());
+    // and the setting wins over an internet AI chosen in the bar
+    c.brain.set_pick("chatgpt");
+    c.brain.set_local_only(true);
+    ask(&c, "a");
+    assert_eq!((c.gpt.times(), c.brain.next_source().as_str()), (0, LOCAL));
+}
+
+#[test]
+fn effort_is_told_to_the_ai() {
+    let c = chain(json!({}));
+    let note = |c: &Chain| { let a = c.gpt.asked.lock(); let m = &a.last().unwrap().1; m[m.len() - 2].content.clone() };
+    ask(&c, "a");
+    assert!(note(&c).ends_with("\"sir\"."), "as before by default: {}", note(&c));
+    c.brain.set_effort(0);
+    ask(&c, "a");
+    assert!(note(&c).contains("one short sentence"));
+    c.brain.set_effort(99);
+    assert_eq!(c.brain.effort(), 3);
+    ask(&c, "a");
+    assert!(note(&c).contains("deepest"));
+}
+
+/// An AI that takes 5 seconds.
+struct Slow;
+impl Cloud for Slow {
+    fn id(&self) -> &'static str { "chatgpt" }
+    fn label(&self) -> &'static str { "ChatGPT" }
+    fn model(&self) -> String { "slow".into() }
+    fn chat(&self, _: &str, _: &[Msg], _: u32) -> Result<Answer, Fail> {
+        std::thread::sleep(Duration::from_secs(5));
+        Ok(Answer { text: "late".into(), tokens: 1 })
+    }
+}
+
+#[test]
+fn stop_gives_up_the_answer_at_once() {
+    use ultron_core::brain::{stop_answer, Answering};
+    let dir = tempfile::tempdir().unwrap();
+    let claude = Fake::new("claude", "Claude");
+    let clouds = Clouds::with(dir.path(), &json!({}), vec![Arc::new(Slow), claude.clone()]);
+    clouds.set_key("chatgpt", GPT_KEY).unwrap();
+    clouds.set_key("claude", CLAUDE_KEY).unwrap();
+    let brain = Brain::new(dir.path().join("none.gguf"), Some(2), 2048);
+    brain.set_clouds(clouds.clone());
+    let t = std::time::Instant::now();
+    let a = Answering::start();
+    assert!(!a.cut());
+    std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(300)); stop_answer() });
+    assert!(brain.reply("a", "en", &[], &[]).is_err());
+    assert!(a.cut() && t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+    // the next AI isn't asked, and this one isn't seen as broken
+    assert_eq!((claude.times(), clouds.status()[0]["state"].as_str()), (0, Some("ready")));
+    drop(a);
+    // the stop was for that answer only
+    let _a = Answering::start();
+    assert!(!ultron_core::brain::stopped());
+}

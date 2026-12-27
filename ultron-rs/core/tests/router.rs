@@ -185,3 +185,52 @@ fn parsers() {
     assert_eq!(wall(&w.end.unwrap()), "2026-03-11 17:00:00");
     assert_eq!(router::parse_place("weather in New York today").as_deref(), Some("New York"));
 }
+
+/// The shortcuts of the chat bar ("/timer", "@web"...): each sentence they write starts what it promises.
+#[allow(dead_code)]
+#[path = "../../ui/src/phrases.rs"]
+mod phrases;
+
+#[test]
+fn the_chat_shortcuts_are_understood() {
+    use phrases::{expand, Said, ORDERS, PLACES};
+    use ultron_core::{coder, hands, picture, sculptor, skin};
+    let now = NaiveDateTime::parse_from_str("2026-03-03 10:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
+    let said = |t: String, fr| match expand(&t, fr) { Said::Send(s) => s, Said::Empty => panic!("{t}: nothing to send") };
+    let calls = |t: &str| { let c = FakeCtx { now, calls: RefCell::new(vec![]) }; let _ = router::route(t, &c); c.calls.into_inner() };
+    let called = |t: &str, what: &str, part: &str| calls(t).iter().any(|c| c[0] == what && c.to_string().to_lowercase().contains(part));
+    let mut bad = vec![];
+    let mut check = |x: &str, ok: bool, s: String| if !ok { bad.push(format!("{x}: {s:?} -> {:?}", calls(&s))) };
+    for (sign, x) in PLACES.iter().map(|x| ('@', x)).chain(ORDERS.iter().map(|x| ('/', x))) {
+        let tries: &[(&str, bool)] = match x.key {
+            "web" => &[("best pizza in rabat", false), ("les meilleures pizzas", false)],
+            "youtube" => &[("lofi music", false), ("musique douce", true)],
+            "spotify" => &[("daft punk", false), ("daft punk", true)],
+            "timer" => &[("10 minutes", false), ("10 minutes", true), ("1 hour", false)],
+            "remind" => &[("at 18:30 to call mom", false), ("in 20 minutes to drink water", false), ("à 18h30 d'appeler maman", false)],
+            "pc" => &[("open notepad and write hello", false), ("ouvrir le bloc-notes et écrire bonjour", false)],
+            "design" => &[("make the clock bigger", false), ("mets l'horloge en plus grand", false)],
+            "code" => &[("a snake game in python", false), ("un jeu de serpent en python", false)],
+            _ => &[("a red car", false), ("une voiture rouge", false), ("un chat", false), ("cat", false), ("voiture", true)],
+        };
+        for (text, fr) in tries {
+            let s = said(format!("{sign}{} {text}", x.key), *fr);
+            let ok = match x.key {
+                "web" => called(&s, "web_search", "pizza"),
+                "youtube" => called(&s, "open_url", "youtube"),
+                "spotify" => called(&s, "play_music", "\"daft punk\""),
+                "timer" => called(&s, "add_timer", if text.contains("hour") { "3600" } else { "600" }),
+                "remind" => called(&s, "add_reminder", if text.contains("20") { "10:20" } else { "18:30" }),
+                "picture" => picture::ask(&s).is_some_and(|w| !w.video),
+                "video" => picture::ask(&s).is_some_and(|w| w.video),
+                "3d" => sculptor::ask(&s).is_some(),
+                "code" => coder::asks(&s, false),
+                "pc" => hands::parse(&s).is_some(),
+                "design" => skin::parse(&s).is_some(),
+                _ => false,
+            };
+            check(x.key, ok, s);
+        }
+    }
+    assert!(bad.is_empty(), "not understood:\n{}", bad.join("\n"));
+}

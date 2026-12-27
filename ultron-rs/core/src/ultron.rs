@@ -218,7 +218,7 @@ impl Ultron {
             "speak": settings.bool("ui.speak_replies", true), "sounds": true, "briefing": true,
             "phone_briefing": false, "brief_time": "07:30", "use_pc": false, "face_again": "5", "camera": "", "faceid": false,
             "home_on": false, "home_sync": true, "home_think": true, "home_lend": "off",
-            "local_only": true, "gemma": auto && specs::recommend(&specs).model.key == specs::GEMMA, "coder": true, "library": false, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
+            "local_only": true, "chat_ai": "auto", "effort": 1, "gemma": auto && specs::recommend(&specs).model.key == specs::GEMMA, "coder": true, "library": false, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
         }).as_object().unwrap().clone();
         let prefs = Prefs::new(root.join("data").join("prefs.json"), defaults);
         let store = Storage::open(&root.join("data").join("ultron.db"))?;
@@ -271,6 +271,8 @@ impl Ultron {
         let clouds = Clouds::new(root, &cfg("ai"), http.clone());
         brain.set_clouds(clouds.clone());
         brain.set_local_only(prefs.get_bool("local_only"));
+        brain.set_pick(&prefs.get_str("chat_ai").unwrap_or_default());
+        brain.set_effort(prefs.get("effort").as_u64().map_or(crate::brain::USUAL, |n| n as usize));
         let teacher = Teacher::new(root)?;
         let carver = carver::Carver::new(root)?;
         Ok(Arc::new_cyclic(|me: &Weak<Ultron>| {
@@ -588,6 +590,8 @@ impl Ultron {
             }
             "greeting" => self.greeting(),
             "send_message" => self.send_message(&s(0), args.get(1).and_then(|v| v.as_str()).unwrap_or("typed")),
+            // the stop button of the chat bar
+            "stop_answer" => { crate::brain::stop_answer(); Value::Null }
             // lock and PIN
             "lock" => { self.lock(); Value::Null }
             "unlock" => self.unlock(&s(0)),
@@ -770,7 +774,7 @@ impl Ultron {
             },
             "volume": self.volume_snapshot(),
             "brain": {"status": self.brain.status(), "model": self.brain.model_name(), "note": self.specs["note"],
-                      "source": self.brain.last_source(), "next": self.brain.next_source(), "gemma": self.gemma_state(), "coder": self.coder_state()},
+                      "source": self.brain.last_source(), "next": self.brain.next_source(), "pick": self.brain.pick(), "effort": self.brain.effort(), "local_only": self.brain.local_set(), "gemma": self.gemma_state(), "coder": self.coder_state()},
             "setup": self.setup.get(),
             "voice": self.voice.snapshot(),
             "listen": self.listener.snapshot(),
@@ -802,7 +806,7 @@ impl Ultron {
                 v["model"] = json!(self.brain.model_name());
             }
         }
-        json!({"order": list, "source": self.brain.last_source(), "next": self.brain.next_source(), "local_only": self.brain.local_only()})
+        json!({"order": list, "source": self.brain.last_source(), "next": self.brain.next_source(), "pick": self.brain.pick(), "effort": self.brain.effort(), "local_only": self.brain.local_set()})
     }
 
     /// One short question to one AI, now, even if it was skipped for a while: does its key work, is there credit?
@@ -1011,6 +1015,7 @@ impl Ultron {
         let bare = strip_wake(text);
         let mut lang = detect_lang(if bare.is_empty() { text } else { &bare });
         self.store.add_message("user", text, source, None, lang);
+        let answering = (!from_phone_now()).then(crate::brain::Answering::start);
         *self.teacher.spoke.lock() = now();
         self.carver.pause.0.store(true, Ordering::SeqCst); // no practice while the owner is here
         let own = self.hands_reply(&bare, lang).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.library_reply(&bare, lang)).or_else(|| self.picture_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.draw_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
@@ -1038,6 +1043,11 @@ impl Ultron {
                 (reply, from.map(String::from), false)
             }
         };
+        if answering.is_some_and(|a| a.cut()) {
+            let reply = t(lang, "Stopped, sir.", "Arrêté, monsieur.");
+            let id = self.store.add_message("ultron", reply, "typed", Some("stopped"), lang);
+            return json!({"ok": true, "id": id, "reply": reply, "lang": lang, "action": "stopped", "silent": true});
+        }
         let id = self.store.add_message("ultron", &reply, "typed", action.as_deref(), lang);
         if action.as_deref() == Some("designing") {
             self.design_said.store(true, Ordering::SeqCst);
@@ -1103,6 +1113,10 @@ impl Ultron {
     }
 
     fn needs_cloud(&self, lang: &str) -> String {
+        if self.brain.local_only() && !self.brain.local_set() {
+            return t(lang, "That needs an AI on the internet, sir, and the chat bar is set to \"This PC\". Choose Automatic or another AI there.",
+                     "Il faut une IA en ligne pour cela, monsieur, et la barre de discussion est réglée sur « This PC ». Choisissez-y Automatic ou une autre IA.").into();
+        }
         if self.brain.local_only() {
             return t(lang, "That needs an AI on the internet, sir, and \"Local only\" is on so that nothing leaves this PC. You can turn it off in the settings.",
                      "Il faut une IA en ligne pour cela, monsieur, et « Local only » est activé pour que rien ne quitte ce PC. Vous pouvez le désactiver dans les réglages.").into();
@@ -1346,6 +1360,12 @@ impl Ultron {
         }
         if key == "local_only" {
             self.brain.set_local_only(self.prefs.get_bool("local_only"));
+        }
+        if key == "chat_ai" {
+            self.brain.set_pick(&self.prefs.get_str("chat_ai").unwrap_or_default());
+        }
+        if key == "effort" {
+            self.brain.set_effort(self.prefs.get("effort").as_u64().unwrap_or(1) as usize);
         }
         if key == "study_on" || key == "study_time" {
             self.study_changed();

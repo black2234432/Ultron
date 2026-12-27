@@ -122,7 +122,7 @@ fn apply(s: &Value) {
     let mut sheet = String::new();
     if !css.is_empty() {
         // the last lines keep the chat and the buttons visible, and the lock above everything
-        sheet = format!("@scope (#dash) {{\n{css}\n}}\n#dash#dash#dash {{ isolation: isolate !important; }}\n#dash#dash#dash :is(header.top, .win-btns, .win-btns button, .center, .chat, #chatForm, #chatInput) \
+        sheet = format!("@scope (#dash) {{\n{css}\n}}\n#dash#dash#dash {{ isolation: isolate !important; }}\n#dash#dash#dash :is(header.top, .win-btns, .win-btns button, .center, .chat, #chatForm, #chatInput, .pb-row, #pbSend) \
                          {{ opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }}\n");
     }
     for id in s.list("hide").iter().filter_map(Value::as_str).filter(|x| x.chars().all(|c| c.is_ascii_alphanumeric())) {
