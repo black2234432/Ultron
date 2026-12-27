@@ -47,6 +47,7 @@ pub mod router;
 pub mod sculptor;
 pub mod settings;
 pub mod setup;
+pub mod mcp;
 pub mod show;
 pub mod skin;
 pub mod sound;

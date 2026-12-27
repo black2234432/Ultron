@@ -36,7 +36,10 @@ gif = "0.14"
 tar = "0.4"
 bzip2 = "0.6"
 anthropic = "0.3"
-tokio = { version = "1.54.2", features = ["rt"] }
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "time", "process", "io-util"] }
+# MCP: the tools the owner gives to the AIs (mcp.rs)
+rmcp = { version = "3.17", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }
+which = "8"
 png = "0.18.1"  # screenshots
 
 [dev-dependencies]
@@ -84,3 +87,8 @@ objc2-application-services = "0.3"
 objc2-av-foundation = "0.3"
 objc2-core-media = "0.3"
 objc2-core-video = "0.3"
+
+# it is its own pretend tool box, spoken to over stdout
+[[test]]
+name = "mcp"
+harness = false

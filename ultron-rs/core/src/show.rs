@@ -225,6 +225,11 @@ impl Notes {
     fn close_field(&mut self) {
         let Some((mut s, before, now)) = self.field.take() else { return };
         if now == before || now.trim().is_empty() { return }
+        // from here on that is what the field says: still being in it isn't writing it again
+        if let Some(items) = self.shot.as_mut().map(|x| &mut x.view.items) {
+            let same = |i: &Item| i.role == s.role && i.name == s.name;
+            if let Some(n) = items.iter().position(|i| i.focused && same(i)).or_else(|| items.iter().position(same)) { items[n].value = now.clone() }
+        }
         // what was pasted is in the text already
         if self.steps.last().is_some_and(|s| s.kind == "keys" && ["ctrl+v", "cmd+v"].contains(&s.text.as_str())) { self.steps.pop(); }
         // a document: what was added at its end, else it can't be done again exactly

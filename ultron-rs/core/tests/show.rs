@@ -113,6 +113,7 @@ fn watches_then_goes_on() {
     click(1, false);
     write(1, "Rabat");
     assert_eq!(say("the city comes from the list").1, "explained");
+    ms(250); // still in that field: it isn't written twice
     write(3, "hunter2"); // the password field
     press(&[0x11, b'S']);
     click(2, false);

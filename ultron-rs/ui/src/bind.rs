@@ -697,7 +697,7 @@ pub fn open_ai() {
     spawn(refresh_ai());
 }
 
-fn close_ai() {
+pub fn close_ai() {
     clear_timeout(app().ai_timer.get());
     body_remove(&["aim-open"]);
 }
@@ -923,6 +923,7 @@ pub fn bind_ui() {
     crate::learn::bind();
     crate::home::bind();
     crate::show::bind();
+    crate::tools::bind();
     crate::faceid::bind();
     on("#bar", "click", |_| spawn(expand(true)));
     on("#orb", "click", |_| {
@@ -1065,6 +1066,10 @@ pub fn bind_ui() {
         }
         if body_has("hom-open") {
             if esc_key { crate::home::close(); }
+            return;
+        }
+        if body_has("tls-open") {
+            if esc_key { crate::tools::close(); }
             return;
         }
         if body_has("shw-open") {

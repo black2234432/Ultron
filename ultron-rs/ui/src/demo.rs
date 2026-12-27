@@ -48,6 +48,7 @@ pub struct Demo {
     learn: Value,
     home: Value,
     show: Value,
+    mcp: Value,
     made: Value,
     rev: i64,
 }
@@ -139,6 +140,13 @@ impl Demo {
             made: json!({"models": 3, "photos": 1, "liked": 1, "drawn": 15, "works": [
                 {"id": 4, "name": "IMG_2031", "liked": 0, "photo": true, "look": "", "small": ""}, {"id": 3, "name": "<i>castle</i>", "liked": 0, "photo": false, "look": "sculpture", "small": ""},
                 {"id": 2, "name": "toy robot", "liked": -1, "photo": false, "look": "clay", "small": ""}, {"id": 1, "name": "red dragon", "liked": 1, "photo": false, "look": "render", "small": DOT}]}),
+            mcp: json!([
+                {"name": "files", "where": "npx -y @modelcontextprotocol/server-filesystem C:\\Notes", "here": true, "program": true, "on": true, "key": false, "busy": false, "error": "", "running": true, "tools": [
+                    {"name": "read_text_file", "about": "Read the complete contents of a file from the file system as text.", "allowed": true},
+                    {"name": "write_file", "about": "Create a new file or completely overwrite an existing file with new content. Use with caution as it will overwrite existing files without warning.", "allowed": false},
+                    {"name": "list_directory", "about": "Get a detailed listing of all files and directories in a specified path.", "allowed": true},
+                    {"name": "search_files", "about": "Recursively search for files and directories matching a pattern. <b>All</b> of them.", "allowed": false}]},
+                {"name": "team-notes", "where": "https://notes.example.com/mcp", "here": false, "program": false, "on": true, "key": false, "busy": false, "error": "it wants a key", "running": false, "tools": []}]),
             show: {
                 let s = |kind: &str, role: &str, name: &str, text: &str, words: &str| json!({"kind": kind, "app": "excel.exe", "title": "Clients.xlsx", "role": role, "name": name, "nth": 0, "text": text, "words": words});
                 json!({"on": false, "now": [], "fresh": null, "problem": "", "ai": "ChatGPT", "lessons": [
@@ -653,6 +661,23 @@ impl Demo {
                     _ => {}
                 }
                 r["show"] = self.show.clone();
+                r
+            }
+            m if m.starts_with("mcp_") => {
+                let (name, list) = (arg(0), self.mcp.as_array_mut().unwrap());
+                let mut r = json!({"ok": true});
+                match m {
+                    "mcp_add" if name.as_str().unwrap_or("").trim().is_empty() => r = json!({"ok": false, "error": "empty"}),
+                    "mcp_add" => list.push(json!({"name": arg(1).as_str().filter(|n| !n.is_empty()).unwrap_or("new-box"), "where": name, "here": true, "program": true, "on": true, "key": false, "busy": true, "error": "", "tools": []})),
+                    "mcp_remove" => list.retain(|b| b["name"] != name),
+                    "mcp_on" => for b in list.iter_mut().filter(|b| b["name"] == name) { b["on"] = arg(1) },
+                    "mcp_check" => for b in list.iter_mut().filter(|b| b["name"] == name) { b["busy"] = json!(true) },
+                    "mcp_allow" => for b in list.iter_mut().filter(|b| b["name"] == name) {
+                        for t in b["tools"].as_array_mut().unwrap().iter_mut().filter(|t| t["name"] == arg(1)) { t["allowed"] = arg(2) }
+                    },
+                    _ => {}
+                }
+                r["mcp"] = json!({"boxes": self.mcp, "local_only": false});
                 r
             }
             m if m.starts_with("home_") => {

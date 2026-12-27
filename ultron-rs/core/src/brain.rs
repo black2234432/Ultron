@@ -282,7 +282,7 @@ impl Brain {
         Gen { max_tokens: LENGTHS[self.effort()].min(self.ctx / 3).max(CHAT.max_tokens.min(LENGTHS[self.effort()])), ..CHAT }
     }
     /// The effort in words, with the note that comes just before the question.
-    fn with_effort(&self, mut messages: Vec<Msg>) -> Vec<Msg> {
+    pub(crate) fn with_effort(&self, mut messages: Vec<Msg>) -> Vec<Msg> {
         let (note, last) = (EFFORT_NOTES[self.effort()], messages.len().saturating_sub(2));
         if let Some(m) = messages.get_mut(last).filter(|m| m.role == "system" && !note.is_empty()) {
             m.content = format!("{} {note}", m.content);
@@ -492,15 +492,7 @@ impl Brain {
             };
         }
         let clouds = self.clouds();
-        // earlier answers drawn from the owner's files, and their questions, stay here too
-        let mut public: Vec<Value> = vec![];
-        for h in history {
-            if h["action"] == crate::ultron::FROM_FILES || h["action"] == coder::FROM_MINE {
-                public.pop();
-            } else {
-                public.push(h.clone());
-            }
-        }
+        let public = Self::public(history);
         let order = self.order();
         let mut why_not_local = None;
         for id in &order {
@@ -525,6 +517,20 @@ impl Brain {
         }
         Ok(why_not_local.unwrap_or_else(|| t(lang, "None of my AIs can answer right now, sir.",
                                              "Aucune de mes IA ne peut répondre pour l'instant, monsieur.").into()))
+    }
+
+    /// What an internet AI may read of the conversation: earlier answers drawn from the owner's files and tools, and their
+    /// questions, stay here.
+    pub fn public(history: &[Value]) -> Vec<Value> {
+        let mut public: Vec<Value> = vec![];
+        for h in history {
+            if [crate::ultron::FROM_FILES, crate::ultron::FROM_TOOLS, coder::FROM_MINE].iter().any(|a| h["action"] == *a) {
+                public.pop();
+            } else {
+                public.push(h.clone());
+            }
+        }
+        public
     }
 
     fn or_nothing(text: &str, lang: &str) -> String {
@@ -813,6 +819,48 @@ impl Brain {
         *self.helped.lock() = None;
         *self.last.lock() = LOCAL.into();
         Some(out)
+    }
+    /// One step of an answer with tools (tooling.rs). `local`: only the brain on this PC, or of a linked one. None: nobody can.
+    pub fn tool_step(&self, messages: &[Msg], local: bool) -> Option<String> {
+        if local {
+            let mut some = messages.to_vec();
+            // too long for the small memory: the oldest of the conversation goes first, then the oldest results
+            loop {
+                if let Some(text) = self.away(&some, &WORK) {
+                    *self.last.lock() = LOCAL.into();
+                    return Some(text);
+                }
+                if self.status() != "ready" { return None }
+                let got = {
+                    let _waiting = Waiting::new();
+                    self.usual().as_mut()?.chat(&some, &WORK)
+                };
+                match got {
+                    Ok(text) => {
+                        *self.helped.lock() = None;
+                        *self.last.lock() = LOCAL.into();
+                        return Some(text);
+                    }
+                    Err(e) if format!("{e:#}").contains(TOO_LONG) => {
+                        let old = some.iter().position(|m| m.role != "system")?;
+                        if old + 1 >= some.len() { return None }
+                        some.remove(old);
+                    }
+                    Err(e) => {
+                        println!("[brain] {e:#}");
+                        return None;
+                    }
+                }
+            }
+        }
+        if self.local_only() { return None }
+        let c = self.clouds()?;
+        self.order().iter().filter(|id| *id != LOCAL && !stopped()).find_map(|id| {
+            let text = c.ask_with(id, messages, CLOUD_LENGTHS[self.effort()], self.effort()).ok()?;
+            *self.last.lock() = id.clone();
+            *self.helped.lock() = None;
+            Some(text)
+        })
     }
     /// Reads the usual instructions again, after the brain did something else.
     pub fn warm(&self) {

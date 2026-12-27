@@ -61,9 +61,12 @@ mod easel;
 mod teacher;
 #[path = "showing.rs"]
 mod showing;
+#[path = "tooling.rs"]
+mod tooling;
 #[path = "home.rs"]
 mod home;
 pub use teacher::{Seen, Teacher, FROM_FILES};
+pub use tooling::{FROM_TOOLS, WITH_TOOLS};
 
 #[derive(Clone)]
 struct Timer {
@@ -168,6 +171,9 @@ pub struct Ultron {
     /// watching what the owner does (show.rs), and if he goes on with it at once
     show: Arc<crate::show::Show>,
     show_after: AtomicBool,
+    /// the owner's MCP tools, and the answer that waits for a yes to use one (tooling.rs)
+    mcp: Arc<crate::mcp::Mcp>,
+    tool_talk: Mutex<Option<tooling::Talk>>,
     /// using the PC for you (hands.rs), and the task waiting for your first "yes"
     hands: Arc<Hands>,
     first_yes: Mutex<Option<(f64, hands::Job, bool)>>,
@@ -313,7 +319,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
-            show: Arc::new(crate::show::Show::new(root)), show_after: AtomicBool::new(false), hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), saying: AtomicUsize::new(0), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root), face: faceguard::FaceGuard::new(root),
+            show: Arc::new(crate::show::Show::new(root)), show_after: AtomicBool::new(false), mcp: Arc::new(crate::mcp::Mcp::new(root)), tool_talk: Mutex::new(None), hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), saying: AtomicUsize::new(0), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root), face: faceguard::FaceGuard::new(root),
         }}))
     }
 
@@ -580,6 +586,9 @@ impl Ultron {
             return Ok(v);
         }
         if let Some(v) = method.starts_with("learn_").then(|| self.learn_call(method, args)).flatten() {
+            return Ok(v);
+        }
+        if let Some(v) = method.starts_with("mcp_").then(|| self.tools_call(method, args)).flatten() {
             return Ok(v);
         }
         if let Some(v) = method.starts_with("show_").then(|| self.show_call(method, args)).flatten() {
@@ -940,6 +949,7 @@ impl Ultron {
         }
         self.calendar_alerts(t_now);
         self.phone_briefing(Local::now());
+        self.mcp.rest();
     }
 
     fn notifies(&self, what: &str) -> bool {
@@ -1038,7 +1048,7 @@ impl Ultron {
         let answering = (!from_phone_now()).then(crate::brain::Answering::start);
         *self.teacher.spoke.lock() = now();
         self.carver.pause.0.store(true, Ordering::SeqCst); // no practice while the owner is here
-        let own = self.show_reply(&bare, lang).or_else(|| self.hands_reply(&bare, lang)).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.library_reply(&bare, lang)).or_else(|| self.picture_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.draw_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
+        let own = self.show_reply(&bare, lang).or_else(|| self.hands_reply(&bare, lang)).or_else(|| self.tools_answer(&bare)).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.library_reply(&bare, lang)).or_else(|| self.picture_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.draw_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
         let routed = if own.is_some() { None } else { router::route(text, self) };
         let own = if routed.is_none() { own.or_else(|| self.code_reply(&bare, lang, true)).or_else(|| self.sculpt_guess(&bare, lang)) } else { own };
         let (reply, action, silent) = match (own, routed) {
@@ -1057,10 +1067,14 @@ impl Ultron {
                     }
                 }
                 let studied = self.teacher.learn.find(&bare, 2);
+                // a question about the owner's own files is answered from them
+                let tools = if studied.iter().any(|f| f.own) { None } else { self.tools_reply(&bare, lang, &history) };
+                if let Some((reply, action)) = tools { (reply, Some(action.to_string()).filter(|a| !a.is_empty()), false) } else {
                 let reply = self.brain.reply_with(&bare, lang, &history, &self.store.memories(30), &studied).unwrap_or_else(|e| ts(lang,
                     format!("Something went wrong in my brain, sir: {e}"), format!("Un problème est survenu dans mon cerveau, monsieur : {e}")));
                 let from = if studied.iter().any(|f| f.own) { Some(FROM_FILES) } else if !studied.is_empty() && self.brain.last_source() == "local" { Some("from my studies") } else { None };
                 (reply, from.map(String::from), false)
+                }
             }
         };
         if answering.is_some_and(|a| a.cut()) {

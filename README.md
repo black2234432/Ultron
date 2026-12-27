@@ -211,6 +211,26 @@ messages go to that company to get the answer.
 **"Local only" is on when you install Ultron** (Settings, first line): no online AI is asked anything, even with a key saved. Turn it off to use
 your keys. Questions about your own files are always answered on this laptop, whatever this setting says.
 
+### Tools for the AIs (MCP)
+
+MCP is the common way to give an AI tools: your notes, a folder, a calendar, a database… Many programs and websites offer such a
+"tool box". Click the **AI** chip, then **Tools for the AIs · MCP**:
+
+1. Paste what the page of the tool box tells you: a command (`npx -y @modelcontextprotocol/server-filesystem C:\Notes`), an address
+   (`https://…/mcp`), or its settings (`{ "mcpServers": … }`). Add its key if it needs one, and press **Add**.
+2. Ask Ultron in your own words: "read karim.txt in C:\Notes and tell me when I meet Karim".
+3. He says which tool he wants and with what, and waits: **yes**, **no**, or **always**. The window shows every tool and lets you switch it
+   between *Asks first* and *Allowed*. When a tool changes its description, he asks again.
+
+ChatGPT, Claude, Grok and the brain on this laptop can all use them. Good to know:
+
+- A command starts a program on your PC **with your rights**: add only what you trust. Many need Node.js (`npx`) or uv (`uvx`) installed first.
+- The AI that answers reads what the tool found. With "Local only" on, that is the brain on this laptop, and tool boxes on the internet
+  aren't used. A program on your PC can still go online by itself: Ultron can't prevent that.
+- The brain on this laptop is small: ask for one thing at a time, and name the tool box or the file.
+- Tool boxes that want you to sign in with a browser window don't work yet, only those with a key or without one.
+- Your list and its keys stay in `secrets\mcp.json` on this laptop.
+
 ## The brain on this PC
 
 With 8 GB of memory or more, Ultron thinks with **Gemma 4 E2B**, in the version Google trained to be small (2.6 GB, downloaded once from Hugging Face). A second, tiny brain guesses the next words and Gemma only checks them: the answers are the same, sooner. A smaller PC gets Qwen2.5.
