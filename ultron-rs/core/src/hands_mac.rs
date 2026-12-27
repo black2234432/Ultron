@@ -111,10 +111,11 @@ fn changed(all: &str, from: usize, to: usize, words: &str) -> Option<String> {
 }
 /// Puts back the words that were just typed from `from` up to the cursor, if they were changed on the way.
 fn put_back(field: &AXUIElement, from: usize, words: &str) {
-    for _ in 0..2 {
-        sleep(250); // the correction comes a moment later
-        let Some((to, 0)) = marked(field) else { return };
-        if text(field, "AXValue").and_then(|all| changed(&all, from, to, words)).is_none() { return }
+    let mut left = 2;
+    for _ in 0..12 {
+        sleep(100); // the correction comes a moment later, on a slow Mac more than half a second
+        let Some((to, 0)) = marked(field) else { continue };
+        if text(field, "AXValue").and_then(|all| changed(&all, from, to, words)).is_none() { continue }
         let mut r = CFRange { location: from as _, length: (to - from) as _ };
         // SAFETY: each value is of the type it says it is, and outlives the call
         let ok = unsafe {
@@ -124,7 +125,8 @@ fn put_back(field: &AXUIElement, from: usize, words: &str) {
                 && field.set_attribute_value(&CFString::from_str("AXSelectedText"), &CFString::from_str(words)) == AXError::Success
         };
         eprintln!("[hands] the Mac had changed what I wrote: {}", if ok { "put back" } else { "it doesn't let me put it back" });
-        if !ok { return }
+        left -= 1;
+        if !ok || left == 0 { return }
     }
 }
 /// What an item is called: by its title, else its description, else (texts) what it says.
