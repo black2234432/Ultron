@@ -922,6 +922,7 @@ pub fn bind_ui() {
     crate::skin::bind();
     crate::learn::bind();
     crate::home::bind();
+    crate::show::bind();
     crate::faceid::bind();
     on("#bar", "click", |_| spawn(expand(true)));
     on("#orb", "click", |_| {
@@ -1064,6 +1065,10 @@ pub fn bind_ui() {
         }
         if body_has("hom-open") {
             if esc_key { crate::home::close(); }
+            return;
+        }
+        if body_has("shw-open") {
+            if esc_key { crate::show::close(); }
             return;
         }
         if body_has("lrn-open") {

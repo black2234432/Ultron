@@ -85,6 +85,7 @@ fn kit(answers: &[&str]) -> Kit {
             Ok(Box::new(Desk { log: l.clone(), view: View { app: "notepad.exe".into(), title: "Notes".into(), items: vec![item("document", "Text"), item("button", "Delete"), secret] } }))
         }),
         esc: || false,
+        eyes: || None,
     });
     u.prefs().set("local_only", json!(false));
     u.brain().set_local_only(false);

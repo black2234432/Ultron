@@ -290,6 +290,24 @@ front, opens apps and pages, clicks and types. The bar shows each step. He tells
 
 Windows that run as administrator, and some games and apps that tell screen readers nothing, can't be used.
 
+### Show him how, and he goes on
+
+Click the **eye** at the top of the dashboard (or say **"watch me"**, "regarde-moi faire").
+
+1. **Explain** what to do, exactly, in the box. You can also only explain, without showing.
+2. Click **Let him watch my PC**. The dashboard shrinks to the bar. Do the work once, as usual. What you say to him meanwhile is noted as
+   an explanation. Open him again and click **I'm done** (or say "done", "c'est fini").
+3. Look at the steps he noted. Leave one out, or correct what is written.
+4. Choose:
+   * **Continue from here** ("continue", "à toi"): he goes on in the same way with what is left. This needs an online AI, which gets your
+     explanation, the steps and the names on the screen. The rules above hold: he asks before anything risky, and stops with "stop" or Esc.
+   * **Do exactly the same**, up to 50 times ("do it again 3 times", "refais-le"): the same steps, without any AI. Nothing leaves this PC. If a button
+     isn't there any more, he stops and says at which step.
+
+What he notes: the name of what you click, what a field says once you have written in it, and shortcuts like Ctrl+S. **He takes no picture,
+and never records which letters you press.** Password, code and bank card fields are left out. The lessons stay in `data/shown.json`;
+the ✕ next to a lesson forgets it. On Linux this needs an X11 session: Wayland hides your clicks from every program.
+
 ## Ultron works in Blender
 
 Say what you want. Ultron opens Blender himself, connected to him, and works in it through Blender's own scripting: no mouse, nothing to install in Blender.

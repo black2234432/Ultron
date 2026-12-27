@@ -85,6 +85,48 @@ pub fn esc_down() -> bool {
     ESC.with(|e| e.as_ref().is_some_and(|(x, code)| x.c.query_keymap().ok().and_then(|k| k.reply().ok()).is_some_and(|r| r.keys[*code as usize / 8] >> (code % 8) & 1 == 1)))
 }
 
+/// For show.rs, with X11 only (Wayland tells no program about the mouse and keys of another). Letters are only looked at with
+/// ctrl, alt or win held; without them, only that something is being typed.
+pub fn eyes() -> Option<crate::show::Eyes> {
+    if !is_x11() { return None }
+    let x = X::new()?;
+    let map = Keys::read(&x)?;
+    let codes: Vec<(u8, u8)> = (0x08..=0x7Bu8).filter_map(|vk| Some((vk, map.code(sym_of_vk(vk)?)?.0))).collect();
+    // a tap can be over before the next look: X11 tells about each press
+    use x11rb::protocol::xinput::{self, ConnectionExt as _};
+    x.c.xinput_xi_query_version(2, 2).ok()?.reply().ok()?;
+    let mask = xinput::XIEventMask::RAW_BUTTON_PRESS | xinput::XIEventMask::RAW_KEY_PRESS;
+    x.c.xinput_xi_select_events(x.root, &[xinput::EventMask { deviceid: xinput::Device::ALL_MASTER.into(), mask: vec![mask] }]).ok()?.check().ok()?;
+    Some(Box::new(move || {
+        let mut i = crate::show::Input::default();
+        let mut key = false;
+        while let Ok(Some(e)) = x.c.poll_for_event() {
+            match e {
+                x11rb::protocol::Event::XinputRawButtonPress(b) => (i.left, i.right) = (i.left || b.detail == 1, i.right || b.detail == 3),
+                x11rb::protocol::Event::XinputRawKeyPress(_) => key = true, // (which one isn't looked at)
+                _ => {}
+            }
+        }
+        if let Some(k) = x.c.query_keymap().ok().and_then(|k| k.reply().ok()) {
+            (i.keys, i.typing) = crate::show::keys_down(|vk| codes.iter().any(|c| c.0 == vk && k.keys[c.1 as usize / 8] >> (c.1 % 8) & 1 == 1));
+        }
+        i.typing |= key && i.keys.is_empty();
+        if let Some(p) = x.c.query_pointer(x.root).ok().and_then(|p| p.reply().ok()) {
+            let m = u16::from(p.mask);
+            (i.x, i.y, i.left, i.right) = (p.root_x as i32, p.root_y as i32, i.left || m & 0x100 != 0, i.right || m & 0x400 != 0);
+        }
+        if i.left || i.right {
+            // (panels and the desktop too)
+            if let Some(w) = x.top_at((i.x, i.y), |w| !x.minimized(w)) {
+                i.window = w as u64;
+                i.pid = x.pid(w).unwrap_or(0);
+                i.own = i.pid == std::process::id();
+            }
+        }
+        i
+    }))
+}
+
 // ------------------------------------------------------------------------------------------------- the keys of X11
 
 /// Which key gives which sign on the owner's keyboard.
@@ -193,14 +235,17 @@ impl X {
         Ok(())
     }
     /// The window (as the window manager knows it) at a place of the screen.
-    fn window_at(&self, (px, py): (i32, i32)) -> Option<Window> {
+    fn window_at(&self, p: (i32, i32)) -> Option<Window> {
+        self.top_at(p, |w| !self.hidden(w))
+    }
+    fn top_at(&self, (px, py): (i32, i32), counts: impl Fn(Window) -> bool) -> Option<Window> {
         let inside = |w: Window| {
             let g = self.c.get_geometry(w).ok()?.reply().ok()?;
             let at = self.c.translate_coordinates(w, self.root, 0, 0).ok()?.reply().ok()?;
             let (x, y) = (at.dst_x as i32, at.dst_y as i32);
             Some(px >= x && py >= y && px < x + g.width as i32 && py < y + g.height as i32)
         };
-        self.windows().into_iter().rev().find(|w| !self.hidden(*w) && inside(*w) == Some(true))
+        self.windows().into_iter().rev().find(|w| counts(*w) && inside(*w) == Some(true))
     }
 }
 
@@ -483,6 +528,14 @@ impl Screen for Desk {
         };
         if !self.point(p)? { return Err("something covers it".into()) }
         self.button(if down { 5 } else { 4 }, 5)
+    }
+
+    fn places(&self) -> Vec<[i32; 4]> {
+        self.seen.iter().map(|s| [s.at.0, s.at.1, s.at.2, s.at.3]).collect()
+    }
+    fn window(&self) -> (u64, u32) {
+        let Some((n, w)) = &self.window else { return (0, 0) };
+        (w.unwrap_or(0) as u64, self.pid(n))
     }
 
     fn show_question(&mut self, title: &str, text: &str) {

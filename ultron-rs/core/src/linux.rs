@@ -54,10 +54,16 @@ impl X {
     pub fn active(&self) -> Option<Window> {
         self.numbers(self.root, "_NET_ACTIVE_WINDOW").first().copied().filter(|w| *w != 0)
     }
+    fn has(&self, w: Window, list: &str, names: &[&str]) -> bool {
+        let on = self.numbers(w, list);
+        names.iter().any(|n| self.atom(n).is_some_and(|a| on.contains(&a)))
+    }
+    pub fn minimized(&self, w: Window) -> bool {
+        self.has(w, "_NET_WM_STATE", &["_NET_WM_STATE_HIDDEN"])
+    }
     /// Minimized, or not a window for the owner (a panel, the desktop itself).
     pub fn hidden(&self, w: Window) -> bool {
-        let has = |list: &str, names: &[&str]| { let on = self.numbers(w, list); names.iter().any(|n| self.atom(n).is_some_and(|a| on.contains(&a))) };
-        has("_NET_WM_STATE", &["_NET_WM_STATE_HIDDEN"]) || has("_NET_WM_WINDOW_TYPE", &["_NET_WM_WINDOW_TYPE_DOCK", "_NET_WM_WINDOW_TYPE_DESKTOP"])
+        self.minimized(w) || self.has(w, "_NET_WM_WINDOW_TYPE", &["_NET_WM_WINDOW_TYPE_DOCK", "_NET_WM_WINDOW_TYPE_DESKTOP"])
     }
     /// Asks the window manager for something about `w`.
     pub fn ask(&self, w: Window, what: &str, data: [u32; 5]) -> bool {

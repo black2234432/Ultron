@@ -26,6 +26,7 @@ pub fn render_all(s: &Value) {
     crate::face::work(s);
     crate::learn::update(s);
     crate::home::update(s);
+    crate::show::update(s);
 }
 
 /// Redraw `sel` only when `sig` changed.

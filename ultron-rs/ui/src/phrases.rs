@@ -22,7 +22,7 @@ pub const PLACES: [Short; 3] = [
     s("spotify", "Spotify", "Play a song or an artist", "play {} on spotify", "joue {} sur spotify"),
 ];
 /// "/": what to do.
-pub const ORDERS: [Short; 8] = [
+pub const ORDERS: [Short; 9] = [
     s("picture", "/picture", "Paint what you describe", "make a picture of {}", "fais une image de {}"),
     s("video", "/video", "A short video of it", "make a video of {}", "fais une vidéo de {}"),
     s("3d", "/3d", "A 3D model", "make a 3D model of {}", "fais un modèle 3D de {}"),
@@ -30,6 +30,7 @@ pub const ORDERS: [Short; 8] = [
     s("timer", "/timer", "\"10 minutes\"", "set a timer for {}", "mets un minuteur de {}"),
     s("remind", "/remind", "\"at 18:30 to call mom\"", "remind me {}", "rappelle-moi {}"),
     s("pc", "/pc", "Use this PC for you", "use my PC to {}", "utilise mon PC pour {}"),
+    s("show", "/show", "Show him how, he watches", "watch me: {}", "regarde-moi : {}"),
     s("design", "/design", "Change this dashboard", "change the dashboard: {}", "modifie le tableau de bord : {}"),
 ];
 

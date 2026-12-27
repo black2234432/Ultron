@@ -45,6 +45,8 @@
     <div class="win-btns">
       <button class="round glass" id="btnHome" title="Home · Maison">
         <svg viewBox="0 0 24 24"><path d="M3.5 11.5L12 4l8.5 7.5M6 9.8V19.5h12V9.8"/><path d="M9.5 15.2a3.6 3.6 0 0 1 5 0M12 17.6v.01"/></svg></button>
+      <button class="round glass" id="btnShow" title="Show him what to do · Montrez-lui">
+        <svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg></button>
       <button class="round glass" id="btnLearn" title="Training · Entraînement">
         <svg viewBox="0 0 24 24"><path d="M12 5L2.5 9.5 12 14l9.5-4.5z"/><path d="M6.5 11.6v4.2c1.5 1.4 3.4 2.1 5.5 2.1s4-.7 5.5-2.1v-4.2M21.5 9.5v5.2"/></svg></button>
       <button class="round glass" id="btnSettings" title="Settings · Réglages">
@@ -410,6 +412,36 @@
     <p class="err" id="lrErr"></p>
     <div class="lr-foot"><button class="vid-forget" id="lrUndo" type="button">Undo the last training</button><button class="vid-forget" id="lrWipe" type="button">Forget everything</button>
       <button class="vbtn" id="lrClose" type="button">Close</button></div>
+  </div>
+</div>
+
+<!-- the owner shows what to do, he goes on (show.rs) -->
+<div id="shm" class="setup-modal">
+  <div class="glass lock-card lr-card" id="shmCard">
+    <header><h1>SHOW HIM</h1><p>MONTREZ-LUI · EXPLAIN IT, DO IT ONCE, HE GOES ON</p></header>
+    <div class="lr-top">
+      <button class="vbtn primary" id="shGo" type="button">Let him watch my PC</button>
+      <div class="lr-state"><b id="shNow"></b><small id="shNote"></small></div>
+    </div>
+    <div class="lr-cols">
+      <section>
+        <h4>What to do, exactly</h4>
+        <textarea class="sp-input" id="shHow" maxlength="4000" spellcheck="false" aria-label="What to do, exactly" placeholder="Explain it as you would to a person. For example: put every client in the table, the name first, then the city. Go on until the list is finished."></textarea>
+      </section>
+      <section>
+        <h4>What he saw</h4>
+        <div class="lr-list" id="shSteps"></div>
+      </section>
+      <section>
+        <h4>What you showed him</h4>
+        <div class="lr-list" id="shLessons"></div>
+      </section>
+    </div>
+    <p class="err" id="shErr"></p>
+    <small id="shAi"></small>
+    <div class="lr-foot sh-foot"><button class="vbtn primary" id="shNext" type="button">Continue from here</button>
+      <span class="sh-same"><button class="vbtn" id="shAgain" type="button">Do exactly the same</button><input class="sp-input" id="shTimes" type="number" min="1" max="50" value="1" aria-label="How many times"><small>times</small></span>
+      <button class="vbtn" id="shClose" type="button">Close</button></div>
   </div>
 </div>
 

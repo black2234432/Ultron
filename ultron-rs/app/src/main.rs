@@ -506,7 +506,8 @@ fn main() {
     }
     // `Ultron.exe --check-hands <program>`: writes in a text program that is open in front (never saves it), to see if he can use this PC
     if let Some(i) = args.iter().position(|a| a == "--check-hands") {
-        let done = ultron_core::hands::try_out(args.get(i + 1).map(String::as_str).unwrap_or(""), &mut |line| println!("{line}"));
+        let done = ultron_core::hands::try_out(args.get(i + 1).map(String::as_str).unwrap_or(""), &mut |line| println!("{line}"))
+            .and_then(|_| ultron_core::show::try_watch(&mut |line| println!("{line}")));
         if let Err(e) = &done { println!("it didn't work: {e}") }
         std::process::exit(done.is_err() as i32);
     }

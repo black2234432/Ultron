@@ -16,6 +16,31 @@ pub fn esc_down() -> bool {
     unsafe { GetAsyncKeyState(0x1B) as u16 & 0x8000 != 0 }
 }
 
+/// For show.rs. Letters are only looked at with ctrl, alt or win held; without them, only that something is being typed.
+pub fn eyes() -> Option<crate::show::Eyes> {
+    Some(Box::new(|| {
+        // SAFETY: reads the state of one key. The lowest bit: pressed since the last look, for taps shorter than that.
+        let now = |k: u8| unsafe { GetAsyncKeyState(k as i32) as u16 & 0x8000 != 0 };
+        let tap = |k: u8| unsafe { GetAsyncKeyState(k as i32) as u16 & 0x8001 != 0 };
+        let (keys, typing) = crate::show::keys_down(|k| match k { 0x5B => now(0x5B) || now(0x5C), 0x10..=0x12 => now(k), _ => tap(k) });
+        let mut p = POINT::default();
+        // SAFETY: writes one point.
+        let _ = unsafe { GetCursorPos(&mut p) };
+        // the owner may have swapped the buttons
+        let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+        let (a, b) = (tap(1), tap(2));
+        let mut i = crate::show::Input { x: p.x, y: p.y, left: if swapped { b } else { a }, right: if swapped { a } else { b }, keys, typing, ..Default::default() };
+        if i.left || i.right {
+            // SAFETY: a window handle is only looked at.
+            let w = unsafe { GetAncestor(WindowFromPoint(p), GA_ROOT) };
+            i.window = w.0 as u64;
+            i.pid = pid_of(w);
+            i.own = i.pid == std::process::id();
+        }
+        i
+    }))
+}
+
 struct Seen {
     el: IUIAutomationElement,
     name: String,
@@ -329,6 +354,30 @@ impl Screen for Desk {
             return Err("something covers it".into());
         }
         send(&[mouse(MOUSEEVENTF_WHEEL, if down { -120 * 5 } else { 120 * 5 })])
+    }
+
+    fn places(&self) -> Vec<[i32; 4]> {
+        self.seen.iter().map(|s| [s.at.left, s.at.top, s.at.right - s.at.left, s.at.bottom - s.at.top]).collect()
+    }
+    fn window(&self) -> (u64, u32) {
+        (self.window.0 as u64, pid_of(self.window))
+    }
+    fn field(&mut self) -> Option<Item> {
+        // SAFETY: COM calls on this thread's objects.
+        unsafe {
+            let f = self.ui.GetFocusedElement().ok()?;
+            if f.CurrentProcessId().ok()? as u32 == GetCurrentProcessId() { return None }
+            let role = role(f.CurrentControlType().ok()?)?;
+            let password = f.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true);
+            let mut value = String::new();
+            if !password {
+                value = f.GetCurrentPropertyValue(UIA_ValueValuePropertyId).ok().and_then(|v| windows::core::BSTR::try_from(&v).ok()).map(|b| b.to_string()).unwrap_or_default();
+                if value.is_empty() && role == "document" {
+                    value = f.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).and_then(|t| t.DocumentRange()).and_then(|r| r.GetText(2000)).map(|b| b.to_string()).unwrap_or_default();
+                }
+            }
+            Some(Item { role: role.into(), name: f.CurrentName().map(|b| b.to_string()).unwrap_or_default(), value, password, focused: true, enabled: true })
+        }
     }
 
     fn show_question(&mut self, title: &str, text: &str) {

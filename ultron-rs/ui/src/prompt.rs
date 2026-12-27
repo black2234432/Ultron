@@ -532,7 +532,7 @@ mod tests {
         assert_eq!(phrases::token("@"), Some(('@', "".into(), 0)));
         assert!(["me@mail.com", "https://a.b/c", "/home/me", "/picture a", "1/2", ""].iter().all(|t| phrases::token(t).is_none()));
         assert_eq!(phrases::token("é\u{a0}@we"), Some(('@', "we".into(), 4)));
-        assert_eq!(phrases::matching('/', "").len(), 8);
+        assert_eq!(phrases::matching('/', "").len(), 9);
         assert_eq!(phrases::matching('@', "sea")[0].key, "web");
         let said = |t: &str, fr| match phrases::expand(t, fr) { Said::Send(s) => s, Said::Empty => "-".into() };
         assert_eq!(said("/picture a red car", false), "make a picture of a red car");

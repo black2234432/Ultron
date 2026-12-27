@@ -45,11 +45,14 @@ fn types_in_the_real_notepad() {
                 std::thread::sleep(Duration::from_millis(100));
             }
         });
-        hands.run("write in notepad", "en", &Helpers { think: &think, open: &|_| None, web: &|_| {}, question: &|q| println!("asked: {q}"), locked: &|| false })
+        hands.run(&"write in notepad".into(), "en", &Helpers { think: &think, open: &|_| None, web: &|_| {}, question: &|q| println!("asked: {q}"), locked: &|| false })
     });
+    // and he sees what the owner does (show.rs)
+    let watched = ultron_core::show::try_watch(&mut |l| println!("{l}"));
     let _ = notepad.kill();
     let _ = notepad.wait();
     assert_eq!(end, End::Done("Written, sir.".into()));
+    assert_eq!(watched, Ok(()));
     let seen = seen.borrow();
     assert!(seen[0].contains("notepad.exe"), "{}", seen[0]);
     assert!(seen[1].contains("Bonjour é ✓") && seen[1].contains("line two"), "{}", seen[1]);

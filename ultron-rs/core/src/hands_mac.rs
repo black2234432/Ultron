@@ -42,6 +42,32 @@ pub fn esc_down() -> bool {
     CGEventSource::key_state(CGEventSourceStateID::CombinedSessionState, 53)
 }
 
+/// For show.rs. Letters are only looked at with ctrl, alt or cmd held; without them, only that something is being typed.
+pub fn eyes() -> Option<crate::show::Eyes> {
+    let letters = letter_keys().ok()?;
+    let from = CGEventSourceStateID::CombinedSessionState;
+    let clicks = move || (CGEventSource::counter_for_event_type(from, CGEventType::LeftMouseDown), CGEventSource::counter_for_event_type(from, CGEventType::RightMouseDown));
+    let strokes = move || CGEventSource::counter_for_event_type(from, CGEventType::KeyDown);
+    let (mut was, mut typed) = (clicks(), strokes());
+    Some(Box::new(move || {
+        let (keys, typing) = crate::show::keys_down(|k| named_key(k).or_else(|| letters.iter().find(|l| l.0 == k).map(|l| l.1)).is_some_and(|c| CGEventSource::key_state(from, c)));
+        // a quick key can fall between two looks: the Mac counts them (without telling which)
+        let n = strokes();
+        let typing = typing || (keys.is_empty() && n != typed);
+        typed = n;
+        let p = CGEvent::new(None).map(|e| CGEvent::location(Some(&e))).unwrap_or(CGPoint::ZERO);
+        let now = clicks();
+        let mut i = crate::show::Input { x: p.x as i32, y: p.y as i32, left: now.0 != was.0, right: now.1 != was.1, keys, typing, ..Default::default() };
+        was = now;
+        if i.left || i.right {
+            i.pid = windows().iter().find(|w| w.1 >= 0 && w.1 < 20 && inside(p, &w.2)).map_or(0, |w| w.0 as u32);
+            i.window = i.pid as u64;
+            i.own = i.pid == std::process::id();
+        }
+        i
+    }))
+}
+
 // ------------------------------------------------------------------------------------------------- reading
 
 fn get(e: &AXUIElement, what: &str) -> Option<CFRetained<CFType>> {
@@ -432,6 +458,22 @@ impl Screen for Desk {
             sleep(30);
         }
         Ok(())
+    }
+
+    fn places(&self) -> Vec<[i32; 4]> {
+        self.seen.iter().map(|s| [s.at.origin.x as i32, s.at.origin.y as i32, s.at.size.width as i32, s.at.size.height as i32]).collect()
+    }
+    fn window(&self) -> (u64, u32) {
+        self.window.as_ref().map_or((0, 0), |w| (w.0 as u64, w.0 as u32))
+    }
+    fn field(&mut self) -> Option<Item> {
+        let app = unsafe { AXUIElement::new_application(self.window.as_ref()?.0) };
+        let f = one(&app, "AXFocusedUIElement")?;
+        let sub = text(&f, "AXSubrole").unwrap_or_default();
+        let role = role(&text(&f, "AXRole")?, &sub)?;
+        let password = sub == "AXSecureTextField";
+        let value = if password { String::new() } else { text(&f, "AXValue").unwrap_or_default().chars().take(2000).collect() };
+        Some(Item { role: role.into(), name: name_of(&f, role), value, password, focused: true, enabled: true })
     }
 
     fn show_question(&mut self, title: &str, text: &str) {

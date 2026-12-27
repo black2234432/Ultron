@@ -210,6 +210,7 @@ fn the_chat_shortcuts_are_understood() {
             "remind" => &[("at 18:30 to call mom", false), ("in 20 minutes to drink water", false), ("à 18h30 d'appeler maman", false)],
             "pc" => &[("open notepad and write hello", false), ("ouvrir le bloc-notes et écrire bonjour", false)],
             "design" => &[("make the clock bigger", false), ("mets l'horloge en plus grand", false)],
+            "show" => &[("fill in the table for every client", false), ("remplis le tableau", true)],
             "code" => &[("a snake game in python", false), ("un jeu de serpent en python", false)],
             _ => &[("a red car", false), ("une voiture rouge", false), ("un chat", false), ("cat", false), ("voiture", true)],
         };
@@ -227,6 +228,7 @@ fn the_chat_shortcuts_are_understood() {
                 "code" => coder::asks(&s, false),
                 "pc" => hands::parse(&s).is_some(),
                 "design" => skin::parse(&s).is_some(),
+                "show" => ultron_core::show::asks(&s).is_some_and(|h| !h.is_empty()),
                 _ => false,
             };
             check(x.key, ok, s);

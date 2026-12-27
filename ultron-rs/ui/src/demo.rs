@@ -47,6 +47,7 @@ pub struct Demo {
     skins: Vec<Value>,
     learn: Value,
     home: Value,
+    show: Value,
     made: Value,
     rev: i64,
 }
@@ -138,6 +139,14 @@ impl Demo {
             made: json!({"models": 3, "photos": 1, "liked": 1, "drawn": 15, "works": [
                 {"id": 4, "name": "IMG_2031", "liked": 0, "photo": true, "look": "", "small": ""}, {"id": 3, "name": "<i>castle</i>", "liked": 0, "photo": false, "look": "sculpture", "small": ""},
                 {"id": 2, "name": "toy robot", "liked": -1, "photo": false, "look": "clay", "small": ""}, {"id": 1, "name": "red dragon", "liked": 1, "photo": false, "look": "render", "small": DOT}]}),
+            show: {
+                let s = |kind: &str, role: &str, name: &str, text: &str, words: &str| json!({"kind": kind, "app": "excel.exe", "title": "Clients.xlsx", "role": role, "name": name, "nth": 0, "text": text, "words": words});
+                json!({"on": false, "now": [], "fresh": null, "problem": "", "ai": "ChatGPT", "lessons": [
+                    {"id": 2, "name": "Fill in one line per client", "ts": 2.0, "how": "Fill in one line per client: the name in the first column, then the city. Go on until every client of the list is in.", "steps": [
+                        s("open", "", "", "", "went to excel.exe \"Clients.xlsx\""), s("click", "cell", "A2", "", "clicked cell \"A2\""), s("type", "edit", "A2", "Karim", "wrote \"Karim\" in edit \"A2\""),
+                        s("note", "", "", "the city comes from the second sheet", "explained: \"the city comes from the second sheet\""), s("type", "edit", "B2", "Rabat", "wrote \"Rabat\" in edit \"B2\""), s("keys", "", "", "ctrl+s", "pressed ctrl+s")]},
+                    {"id": 1, "name": "<b>Save</b> the invoices", "ts": 1.0, "how": "", "steps": [s("click", "button", "Download", "", "clicked button \"Download\"")]}]})
+            },
             home: json!({"name": "LAPTOP-ULTRON", "problem": null, "code": null,
                 "pcs": [{"id": "p1", "name": "GAMING-PC", "on": true, "lend": "full", "ready": true, "cores": 16, "shares": true, "thinks": true}, {"id": "p2", "name": "OLD-LAPTOP", "on": false}],
                 "near": [{"id": "p3", "name": "<b>SALON</b>-PC"}],
@@ -251,6 +260,7 @@ impl Demo {
                 Some(what) => json!({"what": what, "seconds": (now - self.t0 / 1000.0).max(0.0).round() + 95.0}),
                 None => Value::Null,
             },
+            "show": {"on": self.show["on"], "steps": self.show["now"].as_array().map_or(0, Vec::len)},
             "hands": match param("hands").as_deref() {
                 Some("ask") => json!({"on": true, "asking": true, "step": "Sir, may I press \"Send\" in \"Mail\"?"}),
                 Some(_) => json!({"on": true, "asking": false, "step": "type \"Dear Karim\" in document \"Message\""}),
@@ -609,6 +619,40 @@ impl Demo {
                     _ => {}
                 }
                 if m != "learn_get" { r["learn"]["made"] = self.made.clone() }
+                r
+            }
+            m if m.starts_with("show_") => {
+                let (id, v) = (arg(0), &mut self.show);
+                let mut r = json!({"ok": true});
+                let lessons = |v: &mut Value, f: &mut dyn FnMut(&mut Vec<Value>)| f(v["lessons"].as_array_mut().unwrap());
+                match m {
+                    "show_start" => {
+                        v["on"] = json!(true);
+                        v["how"] = arg(1);
+                        v["now"] = v["lessons"][0]["steps"].clone();
+                    }
+                    "show_stop" | "show_new" => {
+                        let how = if m == "show_new" { id.clone() } else { v["how"].clone() };
+                        let new = json!({"id": 9, "name": how, "how": how, "ts": 9.0, "steps": if m == "show_new" { json!([]) } else { v["now"].clone() }});
+                        lessons(v, &mut |l| { l.retain(|x| x["id"] != 9); l.insert(0, new.clone()) });
+                        (v["on"], v["now"], v["fresh"]) = (json!(false), json!([]), json!(9));
+                        r["id"] = json!(9);
+                    }
+                    "show_forget" => lessons(v, &mut |l| l.retain(|x| x["id"] != id)),
+                    "show_edit" => {
+                        let (what, n, text) = (arg(1), arg(2).as_u64().unwrap_or(0) as usize, arg(3));
+                        lessons(v, &mut |l| if let Some(x) = l.iter_mut().find(|x| x["id"] == id) {
+                            match what.as_str() {
+                                Some("drop") => { x["steps"].as_array_mut().unwrap().remove(n); }
+                                Some("text") => x["steps"][n]["text"] = text.clone(),
+                                _ => x["how"] = text.clone(),
+                            }
+                        });
+                    }
+                    "show_go" => r["say"] = json!("Very well, sir. I'll use the PC. Say stop, or hold Esc, to stop me."),
+                    _ => {}
+                }
+                r["show"] = self.show.clone();
                 r
             }
             m if m.starts_with("home_") => {

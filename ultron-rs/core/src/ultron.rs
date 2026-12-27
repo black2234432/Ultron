@@ -59,6 +59,8 @@ mod librarian;
 mod easel;
 #[path = "teacher.rs"]
 mod teacher;
+#[path = "showing.rs"]
+mod showing;
 #[path = "home.rs"]
 mod home;
 pub use teacher::{Seen, Teacher, FROM_FILES};
@@ -163,9 +165,12 @@ pub struct Ultron {
     cal: Arc<GoogleCalendar>,
     cal_logged: AtomicBool,
     alerted: Mutex<HashSet<String>>,
+    /// watching what the owner does (show.rs), and if he goes on with it at once
+    show: Arc<crate::show::Show>,
+    show_after: AtomicBool,
     /// using the PC for you (hands.rs), and the task waiting for your first "yes"
     hands: Arc<Hands>,
-    first_yes: Mutex<Option<(f64, String, bool)>>,
+    first_yes: Mutex<Option<(f64, hands::Job, bool)>>,
     /// the dashboard's own look (skin.rs)
     skin: Skin,
     designing: AtomicBool,
@@ -308,7 +313,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
-            hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), saying: AtomicUsize::new(0), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root), face: faceguard::FaceGuard::new(root),
+            show: Arc::new(crate::show::Show::new(root)), show_after: AtomicBool::new(false), hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), saying: AtomicUsize::new(0), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root), face: faceguard::FaceGuard::new(root),
         }}))
     }
 
@@ -577,6 +582,9 @@ impl Ultron {
         if let Some(v) = method.starts_with("learn_").then(|| self.learn_call(method, args)).flatten() {
             return Ok(v);
         }
+        if let Some(v) = method.starts_with("show_").then(|| self.show_call(method, args)).flatten() {
+            return Ok(v);
+        }
         if let Some(v) = method.starts_with("home_").then(|| self.home_call(method, args)).flatten() {
             return Ok(v);
         }
@@ -789,6 +797,7 @@ impl Ultron {
             "skin": self.skin.rev(),
             "designing": self.designing.load(Ordering::SeqCst),
             "working": if locked { Value::Null } else { self.working() },
+            "show": if locked { json!({"on": false}) } else { self.show.state() },
             "hands": {"on": self.hands.running(), "asking": self.hands.asking(), "step": if locked { String::new() } else { self.hands.step() }},
         })
     }
@@ -1029,7 +1038,7 @@ impl Ultron {
         let answering = (!from_phone_now()).then(crate::brain::Answering::start);
         *self.teacher.spoke.lock() = now();
         self.carver.pause.0.store(true, Ordering::SeqCst); // no practice while the owner is here
-        let own = self.hands_reply(&bare, lang).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.library_reply(&bare, lang)).or_else(|| self.picture_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.draw_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
+        let own = self.show_reply(&bare, lang).or_else(|| self.hands_reply(&bare, lang)).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.library_reply(&bare, lang)).or_else(|| self.picture_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.draw_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
         let routed = if own.is_some() { None } else { router::route(text, self) };
         let own = if routed.is_none() { own.or_else(|| self.code_reply(&bare, lang, true)).or_else(|| self.sculpt_guess(&bare, lang)) } else { own };
         let (reply, action, silent) = match (own, routed) {
@@ -1106,21 +1115,30 @@ impl Ultron {
             return Some((say("What should I do on your PC, sir? For example: use my PC to write a note in Notepad.",
                              "Que dois-je faire sur votre PC, monsieur ? Par exemple : utilise mon PC pour écrire une note dans le Bloc-notes."), "pc"));
         }
+        Some(self.hands_ask(hands::Job { task, ..Default::default() }, lang))
+    }
+
+    /// Starts, or asks first: once for ever before the first time, and always for what is needed.
+    pub(crate) fn hands_ask(&self, job: hands::Job, lang: &'static str) -> (String, &'static str) {
         if !self.hands.available() {
-            return Some((say("I can't use this computer, sir.", "Je ne peux pas utiliser cet ordinateur, monsieur."), "pc"));
+            return (t(lang, "I can't use this computer, sir.", "Je ne peux pas utiliser cet ordinateur, monsieur.").into(), "pc");
         }
-        let Some(ai) = self.brain.next_cloud() else { return Some((self.needs_cloud(lang), "pc")) };
+        if job.again.is_some() {
+            // the owner's own steps, without any AI: nothing leaves this PC
+            return self.hands_start(job, lang, from_phone_now());
+        }
+        let Some(ai) = self.brain.next_cloud() else { return (self.needs_cloud(lang), "pc") };
         if !self.prefs.get_bool("use_pc") {
             let ai = self.ai_label(&ai);
-            *self.first_yes.lock() = Some((now(), task, from_phone_now()));
-            return Some((ts(lang,
+            *self.first_yes.lock() = Some((now(), job, from_phone_now()));
+            return (ts(lang,
                 format!("To do that I will move the mouse and type for you, sir. The names and the text shown in the window in front go to {ai}, never pictures or passwords, \
                          so close what is private first. I ask before I send, buy, delete or install anything, and Esc stops me. Do you allow it? Say yes or no."),
                 format!("Pour cela, je vais bouger la souris et écrire à votre place, monsieur. Les noms et le texte de la fenêtre au premier plan sont envoyés à {ai}, jamais d'images \
                          ni de mots de passe ; fermez d'abord ce qui est privé. Je demande avant d'envoyer, d'acheter, de supprimer ou d'installer quoi que ce soit, et Échap m'arrête. \
-                         M'y autorisez-vous ? Dites oui ou non.")), "pc"));
+                         M'y autorisez-vous ? Dites oui ou non.")), "pc");
         }
-        Some(self.hands_start(task, lang, from_phone_now()))
+        self.hands_start(job, lang, from_phone_now())
     }
 
     fn needs_cloud(&self, lang: &str) -> String {
@@ -1136,19 +1154,20 @@ impl Ultron {
           "Il me faut une de mes IA en ligne pour cela, monsieur, et aucune ne peut répondre. Ajoutez une clé ou vérifiez-les avec le bouton IA en haut.").into()
     }
 
-    fn hands_start(&self, task: String, lang: &'static str, phone: bool) -> (String, &'static str) {
+    fn hands_start(&self, job: hands::Job, lang: &'static str, phone: bool) -> (String, &'static str) {
         let busy = || (t(lang, "I'm already using the PC, sir. Say stop first.", "J'utilise déjà le PC, monsieur. Dites d'abord stop.").to_string(), "pc");
+        if self.show.watching() { return busy() }
         let Some(me) = self.me.upgrade() else { return busy() };
         if !self.hands.take() {
             return busy();
         }
-        self.store.log("pc", &format!("Using the PC: {}", task.chars().take(80).collect::<String>()));
+        self.store.log("pc", &format!("Using the PC: {}", if job.again.is_some() { "doing it again" } else { &job.task }.chars().take(80).collect::<String>()));
         let turn = phone.then(|| self.phone.this_turn());
-        let _ = std::thread::Builder::new().name("hands".into()).spawn(move || me.hands_work(&task, lang, turn));
+        let _ = std::thread::Builder::new().name("hands".into()).spawn(move || me.hands_work(&job, lang, turn));
         (t(lang, "Right away, sir. Press Escape to stop me.", "Tout de suite, monsieur. Appuyez sur Échap pour m'arrêter.").into(), "using the pc")
     }
 
-    fn hands_work(&self, task: &str, lang: &str, phone: Option<u64>) {
+    fn hands_work(&self, job: &hands::Job, lang: &str, phone: Option<u64>) {
         let tell = |msg: &str, action: &str| {
             self.store.add_message("ultron", msg, "system", Some(action), lang);
             if let Some(turn) = phone {
@@ -1158,7 +1177,7 @@ impl Ultron {
                 self.push_event(json!({"type": "pc", "text": msg, "lang": lang}));
             }
         };
-        let end = self.hands.run(task, lang, &hands::Helpers {
+        let end = self.hands.run(job, lang, &hands::Helpers {
             think: &|m| self.brain.ask_clouds(m, hands::STEP_TOKENS).ok_or_else(|| self.needs_cloud(lang)),
             open: &|name| Context::open_target(self, name).or_else(|| {
                 // "prompt" would find the Command Prompt without the question that belongs to it

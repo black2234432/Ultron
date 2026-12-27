@@ -16,6 +16,7 @@ mod lock;
 mod phrases;
 mod prompt;
 mod render;
+mod show;
 mod skin;
 mod slots;
 mod talk;
