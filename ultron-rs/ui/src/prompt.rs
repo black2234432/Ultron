@@ -233,7 +233,6 @@ fn open(m: Menu) {
     if m == Menu::Effort {
         set_html("#pbMenu", &effort_html());
         draw_effort(EFFORT.get());
-        focus("#pbSlide");
     } else {
         let rows = rows();
         ACTIVE.set(ACTIVE.get().min(rows.len().saturating_sub(1)));
@@ -252,6 +251,9 @@ fn open(m: Menu) {
     toggle(&menu, "open", true);
     let _ = menu.set_attribute("role", if m == Menu::Effort { "group" } else { "listbox" });
     toggle(&menu, "right", matches!(m, Menu::Model | Menu::Effort));
+    if m == Menu::Effort {
+        focus("#pbSlide"); // only now: what is hidden can't take the keyboard
+    }
     mark_buttons();
 }
 
