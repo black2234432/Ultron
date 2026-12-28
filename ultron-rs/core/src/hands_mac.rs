@@ -1,7 +1,7 @@
 //! hands.rs on a Mac: reads the window in front with the Accessibility interface (what VoiceOver uses), moves the mouse and types
 //! with CGEvent. macOS asks the owner first (System Settings > Privacy & Security > Accessibility).
 //! Ultron's own windows are never read or clicked.
-use crate::hands::{Click, Item, Screen, View};
+use crate::hands::{Canvas, Click, Item, Screen, View};
 use crate::mac::{called, trusted};
 use crate::platform::Dialog;
 use objc2::MainThreadMarker;
@@ -260,6 +260,86 @@ fn mouse(kind: CGEventType, at: CGPoint, button: CGMouseButton, click: i64) -> R
     Ok(())
 }
 
+// ------------------------------------------------------------------------------------------------- a program without names
+
+#[derive(Default)]
+pub struct Sheet {
+    pid: i32,
+}
+impl Sheet {
+    pub fn new() -> Result<Self, String> {
+        Desk::new().map(|_| Self::default())
+    }
+    fn check(&self) -> Result<(), String> {
+        if Desk::has_keys() == self.pid { Ok(()) } else { Err("another window came in front".into()) }
+    }
+}
+impl Canvas for Sheet {
+    fn front(&mut self, pid: u32) -> Result<[i32; 4], String> {
+        self.pid = pid as i32;
+        for _ in 0..10 {
+            if Desk::has_keys() == self.pid { break }
+            if let Some(a) = NSRunningApplication::runningApplicationWithProcessIdentifier(self.pid) { a.activateWithOptions(NSApplicationActivationOptions::empty()); }
+            sleep(200);
+        }
+        self.check()?;
+        let r = windows().into_iter().filter(|w| w.0 == self.pid && w.1 == 0).map(|w| w.2).max_by(|a, b| (a.size.width * a.size.height).total_cmp(&(b.size.width * b.size.height))).ok_or("its window isn't there")?;
+        Ok([r.origin.x as i32, r.origin.y as i32, r.size.width as i32, r.size.height as i32])
+    }
+    fn mouse(&self) -> (i32, i32) {
+        let p = CGEvent::location(CGEvent::new(None).as_deref());
+        (p.x as i32, p.y as i32)
+    }
+    fn point(&mut self, p: (i32, i32)) -> Result<(), String> {
+        self.check()?;
+        mouse(CGEventType::MouseMoved, CGPoint { x: p.0 as f64, y: p.1 as f64 }, CGMouseButton::Left, 0)
+    }
+    fn click(&mut self) -> Result<(), String> {
+        self.check()?;
+        let p = self.mouse();
+        let p = CGPoint { x: p.0 as f64, y: p.1 as f64 };
+        mouse(CGEventType::LeftMouseDown, p, CGMouseButton::Left, 1)?;
+        mouse(CGEventType::LeftMouseUp, p, CGMouseButton::Left, 1)
+    }
+    fn press(&mut self, keys: &[u8]) -> Result<(), String> {
+        self.check()?;
+        press(keys)
+    }
+    fn write(&mut self, text: &str) -> Result<(), String> {
+        let letters = letter_keys()?;
+        for c in text.to_lowercase().chars() {
+            self.check()?;
+            // the number pad gives the same digits with every keyboard
+            let code = match c {
+                '0'..='7' => 82 + c as u16 - '0' as u16,
+                '8' => 91,
+                '9' => 92,
+                '.' => 65,
+                '-' => 78,
+                ' ' => 49,
+                _ => letters.iter().find(|l| l.0 as char == c.to_ascii_uppercase()).map(|l| l.1).ok_or("this keyboard doesn't have that key")?,
+            };
+            key(code, true, 0)?;
+            key(code, false, 0)?;
+            sleep(18);
+        }
+        Ok(())
+    }
+}
+
+/// Keys held together.
+fn press(keys: &[u8]) -> Result<(), String> {
+    let letters = if keys.iter().any(|k| named_key(*k).is_none()) { letter_keys()? } else { vec![] };
+    let codes: Vec<u16> = keys.iter().map(|k| named_key(*k).or_else(|| letters.iter().find(|l| l.0 == *k).map(|l| l.1))).collect::<Option<_>>().ok_or("this keyboard doesn't have that key")?;
+    let mut flags = 0;
+    for (vk, code) in keys.iter().zip(&codes) {
+        flags |= match vk { 0x5B => 0x10_0008, 0x10 => 0x2_0002, 0x12 => 0x8_0020, 0x11 => 0x4_0001, 0x25..=0x28 => 0xA0_0000, 0x21..=0x24 | 0x2E | 0x70..=0x7B => 0x80_0000, _ => 0 };
+        key(*code, true, flags)?;
+    }
+    for code in codes.iter().rev() { key(*code, false, 0)? }
+    Ok(())
+}
+
 // ------------------------------------------------------------------------------------------------- the screen
 
 impl Desk {
@@ -445,14 +525,7 @@ impl Screen for Desk {
 
     fn keys(&mut self, keys: &[u8]) -> Result<(), String> {
         self.ready()?;
-        let letters = if keys.iter().any(|k| named_key(*k).is_none()) { letter_keys()? } else { vec![] };
-        let codes: Vec<u16> = keys.iter().map(|k| named_key(*k).or_else(|| letters.iter().find(|l| l.0 == *k).map(|l| l.1))).collect::<Option<_>>().ok_or("this keyboard doesn't have that key")?;
-        let mut flags = 0;
-        for (vk, code) in keys.iter().zip(&codes) {
-            flags |= match vk { 0x5B => 0x10_0008, 0x10 => 0x2_0002, 0x12 => 0x8_0020, 0x11 => 0x4_0001, 0x25..=0x28 => 0xA0_0000, 0x21..=0x24 | 0x2E | 0x70..=0x7B => 0x80_0000, _ => 0 };
-            key(*code, true, flags)?;
-        }
-        for code in codes.iter().rev() { key(*code, false, 0)? }
+        press(keys)?;
         sleep(80);
         Ok(())
     }

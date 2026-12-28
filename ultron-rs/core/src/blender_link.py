@@ -850,7 +850,392 @@ ACTIONS = {"add": do_add, "build": do_build, "sculpt": do_sculpt, "bring": do_br
 QUIET = {"info", "undo", "redo", "save", "export", "view", "render", "film"}  # no undo step of their own
 
 
+# ------------------------------------------------------------------ Ultron working by hand (core/src/live.rs)
+# He moves the mouse and presses the keys himself; these say what is on screen, check each step, and put right what went wrong.
+LIVE = {"until": 0.0, "keys": "", "text": "", "draw": None, "rig": "", "turn": 0.0, "off": 0.0, "extras": None}
+
+
+def view3d():
+    w = bpy.context.window_manager.windows[0]
+    areas = [a for a in w.screen.areas if a.type == "VIEW_3D"]
+    if not areas:
+        raise Problem("there is no 3D view on the screen")
+    a = max(areas, key=lambda a: a.width * a.height)
+    return w, a, next(r for r in a.regions if r.type == "WINDOW")
+
+
+def in_view():
+    w, a, r = view3d()
+    return bpy.context.temp_override(window=w, screen=w.screen, area=a, region=r)
+
+
+def draw_words():
+    import blf
+    r = bpy.context.region
+    y = 46
+    for text, size, colour in ((LIVE["text"], 20, (1, 1, 1, 1)), (LIVE["keys"], 30, (1, 0.16, 0.12, 1))):
+        if text:
+            try:
+                blf.size(0, size)
+            except TypeError:  # before Blender 4
+                blf.size(0, size, 72)
+            blf.enable(0, blf.SHADOW)
+            blf.shadow(0, 5, 0, 0, 0, 0.9)
+            blf.color(0, *colour)
+            blf.position(0, max(10, (r.width - blf.dimensions(0, text)[0]) / 2), y, 0)
+            blf.draw(0, text)
+            blf.disable(0, blf.SHADOW)
+            y += 38
+
+
+def words(a):
+    LIVE["keys"], LIVE["text"] = a.get("keys", ""), a.get("text", "")
+    if not LIVE["draw"]:
+        LIVE["draw"] = bpy.types.SpaceView3D.draw_handler_add(draw_words, (), "WINDOW", "POST_PIXEL")
+    view3d()[1].tag_redraw()
+
+
+def live_ready(a):
+    """Object mode, nothing selected, a free place for the new model, and the view on it."""
+    if bpy.context.mode != "OBJECT" and bpy.context.view_layer.objects.active:
+        bpy.ops.object.mode_set(mode="OBJECT")
+    for o in bpy.context.scene.objects:
+        o.select_set(False)
+    bpy.context.scene.cursor.location = (0, 0, 0)
+    bpy.context.scene.tool_settings.mesh_select_mode = (True, False, False)
+    bpy.context.scene.tool_settings.use_snap = False
+    bpy.context.scene.tool_settings.use_proportional_edit = False
+    w, area, _ = view3d()
+    s = area.spaces.active
+    s.shading.type = "SOLID"
+    s.shading.color_type = "MATERIAL"
+    s.shading.show_cavity = True
+    s.show_region_ui = False
+    v = s.region_3d
+    v.view_perspective = "PERSP"
+    v.view_rotation = Euler([math.radians(d) for d in a["turn"]]).to_quaternion()
+    there = [box(o)[1].x for o in bpy.context.scene.objects if solid(o)]
+    LIVE["off"] = round(max(there) + a["wide"], 1) if there else 0.0
+    v.view_location, v.view_distance = Vector(a["look"]) + Vector((LIVE["off"], 0, 0)), a["far"]
+    if LIVE["extras"] is None:  # the camera and the lamps would be in the way
+        LIVE["extras"], s.overlay.show_extras = s.overlay.show_extras, False
+    with in_view():
+        bpy.ops.wm.tool_set_by_id(name="builtin.select_box")
+    return {"off": LIVE["off"]}
+
+
+def live_look(a):
+    """Where things are, as parts of the window (0 to 1, from its top left corner)."""
+    from bpy_extras.view3d_utils import location_3d_to_region_2d
+    w, area, r = view3d()
+    v = area.spaces.active
+    act = bpy.context.view_layer.objects.active
+    lang = bpy.app.translations.pgettext_iface
+    places = []
+    for p in a.get("points", []):
+        q = location_3d_to_region_2d(r, v.region_3d, Vector(p))
+        ok = q and 0 <= q.x < r.width and 0 <= q.y < r.height
+        places.append([(r.x + q.x) / w.width, 1 - (r.y + q.y) / w.height] if ok else None)
+    return {"mode": bpy.context.mode, "active": act.name if act else "", "type": act.type if act else "", "count": len(bpy.context.scene.objects),
+            "points": len(act.data.vertices) if act and act.type == "MESH" else 0, "picked": bool(act and act.select_get()),
+            "window": [w.width, w.height], "view": [r.x / w.width, 1 - (r.y + r.height) / w.height, r.width / w.width, r.height / w.height],
+            "places": places, "words": [lang(x) for x in a.get("words", [])], "xray": v.shading.show_xray, "version": list(bpy.app.version)}
+
+
+def live_rig(a):
+    """The skeleton so far: exactly the first `count` points of `points` (x, y, z, thickness, the point it grows from).
+    What isn't so is put right; `pick` is the point selected afterwards."""
+    pts, name = a["points"][:a["count"]], a["name"]
+    o = bpy.context.scene.objects.get(LIVE["rig"]) if a["count"] > 1 else None
+    act = bpy.context.view_layer.objects.active
+    if o is None and act and act.type == "MESH" and act.name == a.get("take") and bpy.context.mode == "EDIT_MESH":
+        o = act
+    right = o is not None and act == o and bpy.context.mode == "EDIT_MESH"
+    if not right:
+        if bpy.context.mode != "OBJECT" and act:
+            bpy.ops.object.mode_set(mode="OBJECT")
+        if o is None:
+            o = put_in(bpy.data.meshes.new(name), name)
+        pick([o])
+        bpy.ops.object.mode_set(mode="EDIT")
+    LIVE["rig"] = o.name = o.data.name = name
+    LIVE["rig"] = o.name
+    if not o.modifiers:
+        o.location = (LIVE["off"], 0, 0)
+        m = o.modifiers.new("Mirror", "MIRROR")
+        m.use_clip, m.merge_threshold = False, 0.001
+        m = o.modifiers.new("Skin", "SKIN")
+        m.use_smooth_shade, m.branch_smoothing = True, 0.6
+    bm = bmesh.from_edit_mesh(o.data)
+    skin = bm.verts.layers.skin.verify()
+    bm.verts.ensure_lookup_table()
+    order, left = [], list(bm.verts)
+    for p in pts:
+        v = min(left, key=lambda v: (v.co - Vector(p[:3])).length, default=None)
+        if v is None or (v.co - Vector(p[:3])).length > 0.004 or abs(v[skin].radius[0] - p[3]) > max(0.003, p[3] * 0.03):
+            break
+        left.remove(v)
+        order.append(v)
+    joined = len(order) == len(pts) and not left and all(p[4] < 0 or bm.edges.get((order[p[4]], order[i])) for i, p in enumerate(pts)) and len(bm.edges) == len(pts) - 1
+    if not joined:
+        right = False
+        bm.clear()
+        skin = bm.verts.layers.skin.verify()
+        order = [bm.verts.new(p[:3]) for p in pts]
+        for i, p in enumerate(pts):
+            if p[4] >= 0:
+                bm.edges.new((order[p[4]], order[i]))
+    for i, v in enumerate(order):
+        v.co = pts[i][:3]
+        v[skin].radius = (pts[i][3], pts[i][3])
+        v[skin].use_root = i == 0
+        v.select = False
+    bm.select_flush(False)
+    now = order[a.get("pick", len(order) - 1)]
+    now.select = True
+    bm.select_history.clear()
+    bm.select_history.add(now)
+    bmesh.update_edit_mesh(o.data)
+    return {"right": right}
+
+
+def live_picked(a):
+    """Did the mouse select this point, and only it?"""
+    o = bpy.context.view_layer.objects.active
+    if bpy.context.mode != "EDIT_MESH":
+        return {"right": False}
+    got = [v.co for v in bmesh.from_edit_mesh(o.data).verts if v.select]
+    return {"right": len(got) == 1 and (got[0] - Vector(a["point"])).length < 0.004}
+
+
+def surface(name):
+    from mathutils.bvhtree import BVHTree
+    o = bpy.context.scene.objects[name]
+    return BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get()), o
+
+
+def live_dress(a):
+    """The skeleton becomes a body: smooth, with scales, in its colours."""
+    if bpy.context.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    o = bpy.context.scene.objects[LIVE["rig"]]
+    sub = [m for m in o.modifiers if m.type == "SUBSURF"]
+    right = len(sub) == 1 and sub[0].levels == a["smooth"]
+    for m in sub[1:]:
+        o.modifiers.remove(m)
+    m = sub[0] if sub else o.modifiers.new("Subdivision", "SUBSURF")
+    m.levels = m.render_levels = a["smooth"]
+    if a.get("scales"):
+        t = bpy.data.textures.new("Scales", "VORONOI")
+        t.noise_scale = a["scales"]
+        d = o.modifiers.new("Scales", "DISPLACE")
+        d.texture, d.texture_coords, d.strength, d.mid_level = t, "LOCAL", -0.02, 0.3
+    if a.get("color"):
+        paint([o], {"color": a["color"], "rough": 0.42})
+        tree = o.active_material.node_tree
+        b = next((n for n in tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if b and a.get("belly"):  # lighter underneath
+            geo, xyz, half, ramp = (tree.nodes.new(k) for k in ("ShaderNodeNewGeometry", "ShaderNodeSeparateXYZ", "ShaderNodeMath", "ShaderNodeValToRGB"))
+            for i, n in enumerate((geo, xyz, half, ramp)):
+                n.location = (-900 + i * 200, 300)
+            half.operation = "MULTIPLY_ADD"
+            half.inputs[1].default_value = half.inputs[2].default_value = 0.5
+            ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[0].color = 0.08, col(a["belly"])
+            ramp.color_ramp.elements[1].position, ramp.color_ramp.elements[1].color = 0.3, col(a["color"])
+            tree.links.new(geo.outputs["Normal"], xyz.inputs[0])
+            tree.links.new(xyz.outputs["Z"], half.inputs[0])
+            tree.links.new(half.outputs[0], ramp.inputs[0])
+            tree.links.new(ramp.outputs[0], b.inputs["Base Color"])
+    pick([o])
+    bpy.ops.ed.undo_push(message="Ultron")
+    return {"right": right}
+
+
+def live_sheet(a):
+    """A thin skin between points, on both sides (wings). Called again, it grows."""
+    o = bpy.context.scene.objects.get(LIVE.get("sheet", "")) if a.get("more") else None
+    bm = bmesh.new()
+    if o:
+        bm.from_mesh(o.data)
+    rows = [[bm.verts.new(p) for p in row] for row in a["rows"]]
+    for r, q in zip(rows, rows[1:]):
+        for i in range(len(r) - 1):
+            f = list(dict.fromkeys((r[i], q[i], q[i + 1], r[i + 1])))
+            bm.faces.new(f).smooth = True
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.001)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if not o:
+        o = put_in(bpy.data.meshes.new(a["name"]), a["name"])
+        o.location.x = LIVE["off"]
+        o.modifiers.new("Mirror", "MIRROR")
+        o.modifiers.new("Solidify", "SOLIDIFY").thickness = 0.014
+        paint([o], {"color": a["color"], "rough": 0.6})
+    bm.to_mesh(o.data)
+    bm.free()
+    LIVE["sheet"] = o.name
+    pick([o])
+    return {"name": o.name}
+
+
+def live_spikes(a):
+    """Cones standing on the body: each one starts on its surface, wherever that really is."""
+    tree, _ = surface(LIVE["rig"])
+    o = bpy.context.scene.objects.get(LIVE.get("spikes", "")) if a.get("more") else None
+    bm = bmesh.new()
+    if o:
+        bm.from_mesh(o.data)
+    n = 10
+    for at, way, long, wide in a["cones"]:
+        way = Vector(way).normalized()
+        hit = tree.find_nearest(Vector(at))[0] or Vector(at)
+        base = hit - way * (long * 0.1 + wide)
+        turn = way.to_track_quat("Z", "Y").to_matrix()
+        ring = [bm.verts.new(base + turn @ Vector((wide * math.cos(2 * math.pi * i / n), wide * math.sin(2 * math.pi * i / n), 0))) for i in range(n)]
+        tip = bm.verts.new(base + way * (long * 1.1 + wide))
+        for i in range(n):
+            bm.faces.new((ring[i], ring[(i + 1) % n], tip)).smooth = True
+    if not o:
+        o = put_in(bpy.data.meshes.new(a["name"]), a["name"])
+        o.location.x = LIVE["off"]
+        paint([o], {"color": a["color"], "rough": 0.35})
+    bm.to_mesh(o.data)
+    bm.free()
+    LIVE["spikes"] = o.name
+    pick([o])
+    return {"name": o.name}
+
+
+def live_near(a):
+    """The place on the body nearest to a point."""
+    p = surface(LIVE["rig"])[0].find_nearest(Vector(a["point"]))[0]
+    return {"at": [p.x + LIVE["off"], p.y, p.z] if p else a["point"]}
+
+
+def live_aim(a):
+    """The object just added by hand: where it has to go, how big, how turned. Nothing changes yet."""
+    o = bpy.context.view_layer.objects.active
+    before = (o.location.copy(), o.rotation_euler.copy(), o.scale.copy())
+    place(o, a["add"])
+    if not any(k in a["add"] for k in ("at", "on", "by")):
+        free_place(o)
+    out = {"at": list(o.location), "turn": [math.degrees(x) for x in o.rotation_euler], "size": list(o.scale)}
+    o.location, o.rotation_euler, o.scale = before
+    return out
+
+
+def live_settle(a):
+    """What was done by hand is made exact, and painted."""
+    o, add = bpy.context.view_layer.objects.active, a["add"]
+    turn = Euler([math.radians(d) for d in a["turn"]])
+    right = (o.location - Vector(a["at"])).length < 0.02 and (o.scale - Vector(a["size"])).length < 0.02 and \
+        o.rotation_euler.to_quaternion().rotation_difference(turn.to_quaternion()).angle < 0.02
+    o.location, o.rotation_mode, o.rotation_euler, o.scale = a["at"], "XYZ", turn, a["size"]
+    o.name = add.get("name") or add["shape"].capitalize()
+    o["ultron_shape"] = add["shape"]
+    if add["shape"] in ("sphere", "ball", "torus") or add.get("smooth"):
+        for p in o.data.polygons:
+            p.use_smooth = True
+    if any(k in add for k in ("color", "metal", "rough", "glow", "glass")):
+        paint([o], add)
+    pick([o])
+    bpy.ops.ed.undo_push(message="Ultron")
+    return {"right": right, "name": o.name}
+
+
+def live_drop(a):
+    """What a wrong key added goes away."""
+    o = bpy.context.scene.objects.get(a["name"])
+    if o:
+        bpy.data.objects.remove(o, do_unlink=True)
+
+
+def live_gather(a):
+    """The parts become one model."""
+    if bpy.context.mode != "OBJECT" and bpy.context.view_layer.objects.active:
+        bpy.ops.object.mode_set(mode="OBJECT")
+    parts = [bpy.context.scene.objects[n] for n in a["parts"] if n in bpy.context.scene.objects]
+    if not parts:
+        return {}
+    top = put_in(None, a["name"])
+    top.empty_display_size = 0.2
+    top["ultron_shape"] = a["name"].lower()
+    top.location.x = LIVE["off"]
+    for o in parts:
+        o.parent = top
+        o.location.x -= LIVE["off"]
+    if "scale" in a:
+        top.scale = [a["scale"]] * 3
+    place(top, a)
+    if not any(k in a for k in ("at", "on", "by")):
+        free_place(top)
+    pick([top])
+    bpy.ops.ed.undo_push(message="Ultron")
+    return {"name": top.name}
+
+
+def turning():
+    """The owner looks at it from all sides."""
+    t = (time.time() - LIVE["turn"]) / 7
+    try:
+        v = view3d()[1].spaces.active.region_3d
+        now = 2 * math.pi * min(1, t) ** 2 * (3 - 2 * min(1, t))
+        v.view_rotation = Euler((0, 0, now - LIVE["turned"])).to_quaternion() @ v.view_rotation
+        LIVE["turned"] = now
+    except Exception:
+        return None
+    return 0.03 if t < 1 else None
+
+
+def live_end(a):
+    if LIVE["draw"]:
+        bpy.types.SpaceView3D.draw_handler_remove(LIVE["draw"], "WINDOW")
+    LIVE.update(draw=None, keys="", text="", until=0.0, rig="", off=0.0)
+    if bpy.context.mode != "OBJECT" and bpy.context.view_layer.objects.active:
+        bpy.ops.object.mode_set(mode="OBJECT")
+    _, area, _ = view3d()
+    s = area.spaces.active
+    s.shading.show_xray = False
+    if a.get("show"):
+        s.shading.type = "MATERIAL"
+    if LIVE["extras"] is not None:
+        s.overlay.show_extras, LIVE["extras"] = LIVE["extras"], None
+    if a.get("turn"):
+        lo, hi = box(find("last")[0])
+        s.region_3d.view_location, s.region_3d.view_distance = (lo + hi) / 2, max((hi - lo).length * 1.3, 0.5)
+        LIVE["turn"], LIVE["turned"] = time.time(), 0.0
+        bpy.app.timers.register(turning, first_interval=0.4)
+
+
+def live_xray(a):
+    s = view3d()[1].spaces.active.shading
+    right, s.show_xray = s.show_xray == a["on"], a["on"]
+    return {"right": right}
+
+
+LIVES = {"ready": live_ready, "words": words, "look": live_look, "rig": live_rig, "picked": live_picked, "dress": live_dress, "sheet": live_sheet, "spikes": live_spikes,
+         "near": live_near, "aim": live_aim, "settle": live_settle, "drop": live_drop, "gather": live_gather, "xray": live_xray, "end": live_end}
+
+
+def run_live(actions):
+    """In the mode Blender is in, and without a step for undo: the keys pressed by hand make their own."""
+    at, out = "", {}
+    LIVE["until"] = time.time() + 4
+    try:
+        with window():
+            for a in actions:
+                at = a["op"]
+                out.update(LIVES[at](a) or {})
+                bpy.context.view_layer.update()
+        return {"ok": True, "live": out}
+    except Exception as e:
+        if not isinstance(e, Problem):
+            traceback.print_exc()
+        return {"ok": False, "error": "%s: %s" % (at, str(e).strip()[:300])}
+
+
 def run(actions):
+    if actions and all(a["do"] == "live" for a in actions):
+        return run_live(actions)
     changed, at = False, ""
     try:
         with window():
@@ -896,7 +1281,7 @@ def tick():
                 write(f.replace("job-", "done-"), run(actions))
     except Exception:
         traceback.print_exc()
-    return 0.2
+    return 0.04 if time.time() < LIVE["until"] else 0.2
 
 
 if bpy.app.background:  # tests: no window, one job after another until "quit" appears

@@ -61,6 +61,10 @@ mod easel;
 mod teacher;
 #[path = "showing.rs"]
 mod showing;
+#[path = "live.rs"]
+mod live;
+#[path = "opening.rs"]
+pub mod opening;
 #[path = "tooling.rs"]
 mod tooling;
 #[path = "home.rs"]
@@ -176,6 +180,7 @@ pub struct Ultron {
     tool_talk: Mutex<Option<tooling::Talk>>,
     /// using the PC for you (hands.rs), and the task waiting for your first "yes"
     hands: Arc<Hands>,
+    opening: opening::Opening,
     first_yes: Mutex<Option<(f64, hands::Job, bool)>>,
     /// the dashboard's own look (skin.rs)
     skin: Skin,
@@ -319,7 +324,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
-            show: Arc::new(crate::show::Show::new(root)), show_after: AtomicBool::new(false), mcp: Arc::new(crate::mcp::Mcp::new(root)), tool_talk: Mutex::new(None), hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), saying: AtomicUsize::new(0), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root), face: faceguard::FaceGuard::new(root),
+            show: Arc::new(crate::show::Show::new(root)), show_after: AtomicBool::new(false), mcp: Arc::new(crate::mcp::Mcp::new(root)), tool_talk: Mutex::new(None), opening: opening::Opening::new(root), hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), saying: AtomicUsize::new(0), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root), face: faceguard::FaceGuard::new(root),
         }}))
     }
 
@@ -1043,13 +1048,17 @@ impl Ultron {
         self.saying.fetch_add(1, Ordering::SeqCst);
         let _saying = Saying(&self.saying);
         let bare = strip_wake(text);
-        let mut lang = detect_lang(if bare.is_empty() { text } else { &bare });
+        // "wake up Ultron, daddy's home, ...": what comes after is the order
+        let whole = bare.clone();
+        let (rest, home) = opening::greeted(&whole);
+        let (bare, home) = (rest.to_string(), home.then(|| &whole[..whole.len() - rest.len()]));
+        let mut lang = detect_lang(if home.is_some() { &whole } else if bare.is_empty() { text } else { &bare });
         self.store.add_message("user", text, source, None, lang);
         let answering = (!from_phone_now()).then(crate::brain::Answering::start);
         *self.teacher.spoke.lock() = now();
         self.carver.pause.0.store(true, Ordering::SeqCst); // no practice while the owner is here
-        let own = self.show_reply(&bare, lang).or_else(|| self.hands_reply(&bare, lang)).or_else(|| self.tools_answer(&bare)).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.library_reply(&bare, lang)).or_else(|| self.picture_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.draw_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
-        let routed = if own.is_some() { None } else { router::route(text, self) };
+        let own = self.show_reply(&bare, lang).or_else(|| self.opening_reply(&bare, home, lang)).or_else(|| self.hands_reply(&bare, lang)).or_else(|| self.tools_answer(&bare)).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.live_reply(&bare, lang)).or_else(|| self.library_reply(&bare, lang)).or_else(|| self.picture_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.draw_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
+        let routed = if own.is_some() { None } else { router::route(if home.is_some() { &bare } else { text }, self) };
         let own = if routed.is_none() { own.or_else(|| self.code_reply(&bare, lang, true)).or_else(|| self.sculpt_guess(&bare, lang)) } else { own };
         let (reply, action, silent) = match (own, routed) {
             (Some((reply, action)), _) => (reply, Some(action.to_string()), false),

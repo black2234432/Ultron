@@ -158,8 +158,23 @@ pub trait Screen {
 }
 
 /// Makes the screen on the thread that uses it, and tells if Esc is down.
+/// For a program that draws everything itself and describes nothing (Blender): its window, the mouse and real key presses.
+/// Each of them fails once another window is in front.
+pub trait Canvas {
+    /// Brings the program's biggest window in front. Its inside on the screen: left, top, width, height.
+    fn front(&mut self, pid: u32) -> Result<[i32; 4], String>;
+    fn mouse(&self) -> (i32, i32);
+    fn point(&mut self, at: (i32, i32)) -> Result<(), String>;
+    fn click(&mut self) -> Result<(), String>;
+    /// Keys held together (Windows' key numbers).
+    fn press(&mut self, keys: &[u8]) -> Result<(), String>;
+    /// A name or a number, key by key.
+    fn write(&mut self, text: &str) -> Result<(), String>;
+}
+
 pub struct Maker {
     pub screen: Box<dyn Fn() -> Result<Box<dyn Screen>, String> + Send + Sync>,
+    pub canvas: fn() -> Result<Box<dyn Canvas>, String>,
     pub esc: fn() -> bool,
     /// The mouse and the shortcuts, for show.rs. None: this desktop doesn't tell.
     pub eyes: fn() -> Option<crate::show::Eyes>,
@@ -167,15 +182,15 @@ pub struct Maker {
 
 #[cfg(windows)]
 pub fn system() -> Option<Maker> {
-    Some(Maker { screen: Box::new(|| crate::hands_win::Desk::new().map(|d| Box::new(d) as Box<dyn Screen>)), esc: crate::hands_win::esc_down, eyes: crate::hands_win::eyes })
+    Some(Maker { screen: Box::new(|| crate::hands_win::Desk::new().map(|d| Box::new(d) as Box<dyn Screen>)), canvas: || Ok(Box::new(crate::hands_win::Sheet::default())), esc: crate::hands_win::esc_down, eyes: crate::hands_win::eyes })
 }
 #[cfg(target_os = "linux")]
 pub fn system() -> Option<Maker> {
-    Some(Maker { screen: Box::new(|| crate::hands_linux::Desk::new().map(|d| Box::new(d) as Box<dyn Screen>)), esc: crate::hands_linux::esc_down, eyes: crate::hands_linux::eyes })
+    Some(Maker { screen: Box::new(|| crate::hands_linux::Desk::new().map(|d| Box::new(d) as Box<dyn Screen>)), canvas: || crate::hands_linux::Sheet::new().map(|s| Box::new(s) as Box<dyn Canvas>), esc: crate::hands_linux::esc_down, eyes: crate::hands_linux::eyes })
 }
 #[cfg(target_os = "macos")]
 pub fn system() -> Option<Maker> {
-    Some(Maker { screen: Box::new(|| crate::hands_mac::Desk::new().map(|d| Box::new(d) as Box<dyn Screen>)), esc: crate::hands_mac::esc_down, eyes: crate::hands_mac::eyes })
+    Some(Maker { screen: Box::new(|| crate::hands_mac::Desk::new().map(|d| Box::new(d) as Box<dyn Screen>)), canvas: || crate::hands_mac::Sheet::new().map(|s| Box::new(s) as Box<dyn Canvas>), esc: crate::hands_mac::esc_down, eyes: crate::hands_mac::eyes })
 }
 
 /// `ultron --check-hands <program>`: reads the program's window (already open), writes a line in its text, replaces it and reads it back.
@@ -586,6 +601,44 @@ impl Hands {
         true
     }
 
+    /// Something else than a task (live.rs), after `take`, watched in the same way: Esc, "stop" and the lock end it.
+    pub fn lend<T>(&self, locked: &(dyn Fn() -> bool + Sync), work: impl FnOnce() -> T) -> Option<T> {
+        let over = AtomicBool::new(false);
+        let esc = self.maker().map(|m| m.esc);
+        let out = std::thread::scope(|s| {
+            s.spawn(|| self.watch(&over, esc, locked));
+            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok();
+            over.store(true, SeqCst);
+            out
+        });
+        self.step.lock().clear();
+        self.running.store(false, SeqCst);
+        out
+    }
+    pub fn stopping(&self) -> bool {
+        self.stop.load(SeqCst)
+    }
+    pub fn tell(&self, step: &str) {
+        self.say(&short(step, 60));
+    }
+    /// Ultron presses Esc himself: that doesn't stop him.
+    pub fn with_esc<T>(&self, press: impl FnOnce() -> T) -> T {
+        self.own_esc.store(true, SeqCst);
+        let r = press();
+        std::thread::sleep(Duration::from_millis(150));
+        self.own_esc.store(false, SeqCst);
+        r
+    }
+    /// Esc and the lock are watched all the time, also while the AI thinks.
+    fn watch(&self, over: &AtomicBool, esc: Option<fn() -> bool>, locked: &(dyn Fn() -> bool + Sync)) {
+        while !over.load(SeqCst) {
+            if esc.is_some_and(|e| e()) && !self.own_esc.load(SeqCst) || locked() {
+                self.stop();
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    }
+
     /// Does the task on this thread, after `take`.
     pub fn run(&self, job: &Job, lang: &str, h: &Helpers) -> End {
         let Some(maker) = self.maker.lock().clone() else {
@@ -594,13 +647,7 @@ impl Hands {
         };
         let over = AtomicBool::new(false);
         let end = std::thread::scope(|s| {
-            // Esc and the lock are watched all the time, also while the AI thinks
-            s.spawn(|| while !over.load(SeqCst) {
-                if (maker.esc)() && !self.own_esc.load(SeqCst) || (h.locked)() {
-                    self.stop();
-                }
-                std::thread::sleep(Duration::from_millis(30));
-            });
+            s.spawn(|| self.watch(&over, Some(maker.esc), h.locked));
             // whatever happens in there, the watcher must end and the hands must be free again
             let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match (maker.screen)() {
                 Ok(mut screen) => if let Some(times) = job.again { self.repeat(job, times, lang, h, &mut *screen) } else { self.work(job, lang, h, &mut *screen) },

@@ -112,7 +112,7 @@ fn watch_and_go_on(slow: u64) {
     let gpt = Arc::new(Gpt::default());
     let u = Ultron::with_http(dir.path(), &dir.path().join("Ultron.exe"), gpt.clone()).unwrap();
     u.set_opener(Box::new(|_| {}));
-    u.hands().set_maker(Maker { screen: Box::new(|| Ok(Box::new(Desk))), esc: || false, eyes: || Some(Box::new(|| world(|w| { w.looks += 1; w.input.clone() }))) });
+    u.hands().set_maker(Maker { screen: Box::new(|| Ok(Box::new(Desk))), canvas: || Err("no canvas here".into()), esc: || false, eyes: || Some(Box::new(|| world(|w| { w.looks += 1; w.input.clone() }))) });
     let call = |m: &str, a: Value| u.call(m, a.as_array().unwrap()).unwrap();
     let say = |s: &str| { let r = call("send_message", json!([s])); (r["reply"].as_str().unwrap().to_string(), r["action"].as_str().unwrap_or("").to_string()) };
     let until = |what: &str, f: &dyn Fn(&Value) -> bool| {

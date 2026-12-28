@@ -21,6 +21,10 @@ impl Modeler {
     pub fn new(root: &Path) -> Self {
         Self { link: Link::new(root.join("data").join("blender")), last: Mutex::new(0.0), busy: AtomicBool::new(false), cancel: Default::default(), doing: Mutex::new(("", 0.0)), said: AtomicBool::new(true) }
     }
+    /// Blender was what we just talked about.
+    pub fn recent(&self) -> bool {
+        now() - *self.last.lock() < TALK
+    }
     /// What an answer was about, for the next sentence.
     pub fn follows(&self, action: Option<&str>) {
         match action {
@@ -52,7 +56,7 @@ impl Ultron {
             m.cancel.0.store(true, Ordering::SeqCst);
             return Some((t(lang, "I stop there, sir.", "Je m'arrête là, monsieur.").into(), "blender"));
         }
-        let recent = now() - *m.last.lock() < TALK;
+        let recent = m.recent();
         let ask = blender::ask(text, recent, &m.link.names.lock())?;
         if busy {
             return Some((t(lang, "I'm still working in Blender, sir. Say stop to cancel.", "Je travaille encore dans Blender, monsieur. Dites stop pour annuler.").into(), "blender"));
@@ -124,6 +128,8 @@ impl Ultron {
         let seconds = (now() - since).max(0.0).round();
         if let Some(since) = *self.coding.since.lock() {
             json!({"what": "coding", "seconds": (now() - since).max(0.0).round()})
+        } else if let Some(app) = self.opening.doing() {
+            json!({"what": "opening", "app": app})
         } else if self.setup_busy.load(Ordering::SeqCst) {
             json!({"what": "download", "percent": self.setup.get()["percent"]})
         } else if self.modeler.busy.load(Ordering::SeqCst) {
@@ -170,7 +176,7 @@ impl Ultron {
     }
 
     /// An AI turns the request into actions. Ok(Err(..)): what to tell the owner instead.
-    fn blender_think(&self, task: &str, fresh: bool, lang: &str) -> Result<Result<Vec<Value>, String>, Fail> {
+    pub(super) fn blender_think(&self, task: &str, fresh: bool, lang: &str) -> Result<Result<Vec<Value>, String>, Fail> {
         let scene = if fresh { json!({"objects": []}) } else { self.modeler.link.run(&[json!({"do": "info"})], Duration::from_secs(20))?["scene"].clone() };
         let mut wrong: Option<(String, String)> = None;
         let mut local = false;

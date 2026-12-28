@@ -1,6 +1,6 @@
 //! hands.rs on Windows: reads the window in front with UI Automation (what screen readers use), moves the mouse and
 //! types with SendInput. Ultron's own windows are never read or clicked.
-use crate::hands::{Click, Item, Screen, View};
+use crate::hands::{Canvas, Click, Item, Screen, View};
 use std::sync::mpsc;
 use std::time::Duration;
 use windows::core::PCWSTR;
@@ -155,6 +155,123 @@ fn sleep(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
+// ------------------------------------------------------------------------------------------------- a program without names
+
+/// Brings a window in front, and says if it worked.
+fn raise(w: HWND) -> bool {
+    // SAFETY: brings a window forward; when Windows refuses, the last line says so.
+    unsafe {
+        if IsIconic(w).as_bool() {
+            let _ = ShowWindow(w, SW_RESTORE);
+            sleep(300);
+        }
+        if GetForegroundWindow() != w {
+            let _ = SetForegroundWindow(w);
+            sleep(200);
+        }
+        if GetForegroundWindow() != w {
+            // Windows only lets the program in use do this: a tap on Alt makes it Ultron
+            let _ = send(&[key(0x12, 0, KEYBD_EVENT_FLAGS(0)), key(0x12, 0, KEYEVENTF_KEYUP)]);
+            let _ = SetForegroundWindow(w);
+            sleep(200);
+        }
+        GetForegroundWindow() == w
+    }
+}
+
+#[derive(Default)]
+pub struct Sheet {
+    window: HWND,
+}
+impl Sheet {
+    fn check(&self) -> Result<(), String> {
+        // SAFETY: reads which window is in front.
+        if unsafe { GetForegroundWindow() } == self.window { Ok(()) } else { Err("another window came in front".into()) }
+    }
+    /// One key, with its place on the keyboard too: Blender reads that for Shift and Ctrl.
+    fn one(vk: u16, up: bool) -> Result<(), String> {
+        // SAFETY: looks up a number.
+        let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
+        let r = send(&[key(vk, scan, extended(vk as u8) | if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) })]);
+        sleep(12);
+        r
+    }
+}
+impl Canvas for Sheet {
+    fn front(&mut self, pid: u32) -> Result<[i32; 4], String> {
+        let mut best: Option<(i32, HWND)> = None;
+        // SAFETY: window handles are only looked at; a closed one gives errors, not crashes.
+        unsafe {
+            let mut w = GetTopWindow(None).map_err(e)?;
+            loop {
+                let mut r = RECT::default();
+                if pid_of(w) == pid && IsWindowVisible(w).as_bool() && GetWindowRect(w, &mut r).is_ok() {
+                    let size = if IsIconic(w).as_bool() { 1 } else { (r.right - r.left) * (r.bottom - r.top) };
+                    if best.is_none_or(|b| size > b.0) { best = Some((size, w)) }
+                }
+                let Ok(next) = GetWindow(w, GW_HWNDNEXT) else { break };
+                w = next;
+            }
+        }
+        self.window = best.ok_or("its window isn't there")?.1;
+        if !raise(self.window) { return Err("the window couldn't be brought in front".into()) }
+        let (mut r, mut p) = (RECT::default(), POINT::default());
+        // SAFETY: writes the two records.
+        unsafe {
+            GetClientRect(self.window, &mut r).map_err(e)?;
+            let _ = windows::Win32::Graphics::Gdi::ClientToScreen(self.window, &mut p);
+        }
+        Ok([p.x, p.y, r.right, r.bottom])
+    }
+    fn mouse(&self) -> (i32, i32) {
+        let mut p = POINT::default();
+        // SAFETY: writes one record.
+        let _ = unsafe { GetCursorPos(&mut p) };
+        (p.x, p.y)
+    }
+    fn point(&mut self, p: (i32, i32)) -> Result<(), String> {
+        self.check()?;
+        // SAFETY: plain numbers.
+        unsafe { SetCursorPos(p.0, p.1) }.map_err(e)
+    }
+    fn click(&mut self) -> Result<(), String> {
+        self.check()?;
+        send(&[mouse(MOUSEEVENTF_LEFTDOWN, 0)])?;
+        sleep(40);
+        send(&[mouse(MOUSEEVENTF_LEFTUP, 0)])
+    }
+    fn press(&mut self, keys: &[u8]) -> Result<(), String> {
+        self.check()?;
+        let mut r = Ok(());
+        for k in keys { r = r.and(Self::one(*k as u16, false)) }
+        for k in keys.iter().rev() { r = r.and(Self::one(*k as u16, true)) }
+        r
+    }
+    fn write(&mut self, text: &str) -> Result<(), String> {
+        for c in text.chars() {
+            self.check()?;
+            // the number pad gives the same digits with every keyboard (AZERTY needs Shift for the others)
+            let vk = match c {
+                '0'..='9' => 0x60 + c as u16 - '0' as u16,
+                '.' => 0x6E,
+                '-' => 0x6D,
+                ' ' => 0x20,
+                'a'..='z' | 'A'..='Z' => c.to_ascii_uppercase() as u16,
+                _ => 0,
+            };
+            if vk != 0 {
+                Self::one(vk, false)?;
+                Self::one(vk, true)?;
+            } else {
+                let mut units = [0; 2];
+                for u in c.encode_utf16(&mut units) { send(&[key(0, *u, KEYEVENTF_UNICODE), key(0, *u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)])? }
+            }
+            sleep(12);
+        }
+        Ok(())
+    }
+}
+
 impl Desk {
     pub fn new() -> Result<Self, String> {
         // SAFETY: COM is started on this thread, which keeps the object to itself.
@@ -219,23 +336,7 @@ impl Desk {
         if front() != Some(self.window) {
             return Err("another window came in front; look again".into());
         }
-        // SAFETY: brings a window forward; when it refuses, the check below says so.
-        unsafe {
-            if GetForegroundWindow() != self.window {
-                let _ = SetForegroundWindow(self.window);
-                sleep(200);
-            }
-            if GetForegroundWindow() != self.window {
-                // Windows only lets the program in use do this: a tap on Alt makes it Ultron
-                let _ = send(&[key(0x12, 0, KEYBD_EVENT_FLAGS(0)), key(0x12, 0, KEYEVENTF_KEYUP)]);
-                let _ = SetForegroundWindow(self.window);
-                sleep(200);
-            }
-            if GetForegroundWindow() != self.window {
-                return Err("the window couldn't be brought in front".into());
-            }
-        }
-        Ok(())
+        if raise(self.window) { Ok(()) } else { Err("the window couldn't be brought in front".into()) }
     }
 
     /// The middle of item `n`, if it's still the same thing at the same place.

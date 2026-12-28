@@ -1,7 +1,7 @@
 //! hands.rs on Linux: reads the window in front with AT-SPI (what screen readers use). With X11 it moves the mouse and types with
 //! XTest; Wayland forbids that, so there the buttons are pressed and the fields filled in through AT-SPI, and the keys go
 //! through the desktop's portal, which asks the owner first. Ultron's own windows are never read or clicked.
-use crate::hands::{Click, Item, Screen, View};
+use crate::hands::{Canvas, Click, Item, Screen, View};
 use crate::linux::{file_of, is_x11, session, X};
 use crate::platform::Dialog;
 use crate::portal::Keyboard;
@@ -246,6 +246,63 @@ impl X {
             Some(px >= x && py >= y && px < x + g.width as i32 && py < y + g.height as i32)
         };
         self.windows().into_iter().rev().find(|w| counts(*w) && inside(*w) == Some(true))
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- a program without names
+
+pub struct Sheet {
+    x: X,
+    window: Window,
+}
+impl Sheet {
+    pub fn new() -> Result<Self, String> {
+        let x = if is_x11() { X::new() } else { None };
+        Ok(Self { x: x.ok_or("this desktop doesn't let me use the mouse")?, window: 0 })
+    }
+    fn check(&self) -> Result<(), String> {
+        if self.x.active() == Some(self.window) { Ok(()) } else { Err("another window came in front".into()) }
+    }
+}
+impl Canvas for Sheet {
+    fn front(&mut self, pid: u32) -> Result<[i32; 4], String> {
+        let x = &self.x;
+        let size = |w: Window| x.c.get_geometry(w).ok()?.reply().ok().map(|g| (g.width as i32, g.height as i32));
+        let (w, (wide, high)) = x.windows().into_iter().filter(|w| x.pid(*w) == Some(pid)).filter_map(|w| Some((w, size(w)?))).max_by_key(|w| w.1.0 * w.1.1).ok_or("its window isn't there")?;
+        for _ in 0..8 {
+            if x.active() == Some(w) { break }
+            x.ask(w, "_NET_ACTIVE_WINDOW", [2, 0, 0, 0, 0]);
+            sleep(250);
+        }
+        self.window = w;
+        self.check()?;
+        let at = x.c.translate_coordinates(w, x.root, 0, 0).ok().and_then(|c| c.reply().ok()).ok_or("its window isn't there")?;
+        Ok([at.dst_x as i32, at.dst_y as i32, wide, high])
+    }
+    fn mouse(&self) -> (i32, i32) {
+        self.x.c.query_pointer(self.x.root).ok().and_then(|c| c.reply().ok()).map_or((0, 0), |p| (p.root_x as i32, p.root_y as i32))
+    }
+    fn point(&mut self, p: (i32, i32)) -> Result<(), String> {
+        self.check()?;
+        self.x.c.warp_pointer(x11rb::NONE, self.x.root, 0, 0, 0, 0, p.0 as i16, p.1 as i16).map_err(|e| e.to_string())?.check().map_err(|e| e.to_string())
+    }
+    fn click(&mut self) -> Result<(), String> {
+        self.check()?;
+        self.x.fake(BUTTON_DOWN, 1)?;
+        sleep(40);
+        self.x.fake(BUTTON_UP, 1)
+    }
+    fn press(&mut self, keys: &[u8]) -> Result<(), String> {
+        self.check()?;
+        self.x.press(keys)
+    }
+    fn write(&mut self, text: &str) -> Result<(), String> {
+        for c in text.chars() {
+            self.check()?;
+            self.x.write(c.encode_utf8(&mut [0; 4]), &mut || Ok(()))?;
+            sleep(22);
+        }
+        Ok(())
     }
 }
 

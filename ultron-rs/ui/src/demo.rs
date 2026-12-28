@@ -265,6 +265,7 @@ impl Demo {
             "home": if self.prefs.on("home_on") && !self.locked { json!({"on": true, "pcs": self.home["pcs"], "helped": "GAMING-PC", "thinker": "GAMING-PC", "away": null}) } else { json!({"on": false}) },
             "working": match param("working").as_deref() {
                 Some("download") => json!({"what": "download", "percent": 37}),
+                Some("opening") => json!({"what": "opening", "app": "Steam"}),
                 Some(what) => json!({"what": what, "seconds": (now - self.t0 / 1000.0).max(0.0).round() + 95.0}),
                 None => Value::Null,
             },

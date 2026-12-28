@@ -118,6 +118,11 @@ impl Link {
         Ok(true)
     }
 
+    /// Blender's process.
+    pub fn pid(&self) -> Option<u32> {
+        serde_json::from_slice::<Value>(&std::fs::read(self.dir.join("alive.json")).ok()?).ok()?["pid"].as_u64().map(|p| p as u32)
+    }
+
     fn closed(&self) -> bool {
         self.child.lock().as_mut().is_some_and(|c| !matches!(c.try_wait(), Ok(None)))
     }
@@ -125,6 +130,7 @@ impl Link {
     /// Sends checked actions and waits for the answer: the scene afterwards.
     pub fn run(&self, actions: &[Value], wait: Duration) -> Result<Value, Fail> {
         let _one = self.one.lock();
+        let live = actions.iter().all(|a| a["do"] == "live");
         let id = format!("{:.0}", now() * 1e6);
         let (tmp, job, done) = (self.dir.join("next.tmp"), self.dir.join(format!("job-{id}.json")), self.dir.join(format!("done-{id}.json")));
         std::fs::write(&tmp, json!(actions).to_string()).and_then(|_| std::fs::rename(&tmp, &job)).map_err(|e| Fail::Said(e.to_string()))?;
@@ -138,12 +144,14 @@ impl Link {
                 let _ = std::fs::remove_file(&job); // it must not happen by surprise later
                 return Err(if self.alive() { Fail::Slow } else { Fail::Closed });
             }
-            std::thread::sleep(Duration::from_millis(40));
+            std::thread::sleep(Duration::from_millis(if live { 8 } else { 40 }));
         };
         if answer["ok"] != true {
             return Err(Fail::Said(answer["error"].as_str().unwrap_or("?").to_string()));
         }
-        *self.names.lock() = answer["scene"]["objects"].as_array().into_iter().flatten().filter_map(|o| o["name"].as_str().map(str::to_lowercase)).collect();
+        if let Some(all) = answer["scene"]["objects"].as_array() {
+            *self.names.lock() = all.iter().filter_map(|o| o["name"].as_str().map(str::to_lowercase)).collect();
+        }
         Ok(answer)
     }
 
@@ -364,7 +372,7 @@ rx!(STRIP_RE, r"(?i)^(?:open|launch|start|ouvre|lance|démarre)\s+blender\s*(?:,
 rx!(SCENE_RE, r"(?i)\bblender\s+(scene|file|project)\b|\b(scène|projet|fichier)\s+blender\b");
 rx!(OPEN_RE, r"(?i)^(?:open|launch|start|run|ouvre|ouvrir|lance|lancer|démarre)(?:-moi)?\s+blender[ .!]*$");
 rx!(THEN_RE, r"(?i)^(?:open|launch|start|ouvre|lance|démarre)\s+blender\s*(?:,|and\b|et\b|then\b|puis\b)");
-pub_rx!(POLITE_RE, r"(?i)^(?:(?:please|now|then|ok|okay|and|alors|maintenant|ensuite|s'il te pla[iî]t|can you|could you|would you|i want you to|peux[- ]tu|tu peux|pourrais[- ]tu|je veux que tu)[,\s]+)+|[,\s]*(?:please|for me|s'il (?:te|vous) pla[iî]t|pour moi|sir)?[\s.!?]*$");
+pub_rx!(POLITE_RE, r"(?i)^(?:(?:please|now|then|ok|okay|and|like|just|also|juste|genre|alors|maintenant|ensuite|s'il te pla[iî]t|can you|could you|would you|i want you to|peux[- ]tu|tu peux|pourrais[- ]tu|je veux que tu)[,\s]+)+|[,\s]*(?:please|for me|s'il (?:te|vous) pla[iî]t|pour moi|sir)?[\s.!?]*$");
 pub_rx!(QUESTION_RE, r"(?i)^(?:how|what|why|when|where|which|who|explain|tell|teach|is|are|does|do|did|comment|pourquoi|quand|où|quel|quelle|qu|c'est|est|explique|dis|apprends|learn|study|search|look up|find|cherche|remind|rappelle|play|use|utilise)\b");
 rx!(VERB_RE, r"(?i)^(?:add|create|make|build|model|design|draw|put|place|insert|generate|sculpt|set|give|delete|remove|erase|clear|move|rotate|turn|spin|scale|resize|paint|colou?r|change|animate|smooth|bevel|round|cut|join|mirror|duplicate|copy|render|save|export|undo|redo|replace|stack|arrange|light|ajoute|crée|cree|fais|fabrique|construis|modélise|modelise|dessine|mets|pose|place|supprime|efface|enlève|enleve|retire|vide|déplace|deplace|bouge|tourne|pivote|agrandis|réduis|rétrécis|peins|colorie|change|rends|anime|lisse|coupe|duplique|copie|enregistre|sauvegarde|exporte|annule|refais|rétablis|remplace|génère|donne)\b");
 rx!(NOT_3D_RE, r"(?i)\b(?:dashboard|reminder|objective|timer|alarm|calendar|agenda|rappel|objectif|minuteur|playlist|song|musique|tableau de bord|volume|training|habit)s?\b");
@@ -381,6 +389,7 @@ pub enum Ask {
 /// `recent`: the last thing said was about Blender too, so "make it bigger" is enough. `names`: the objects in the scene.
 pub fn ask(text: &str, recent: bool, names: &[String]) -> Option<Ask> {
     let text = POLITE_RE.replace_all(text.trim(), "").into_owned();
+    let text = HYPHEN_RE.replace(&text, "$1 $2").into_owned();
     if OPEN_RE.is_match(&text) {
         return Some(Ask::Open);
     }
@@ -395,6 +404,14 @@ pub fn ask(text: &str, recent: bool, names: &[String]) -> Option<Ask> {
         return Some(Ask::Do(a));
     }
     (VERB_RE.is_match(&task) && !QUESTION_RE.is_match(&task) && (named || about(&task, names))).then_some(Ask::Think(task))
+}
+
+// "supprime-le" -> "supprime le"
+rx!(HYPHEN_RE, r"(?i)^(supprime|efface|enlève|enleve|retire|enregistre|sauvegarde|exporte|déplace|deplace|tourne|pivote|agrandis|réduis|rétrécis|peins|colorie|duplique|copie|lisse)-(le|la|les)\b");
+
+/// "open Blender and make ...": the owner sits in front of it.
+pub fn opens(text: &str) -> bool {
+    THEN_RE.is_match(&POLITE_RE.replace_all(text.trim(), ""))
 }
 
 /// "make a dragon in Blender" -> "make a dragon". The same text if Blender isn't named.
@@ -839,6 +856,7 @@ mod tests {
         assert_eq!(does("tourne le cube de 90 degrés sur x")[0]["turn"], json!([90.0, 0.0, 0.0]));
         assert_eq!(does("delete everything"), [json!({"do": "delete", "what": "all"})]);
         assert_eq!(does("supprime le roof")[0]["what"], "roof");
+        assert!(matches!(ask("supprime-le", true, &[]), Some(Ask::Do(a)) if a[0] == json!({"do": "delete", "what": "last"})));
         assert_eq!(does("export it as an STL")[0]["as"], "stl");
         assert_eq!(does("add text saying \"Hello Rabat\"")[0]["text"], "Hello Rabat");
         // ready-made models, with their parts in other colours

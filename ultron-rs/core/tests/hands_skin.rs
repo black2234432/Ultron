@@ -84,7 +84,7 @@ fn kit(answers: &[&str]) -> Kit {
             let secret = Item { value: "hunter2".into(), password: true, ..item("edit", "Password") };
             Ok(Box::new(Desk { log: l.clone(), view: View { app: "notepad.exe".into(), title: "Notes".into(), items: vec![item("document", "Text"), item("button", "Delete"), secret] } }))
         }),
-        esc: || false,
+        canvas: || Err("no canvas here".into()), esc: || false,
         eyes: || None,
     });
     u.prefs().set("local_only", json!(false));

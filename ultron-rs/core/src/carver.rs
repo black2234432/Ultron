@@ -10,7 +10,7 @@ use std::time::Duration;
 type PhotoPicker = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
 
 pub(super) struct Carver {
-    maker: Mutex<Option<Maker>>,
+    pub(super) maker: Mutex<Option<Maker>>,
     picker: Mutex<Option<Arc<PhotoPicker>>>,
     /// waits for the owner's yes to the download
     waiting: Mutex<Option<(f64, Order)>>,

@@ -98,6 +98,15 @@ impl Kit {
         std::process::Command::new("kill").arg(v["pid"].to_string()).status().unwrap();
         std::thread::sleep(Duration::from_secs(1));
     }
+    /// The message that comes after this one.
+    fn after(&self, first: &str) -> String {
+        let end = Instant::now() + Duration::from_secs(400);
+        while self.last().contains(first) {
+            assert!(Instant::now() < end, "nothing after \"{first}\"");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        self.last()
+    }
     /// Says it, and gives the message that comes later.
     fn work(&self, t: &str) -> String {
         let (first, action) = self.say(t);
@@ -149,7 +158,7 @@ fn an_ai_on_this_pc_builds_it() {
     // two bad answers: nothing is sent
     let n = b.jobs.lock().len();
     *k.answers.lock() = vec![r#"{"actions":[{"do":"exec","code":"x"}]}"#.into(), "no".into()];
-    assert!(k.work("make a dragon in Blender").contains("I changed nothing"));
+    assert!(k.work("make a griffin in Blender").contains("I changed nothing"));
     assert!(b.jobs.lock()[n..].iter().all(|j| j[0]["do"] == "info"));
     // "stop" while the AI thinks
     k.slow.store(true, Ordering::SeqCst);
@@ -520,4 +529,80 @@ fn without_blender_the_model_is_opened() {
     assert!(k.work("make a 3D model of a dragon").contains("ready"));
     assert!(k.opened.lock()[0].ends_with(".glb") && made.lock().len() == 1);
     assert!(k.work("sculpt a dragon in Blender").contains("couldn't put it in Blender"));
+}
+
+/// No mouse for him here (a pretend Blender has no window): the link does the same steps.
+#[test]
+fn shows_how_a_dragon_is_made() {
+    let k = kit();
+    let p = pretend(&k);
+    for (say, colour) in [("wake up Ultron, daddy's home, open Blender and like create me a real dragon", "#9c1c18"), ("ouvre Blender et crée-moi un vrai dragon vert", "")] {
+        let (said, action) = k.say(say);
+        assert_eq!(action, "using the pc", "{say}: {said}");
+        let said = k.after(&said);
+        assert!(said.contains("Your dragon is ready") && said.contains("my link") || said.contains("Votre dragon est prêt"), "{said}");
+        let jobs: Vec<Value> = std::mem::take(&mut *p.jobs.lock());
+        let ops: Vec<Value> = jobs.iter().flat_map(|j| j.as_array().cloned().unwrap_or_default()).collect();
+        let n = |op: &str| ops.iter().filter(|o| o["op"] == op).count();
+        assert!(n("rig") > 38 && n("sheet") == 4 && n("spikes") > 12 && n("gather") == 1 && n("end") == 1, "{ops:?}");
+        let dress = ops.iter().rfind(|o| o["op"] == "dress").unwrap();
+        assert!(colour.is_empty() || dress["color"] == colour);
+        assert_eq!(ops.last().unwrap()["op"], "end");
+    }
+    // a ready-made model, part by part, then together
+    let (said, _) = k.say("make a table in Blender, step by step");
+    assert!(k.after(&said).contains("in front of you"));
+    let jobs = std::mem::take(&mut *p.jobs.lock());
+    let g = jobs.iter().flat_map(|j| j.as_array().unwrap()).find(|o| o["op"] == "gather").unwrap().clone();
+    assert_eq!(g["parts"].as_array().unwrap().len(), 5);
+    // "stop" halfway: Blender is left clean
+    let (said, _) = k.say("open Blender and create me a dragon");
+    std::thread::sleep(Duration::from_millis(400));
+    k.say("stop");
+    assert!(k.after(&said).contains("top"), "{}", k.last());
+    let end = Instant::now() + Duration::from_secs(10);
+    while !p.jobs.lock().iter().any(|j| j.as_array().unwrap().iter().any(|o| o["op"] == "end")) { assert!(Instant::now() < end); std::thread::sleep(Duration::from_millis(20)) }
+    // without "live" or "open Blender" it stays the quick way
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(k.say("make a table in Blender").1, "blender");
+}
+
+/// By hand, with the real mouse and keys: a window manager and a screen are needed too.
+/// xvfb-run -a -s "-screen 0 1366x768x24" bash -c 'openbox & sleep 1; ULTRON_TEST_HANDS=1 cargo test -p ultron-core --test blender by_hand'
+#[test]
+fn by_hand_in_the_real_blender() {
+    if std::env::var_os("ULTRON_TEST_HANDS").is_none() { return }
+    let k = kit();
+    let (said, action) = k.say("open Blender and create me a real dragon that flies");
+    assert!(said.contains("Watch Blender") && action == "using the pc", "{said} {action}");
+    let said = k.after("Watch Blender");
+    assert!(said.contains("Your dragon is ready") && !said.contains("my link"), "{said}");
+    let info = || k.u.blender().run(&[json!({"do": "info"})], Duration::from_secs(20)).unwrap()["scene"].clone();
+    let s = info();
+    let names: Vec<String> = s["objects"].as_array().unwrap().iter().map(|o| o["name"].as_str().unwrap().to_string()).collect();
+    for n in ["Dragon body", "Wings", "Horns", "Spikes", "Claws", "Eye 1", "Eye 2"] { assert!(names.iter().any(|x| x.starts_with(n)), "{n}: {names:?}") }
+    assert!(!names.iter().any(|n| n.starts_with("Cube") || n.starts_with("Plane")), "{names:?}");
+    if let Some(to) = std::env::var_os("ULTRON_TEST_KEEP") {
+        k.u.blender().run(&[json!({"do": "save", "path": to.to_string_lossy()})], Duration::from_secs(60)).unwrap();
+    }
+    // a ready-made model, the same way, then away with it: it is one thing
+    let n = s["count"].as_i64().unwrap();
+    k.say("make a table in Blender, live");
+    let said = k.after("Watch Blender");
+    assert!(said.contains("in front of you") && !said.contains("my link"), "{said}");
+    assert_eq!(info()["count"].as_i64().unwrap(), n + 6);
+    k.say("delete it");
+    assert_eq!(info()["count"].as_i64().unwrap(), n);
+    // Esc in the middle: he lets go, and Blender is as usual again
+    let (first, _) = k.say("ouvre Blender et crée-moi un dragon bleu qui vole");
+    std::thread::sleep(Duration::from_secs(9));
+    std::process::Command::new("xdotool").args(["key", "--delay", "120", "Escape"]).status().unwrap();
+    let t = Instant::now();
+    let said = k.after(&first);
+    assert!(said.contains("Je me suis arrêté") && t.elapsed() < Duration::from_secs(4), "{said} {:?}", t.elapsed());
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(k.u.blender().run(&[json!({"do": "live", "op": "look"})], Duration::from_secs(20)).unwrap()["live"]["mode"], "OBJECT");
+    k.say("supprime-le");
+    assert_eq!(info()["count"].as_i64().unwrap(), n);
+    k.close();
 }

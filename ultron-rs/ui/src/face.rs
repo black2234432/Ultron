@@ -447,6 +447,7 @@ fn told(w: &Value) -> Option<(Doing, String)> {
         "design" => (Design, "Changing the dashboard"),
         "learning" => (Learning, "Learning"),
         "coding" => (Coding, "Writing your code"),
+        "opening" => return Some((Pc, format!("Opening {}…", w.str("app")))),
         "download" => return Some((Download, match w.opt_num("percent") { Some(p) => format!("Downloading… {}%", p.round()), None => "Downloading…".into() })),
         _ => return None,
     };
@@ -600,6 +601,7 @@ mod tests {
         assert_eq!(told(&json!({"what": "download", "percent": 37.4})).unwrap().1, "Downloading… 37%");
         assert_eq!(told(&json!({"what": "download", "percent": null})).unwrap().1, "Downloading…");
         assert_eq!(told(&json!({"what": "design"})).unwrap().1, "Changing the dashboard…");
+        assert_eq!(told(&json!({"what": "opening", "app": "Steam"})).unwrap(), (Pc, "Opening Steam…".to_string()));
         assert!(told(&Value::Null).is_none());
         assert_eq!(told(&json!({"what": "coding", "seconds": 4.0})).unwrap().0, Coding);
     }

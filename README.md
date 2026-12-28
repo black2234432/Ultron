@@ -108,6 +108,7 @@ During a long job the bar also says what it is and for how long. With "reduce mo
 | remind me in 20 minutes to stretch | rappelle-moi dans 20 minutes de m'étirer |
 | add objective read 30 pages | ajoute l'objectif lire 30 pages |
 | open spotify / chrome / youtube | ouvre spotify / chrome / youtube |
+| **wake up Ultron, daddy's home, open Spotify, Steam and Discord** | **réveille-toi Ultron, papa est là, ouvre Spotify, Steam et Discord** |
 | play my Focus playlist | mets ma playlist Focus |
 | pause · next · previous | pause · suivant · chanson précédente |
 | volume 40 · louder · mute | volume à 40 · monte le son · coupe le son |
@@ -343,9 +344,22 @@ What he notes: the name of what you click, what a field says once you have writt
 and never records which letters you press.** Password, code and bank card fields are left out. The lessons stay in `data/shown.json`;
 the ✕ next to a lesson forgets it. On Linux this needs an X11 session: Wayland hides your clicks from every program.
 
+## Several apps at once, without freezing the PC
+
+**"Wake up Ultron, daddy's home, open Spotify, Steam and Discord."** He opens them **one by one**: the next one starts when the one before is
+open and the PC is calm again, and he says so ("Spotify is ready. Next, Steam.").
+
+- **He looks at the memory first.** If an app wouldn't fit beside Windows, himself and what is already open, he doesn't open it and tells you aloud: "Steam would be too
+  much for your PC, sir…", which program takes the most, and "Shall I open it anyway?". Say **yes**, or **open it anyway**, and he does.
+- He begins with an idea of what each app takes, then **measures it on your PC** and remembers (`data/apps.json`), so his warnings get better with use. A game that grows
+  a lot after it has started can still fill the memory.
+- If an online AI can answer meanwhile, he puts his own brain to sleep to make room, and wakes it up later.
+- An order may follow: "open Spotify and Discord **and play some jazz**". **"Stop"** ends the list; what is open stays open.
+
 ## Ultron works in Blender
 
-Say what you want. Ultron opens Blender himself, connected to him, and works in it through Blender's own scripting: no mouse, nothing to install in Blender.
+Say what you want. Ultron opens Blender himself, connected to him, and works in it through Blender's own scripting: nothing to install in Blender.
+He can also do it **in front of you, with your mouse and Blender's shortcuts**: see [Live, with your mouse](#live-with-your-mouse).
 
 | Say | What happens |
 |---|---|
@@ -358,10 +372,29 @@ Say what you want. Ultron opens Blender himself, connected to him, and works in 
 
 - **With *Local only* on** (as it is from the start), the brain on this PC does the planning. It is small: good at choosing and placing the ready-made models, poor at inventing
   complicated shapes. A bigger AI on the internet does those much better, if you turn *Local only* off; it then gets your sentence and the names, places and sizes of the objects.
-- **One request is one step:** "undo" (or Ctrl+Z in Blender) takes all of it back. If something goes wrong halfway, Ultron puts everything back.
+- **One request is one step** (except live): "undo" (or Ctrl+Z in Blender) takes all of it back. If something goes wrong halfway, Ultron puts everything back.
 - **Open Blender through Ultron.** If you started it yourself, he can't work in it: save, close it, and ask him to open it. You can open your files in it as usual.
 - An AI can only choose from Ultron's list of actions, each one checked. It can't run code, delete files or choose where files go, and it saves or exports only if you said so.
 - If Ultron doesn't find Blender, add this to `config/apps.yaml` with your own path: `blender: {name: "Blender", aliases: [blender], open: 'D:\Blender\blender.exe'}`
+
+### Live, with your mouse
+
+**"Open Blender and create me a real dragon."** Ultron takes the mouse and the keyboard and builds it in front of you in about a minute. Each shortcut is written
+on the screen while he uses it: Shift+A, G, Tab, M, E to pull out the neck, legs, tail and wings, Ctrl+A for how thick they are, Ctrl+3 for smooth skin. At the end the dragon turns so that you see
+all of it.
+
+| Say | What happens |
+|---|---|
+| "Open Blender and create me a real dragon", "a blue dragon", "a dragon that flies" | the dragon, live |
+| "Make a house in Blender, **live**" (or *step by step, by hand, in front of me, with my mouse, using shortcuts, show me how*; *en direct, devant moi, étape par étape, avec ma souris, avec les raccourcis*) | the same for the ready-made models, and for what an AI plans |
+
+- **Esc or "stop" ends it at any moment**, and what is made so far stays. Don't use the mouse meanwhile. If another window comes in front, he types nothing into it:
+  he finishes through his link, without the mouse.
+- **He checks every step in Blender** and puts right what went wrong, so the model comes out the same when a key is missed.
+- **Not everything is done by hand.** The skeleton, the body, the eyes and the simple shapes are; the colours, scales, wing skins, horns, spikes, claws, texts and lights go through his link.
+- The dragon is a model he knows by heart, always the same one in the colour you choose. When it "flies" it glides as a whole: its wings don't flap. For other creatures he uses [the sculptor](#3d-models-from-words-and-photos), without the mouse.
+- "Delete it" removes the whole model. "Undo" goes back one step at a time here, because his shortcuts count as yours.
+- On Linux with Wayland, and from your phone, he works through his link only.
 
 ## 3D models from words and photos
 
@@ -369,7 +402,7 @@ Say what you want. Ultron opens Blender himself, connected to him, and works in 
 |---|---|
 | "Make a 3D model of a red dragon", "sculpt an old lighthouse", "fais un modèle 3D de chevalier" | Ultron draws it, works out its shape and puts the coloured 3D model in Blender |
 | "Turn a photo into 3D" | you choose a photo, and the thing in it becomes a 3D model |
-| "Make a dragon in Blender" | the same, for things Blender has no ready-made model for |
+| "Make a dragon in Blender" | the same, for things Blender has no ready-made model for (without the sculptor, a dragon is made [live](#live-with-your-mouse)) |
 | "Stop" | cancels it |
 
 - **Once, 1.4 GB to download** from Hugging Face (0.6 GB for photos only). Ultron asks first. After that everything happens on your PC: your words and photos never leave it.
@@ -700,7 +733,7 @@ Only the weather (Open-Meteo), Spotify, the searches you ask for, your Telegram 
 
 ## Ultron in Rust
 
-Ultron is written in Rust: one `ultron.exe`, no Python to install. The dashboard's code is Rust too (compiled to WebAssembly); only the page's HTML and CSS and the orb's GPU programs are in the languages a window and a graphics chip need. The old Python version is gone from the project (it is still in the Git history); your chat, objectives, PIN, voice ID and sign-ins carry over, as they use the same files. How it is built, tested and checked: [ultron-rs/README.md](ultron-rs/README.md).
+Ultron is written in Rust: one `ultron.exe`, no Python to install. The dashboard's code is Rust too (compiled to WebAssembly); only the page's HTML and CSS and the orb's GPU programs are in the languages a window and a graphics chip need. One file is Python, the connector that runs inside Blender (`core/src/blender_link.py`), because Blender understands nothing else. The old Python version is gone from the project (it is still in the Git history); your chat, objectives, PIN, voice ID and sign-ins carry over, as they use the same files. How it is built, tested and checked: [ultron-rs/README.md](ultron-rs/README.md).
 
 ## Build progress
 
