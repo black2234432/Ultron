@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use ultron_core::guard::{self, build_voiceprint, dtw_start, mfcc, trim, Parts, Speaker, Spotter, Voiceprint};
-use ultron_core::listen::{clean_transcript, Endpointer, End, Frames, Mic, Transcriber, FRAME, SR};
+use ultron_core::listen::{clean_transcript, only_speech, Endpointer, End, Frames, Mic, Transcriber, FRAME, SR};
 use ultron_core::Ultron;
 
 mod scene;
@@ -108,17 +108,50 @@ fn ultron_match_distance_matches_numpy() {
 }
 
 #[test]
-fn voice_setup_calibrates_like_python() {
+fn voice_setup_calibrates() {
     let g = golden();
-    let vp = build_voiceprint(&clips(&g), &FakeSpeaker, None).unwrap();
-    for k in ["threshold", "consistency", "match", "match_pos", "match_neg", "wake_seconds", "kws_hits", "kws_total"] {
+    let c = clips(&g);
+    let vp = build_voiceprint(&c, &FakeSpeaker, None).unwrap();
+    // what is still measured as Python did
+    for k in ["consistency", "wake_seconds", "kws_hits", "kws_total"] {
         let (r, p) = (vp.meta[k].as_f64().unwrap(), g["meta"][k].as_f64().unwrap());
         assert!(close(r, p, 1e-5), "{k}: rust {r}, python {p}");
     }
     assert_eq!(vp.meta["kws_threshold"], Value::Null);
-    for (k, v) in vp.profile.iter().enumerate() {
-        assert!(close(*v as f64, g["profile"][k].as_f64().unwrap(), 1e-5));
+    let t = vp.meta["threshold"].as_f64().unwrap();
+    assert!((0.36..=0.42).contains(&t), "{t}");
+    // the word three ways, in three sounds: each recording of it is well within the limit
+    assert_eq!((vp.templates.len(), &vp.meta["match_kind"]), (9, &json!(2)));
+    let limit = vp.meta["match"].as_f64().unwrap();
+    for x in &c[..3] {
+        assert!(vp.wake_distance(x) < limit);
     }
+    // saved and read again: the same distances
+    let dir = tempfile::tempdir().unwrap();
+    vp.save(&dir.path().join("v.npz")).unwrap();
+    let back = Voiceprint::load(&dir.path().join("v.npz")).unwrap().unwrap();
+    assert!(close(back.wake_distance(&c[3]), vp.wake_distance(&c[3]), 1e-3));
+}
+
+/// The dashboard beeps when he starts to listen, and people answer at once: neither may hide the words.
+#[test]
+fn a_beep_and_a_quick_answer_are_no_trouble() {
+    let mut d = 7u64;
+    let mut noise = move || { d ^= d << 13; d ^= d >> 7; d ^= d << 17; (d >> 40) as f32 / (1u64 << 23) as f32 - 1.0 };
+    let beep: Vec<f32> = (0..2240).map(|i| 0.1 * (i as f32 * 660.0 / 16000.0 * std::f32::consts::TAU).sin()).collect();
+    for wait in [0, 3200, 16000] {
+        let mut a: Vec<f32> = beep.clone();
+        a.extend(vec![0.0; wait]);
+        a.extend(synth(3, 0.0, 0.8, 1.5, 130.0));
+        let a: Vec<f32> = a.iter().map(|x| x * 0.4 + 0.002 * noise()).collect();
+        let kept = only_speech(&a).len() as f64 / SR as f64;
+        assert!((0.7..1.6).contains(&kept), "wait {wait}: {kept} s");
+    }
+    // keys pressed, or a room where nobody speaks: no words
+    let mut keys = vec![0.0f32; SR * 3];
+    for k in [9000, 20000, 33000] { for i in 0..300 { keys[k + i] = 0.3 * noise(); } }
+    assert!(only_speech(&keys.iter().map(|x| x + 0.002 * noise()).collect::<Vec<_>>()).is_empty());
+    assert!(only_speech(&vec![0.0; SR * 2]).is_empty());
 }
 
 #[test]
@@ -319,6 +352,18 @@ fn three_strikes_then_only_the_pin() {
     assert!(r["voice_score"].as_f64().unwrap() > 0.9);
     let st = call(&u, "get_state", json!([0]));
     assert_eq!((st["locked"].as_bool(), st["strikes"].as_u64()), (Some(false), Some(0)));
+
+    // nearly your voice (a cold, a noisy room): he asks again, twice, and does nothing meanwhile; the third time counts
+    *voice.lock() = vec![0.35f32, 0.9, 0.2];
+    for _ in 0..2 {
+        let r = speak(&u);
+        assert_eq!((r["reason"].as_str(), r["text"].as_str()), (Some("unsure"), Some("")));
+        let st = call(&u, "get_state", json!([0]));
+        assert_eq!((st["locked"].as_bool(), st["strikes"].as_u64()), (Some(false), Some(0)));
+    }
+    assert_eq!(speak(&u)["strikes"], 1);
+    *voice.lock() = owner.clone();
+    assert_eq!(speak(&u)["unlocked"], true);
 
     // three strangers in a row: only the PIN
     let other = stranger.clone();

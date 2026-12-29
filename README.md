@@ -137,6 +137,8 @@ Your face opens Ultron. A small window slides down at the top of the screen and 
 
 **Set it up once** (20 seconds, in good light): click **Face ID** at the top of the dashboard, type your PIN, then look ahead, left, right and up. No picture is kept: only numbers, in `data\faceid.json`, on this PC. Nothing goes to the internet.
 
+**Both eyes open, mouth closed.** An eye closed or the mouth open: he says "Open both eyes" or "Close your mouth", and doesn't open until you do. A normal blink is no trouble. It is the same when he learns your face, so the first scan is a clean one. If you set up Face ID with an older Ultron, it goes on working; scan your face once more and he also learns how open your own eyes usually are.
+
 **Why a photo doesn't open it.** An iPhone has a depth sensor; an ordinary webcam doesn't. So Ultron measures depth from movement: when a head turns, the nose moves in front of the cheeks, which a photo or a screen never does, however it is held. Four things must all be right: your face from the front *and* from the side, real depth, the moves he asked for (a film of you doesn't know them), and a model that spots screens. Three faces refused: only the PIN opens then, even after a restart.
 
 **What it can't stop:** a realistic mask made to look like you, or a program that replaces the camera with a computer-made face that moves live. It is not as strong as Apple's sensor. An identical twin may pass too.
@@ -149,7 +151,7 @@ The four small models (45 MB, downloaded once from Hugging Face, `models\faceid`
 
 ## Only your voice: wake word and voice ID
 
-**Set it up once** (about 1 minute, in a quiet room): click **Voice ID** at the top of the dashboard, type your PIN, then:
+**Set it up once** (about 1 minute): click **Voice ID** at the top of the dashboard, type your PIN, then:
 1. say **"Ultron"** 3 times, the way you'll call him;
 2. read 4 short sentences (French and English) aloud.
 
@@ -165,6 +167,10 @@ After that:
 
 - He only reacts when a sentence **starts** with "Ultron". He doesn't listen while he's talking.
 - The push-to-talk shortcut and the 🎙 button also check your voice.
+- **Not sure it's you** (a cold, a noisy room, one short word)? He asks you to say it again, and does nothing meanwhile. The third time in a row counts as an unknown voice.
+- **Tested with bad sound:** quiet, too loud, echo, a cheap microphone, a fan, hiss, a keyboard, music, sound that cuts out, someone far away. Loud music is still the hardest: turn it down, or use the 🎙 button.
+- **Voice ID can't tell a good recording of you from you.** Your PIN or Face ID protects against that.
+- Did you record your voice with an older Ultron? Click **Voice ID** and record it once more: he then hears "Ultron" much better in a noisy room.
 - Your voiceprint stays on your laptop (`data\voiceprint.npz`). To record it again or delete it: click **Voice ID** and type your PIN.
 
 | Setting (`config\settings.yaml`) | Effect |
@@ -764,7 +770,7 @@ Ultron is written in Rust: one `ultron.exe`, no Python to install. The dashboard
 - **"Voice input not installed"** in the footer: run `ultron.exe --setup` (it downloads Whisper, about 360 MB).
 - **Understanding is slow:** set `model: base` under `listen:` and run `ultron.exe --setup`.
 - **Face ID doesn't see you:** close other programs that use the camera, allow it in Windows (Settings > Privacy > Camera > desktop apps), and put light in front of you rather than behind. The PIN always works. New glasses or beard: click **Face ID** and learn again.
-- **"Ultron" isn't heard:** click **Voice ID** and record again, saying "Ultron" exactly as you do normally. Speak from where you usually sit.
+- **"Ultron" isn't heard:** click **Voice ID** and record again, saying "Ultron" exactly as you do normally. Speak from where you usually sit. "Your microphone gives no sound": it is muted, or Windows uses another one (Settings → Sound → Input).
 - **It doesn't recognise you** (you get locked out): record your voice ID again in the same room you use it in; or set `voice_id: threshold: 0.35` (more tolerant).
 - **"Voice ID · not installed"** at the top: run `ultron.exe --setup` (about 45 MB).
 - **Spotify: "INVALID_CLIENT: Invalid redirect URI"** in the browser: in your Spotify app settings the redirect URI must be exactly `http://127.0.0.1:8765/callback` (not `localhost`).

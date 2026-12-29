@@ -121,6 +121,14 @@ impl Reader {
     }
 }
 
+impl Reader {
+    /// The 478 points (x, y, depth) of the face in a picture of 256x256.
+    fn points(&mut self, p: &[[f32; 3]]) -> anyhow::Result<Vec<f32>> {
+        let out = run(&mut self.mesh, [1, 256, 256, 3], p.iter().flatten().map(|v| v / 255.0).collect())?;
+        Ok(out.into_iter().find(|o| o.1.len() == 1434).context("no points")?.1)
+    }
+}
+
 impl Eyes for Reader {
     /// The face in front of the camera (the largest).
     fn look(&mut self, im: &Frame) -> anyhow::Result<Option<Look>> {
@@ -136,8 +144,23 @@ impl Eyes for Reader {
         let (cx, cy) = (x + w / 2.0, y + h / 2.0);
         let m = [c * k, -s * k, cx - 128.0 * k * (c - s), s * k, c * k, cy - 128.0 * k * (s + c)];
         let p = part(im, m, 256, 256);
-        let out = run(&mut self.mesh, [1, 256, 256, 3], p.iter().flatten().map(|v| v / 255.0).collect())?;
-        let pts = &out.iter().find(|o| o.1.len() == 1434).context("no points")?.1;
+        let pts = self.points(&p)?;
+        // the model draws both eyes nearly alike, even when one winks: each half of the face with its own mirror image
+        // then shows how open its eye really is
+        let mid = (pts[133 * 3] + pts[362 * 3]) / 2.0;
+        let mut eyes = [0.0; 2];
+        if (pts[3] - mid).abs() < 0.15 * (pts[454 * 3] - pts[234 * 3]).abs() {
+            for (half, open) in eyes.iter_mut().enumerate() {
+                let q: Vec<[f32; 3]> = (0..256 * 256).map(|i| {
+                    let (x, y) = (i % 256, i / 256);
+                    let other = if half == 0 { x as f32 > mid } else { (x as f32) < mid };
+                    let x = if other { (2.0 * mid - x as f32).round().clamp(0.0, 255.0) as usize } else { x };
+                    p[y * 256 + x]
+                }).collect();
+                let two: Vec<[f32; 2]> = self.points(&q)?.chunks(3).take(468).map(|p| [p[0], p[1]]).collect();
+                *open = ultron_core::faceid::eyes(&two)[half];
+            }
+        }
         let points = pts.chunks(3).take(468).map(|p| [m[0] * p[0] + m[1] * p[1] + m[2], m[3] * p[0] + m[4] * p[1] + m[5]]).collect();
         // a photo, a screen? the face and what is around it, kept inside the picture
         let grow = 2.7f32.min((im.h as f32 - 1.0) / h).min((im.w as f32 - 1.0) / w);
@@ -158,7 +181,7 @@ impl Eyes for Reader {
             let n = v.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
             v.iter().map(|v| v / n).collect()
         };
-        Ok(Some(Look { face: f.at, points, real, id, faces: faces.iter().filter(|g| g.at[2] > f.at[2] * 0.5).count() }))
+        Ok(Some(Look { face: f.at, eyes: (eyes[0] > 0.0).then_some(eyes), points, real, id, faces: faces.iter().filter(|g| g.at[2] > f.at[2] * 0.5).count() }))
     }
 }
 

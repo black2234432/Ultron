@@ -338,6 +338,9 @@ pub async fn listen(from_wake: bool) {
         return;
     }
     stop_speaking().await;
+    // first the beep, then the microphone: he must not take it for the noise of the room
+    beep(660.0);
+    sleep(180).await;
     let r = call("start_listening", vec![]).await;
     if !r.on("ok") {
         toast(&if r.str("error") == "busy" { "Still listening, sir.".to_string() } else { format!("I can't listen right now, sir ({}).", r.str("error")) });
@@ -350,7 +353,6 @@ pub async fn listen(from_wake: bool) {
     if body_has("locked") {
         set_text("#lockHint", "LISTENING… · J'ÉCOUTE…");
     }
-    beep(660.0);
     let mut result = Value::Null;
     loop {
         let st = match a.api.try_call("listen_status", vec![]).await {
@@ -388,6 +390,11 @@ pub async fn listen(from_wake: bool) {
     }
     match result.str("reason").as_str() {
         "unknown_voice" => {} // ultron.exe already told the dashboard (intruder)
+        "unsure" => {
+            toast("I'm not sure it's you, sir. Say it again, a little longer. · Répétez, monsieur, une phrase un peu plus longue.");
+            crate::util::timeout(500, || spawn(listen(true)));
+        }
+        "no_sound" => toast("Your microphone gives no sound, sir. Is it muted, or is another one chosen? · Votre micro ne donne aucun son, monsieur."),
         "locked" => {
             toast("I'm locked, sir. Please enter your PIN. · Entrez votre code PIN.");
             tick().await;

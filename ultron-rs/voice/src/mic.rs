@@ -103,6 +103,8 @@ struct Stream {
     resampler: Resampler,
     pending: Vec<f32>,
     ready: std::collections::VecDeque<Vec<f32>>,
+    /// half seconds without any sound from the device
+    nothing: u32,
 }
 
 impl Iterator for Stream {
@@ -117,12 +119,18 @@ impl Iterator for Stream {
             }
             match self.rx.recv_timeout(Duration::from_millis(500)) {
                 Ok(chunk) => {
+                    self.nothing = 0;
                     self.pending.extend(self.resampler.process(&chunk));
                     while self.pending.len() >= FRAME {
                         self.ready.push_back(self.pending.drain(..FRAME).collect());
                     }
                 }
-                Err(RecvTimeoutError::Timeout) => continue,
+                // (waiting on would leave the dashboard at "Recording…" for ever)
+                Err(RecvTimeoutError::Timeout) if self.nothing < 8 => self.nothing += 1,
+                Err(RecvTimeoutError::Timeout) => {
+                    println!("[mic] the microphone sends nothing");
+                    return None;
+                }
                 Err(RecvTimeoutError::Disconnected) => return None,
             }
         }
@@ -155,6 +163,10 @@ where
 }
 
 impl Mic for Microphone {
+    fn comes_back(&self) -> bool {
+        true
+    }
+
     fn open(&self, stop: Arc<AtomicBool>) -> anyhow::Result<Frames> {
         let (tx, rx) = channel::<Vec<f32>>();
         let (ready_tx, ready_rx) = channel::<anyhow::Result<u32>>();
@@ -190,7 +202,7 @@ impl Mic for Microphone {
             }
         })?;
         let rate = ready_rx.recv_timeout(Duration::from_secs(10)).map_err(|_| anyhow!("the microphone didn't answer"))??;
-        Ok(Box::new(Stream { rx, stop, done, resampler: Resampler::new(rate), pending: Vec::new(), ready: Default::default() }))
+        Ok(Box::new(Stream { rx, stop, done, resampler: Resampler::new(rate), pending: Vec::new(), nothing: 0, ready: Default::default() }))
     }
 }
 

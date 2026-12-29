@@ -151,13 +151,18 @@ async fn vid_go() {
         return;
     }
     let idx = app().vid.borrow().idx;
+    vid_set("recording", "", "");
+    // first the beep, then the microphone: he must not take it for the noise of the room
+    beep(660.0);
+    sleep(180).await;
+    if app().vid.borrow().stage != "recording" {
+        return; // closed meanwhile
+    }
     let r = call("voiceid_record", vec![json!(idx)]).await;
     if !r.on("ok") {
         return vid_set("record", &js_string(r.at("error")).to_uppercase(), "");
     }
     app().vid.borrow_mut().seq = r.num("seq");
-    beep(660.0);
-    vid_set("recording", "", "");
     spawn(vid_poll());
 }
 
@@ -175,7 +180,7 @@ async fn vid_poll() {
     let res = st.at("result");
     if !res.on("ok") {
         let why = lookup(&[("too_short", "I DIDN'T HEAR ENOUGH · TRY AGAIN"), ("too_long", "JUST THE WORD “ULTRON”, PLEASE"),
-            ("too_quiet", "TOO QUIET · A LITTLE LOUDER"), ("mic_error", "MICROPHONE ERROR · CHECK WINDOWS PRIVACY SETTINGS")], res.at("reason"), "");
+            ("no_sound", "YOUR MICROPHONE GIVES NO SOUND · MUTED? · MICRO COUPÉ ?"), ("mic_error", "MICROPHONE ERROR · CHECK WINDOWS PRIVACY SETTINGS")], res.at("reason"), "");
         beep(220.0);
         return vid_set("record", &why, "");
     }
@@ -201,7 +206,7 @@ async fn vid_finish() {
     }
     tick().await;
     let kws = if r.num("kws_hits") >= 2.0 { "BOTH WAKE DETECTORS KNOW YOUR “ULTRON”" } else { "WAKE WORD MATCHED TO YOUR OWN PRONUNCIATION" };
-    vid_set("done", "", &format!("{kws} · VOICE MATCH {:.0}%", r.num("consistency") * 100.0));
+    vid_set("done", "", &format!("{kws} · 7 OF 7 RECORDINGS KEPT"));
     speak("Voice ID complete. From now on, I answer only to you, sir.".into(), "en".into());
 }
 

@@ -29,6 +29,8 @@ fn words(v: &Value) -> (&'static str, &'static str) {
         ("back", _) => ("Back to the middle", "Revenez au milieu"),
         ("closer", _) => ("Come closer", "Approchez-vous"),
         ("straight", _) => ("Face the camera", "Regardez droit devant"),
+        ("eyes", _) => ("Open both eyes", "Ouvrez les deux yeux"),
+        ("mouth", _) => ("Close your mouth", "Fermez la bouche"),
         ("one", _) => ("One face only", "Un seul visage"),
         ("dark", _) => ("I need more light", "Il me faut plus de lumière"),
         ("stranger", _) => ("I don't know this face", "Visage inconnu"),

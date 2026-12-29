@@ -25,6 +25,14 @@ const DEPTH: f32 = 0.07;
 /// How far to turn: the nose between the cheeks (0: in the middle, 1: at a cheek), and between the eyes and the mouth.
 const SIDE: f32 = 0.60;
 const UP: f32 = 0.20;
+/// Eyes open: the height of the opening for its width. 191 computer-made faces looking ahead: open 0.25 and more, closed
+/// 0.03 (under 0.1 for 95 of 100). Real people: 0.2 to 0.35, 0.15 for narrow eyes, so the owner's own eyes count too.
+const OPEN: f32 = 0.11;
+const OPEN_LEAST: f32 = 0.09;
+/// One eye against the other: a wink is far under this, a head a little turned isn't.
+const PAIR: f32 = 0.55;
+/// Mouth closed: the gap between the lips for the width of the mouth. Closed: under 0.05; yawning, shouting: 0.3 and more.
+const SHUT: f32 = 0.12;
 /// Pictures needed for each step.
 const LOOKS: usize = 4;
 const TURNS: usize = 2;
@@ -50,12 +58,18 @@ pub struct Look {
     pub face: [f32; 4],
     /// MediaPipe's 468 points
     pub points: Vec<[f32; 2]>,
+    /// how open the right and the left eye are, each seen alone (None: turned away, or not measured)
+    pub eyes: Option<[f32; 2]>,
     /// a real face (1), or paper or a screen (0)
     pub real: f32,
     /// whose it is: 128 numbers, length 1
     pub id: Vec<f32>,
     /// how many faces are in the picture
     pub faces: usize,
+}
+
+impl Look {
+    fn open(&self) -> [f32; 2] { self.eyes.unwrap_or_else(|| eyes(&self.points)) }
 }
 
 pub trait Eyes: Send { fn look(&mut self, im: &Frame) -> anyhow::Result<Option<Look>>; }
@@ -89,6 +103,21 @@ fn sideways(p: &[[f32; 2]]) -> f32 { 2.0 * along(p, p[234], p[454]) - 1.0 }
 fn upwards(p: &[[f32; 2]]) -> f32 {
     let mid = |a: usize, b: usize| [(p[a][0] + p[b][0]) / 2.0, (p[a][1] + p[b][1]) / 2.0];
     along(p, mid(33, 263), mid(61, 291))
+}
+fn apart(p: &[[f32; 2]], a: usize, b: usize) -> f32 { (p[a][0] - p[b][0]).hypot(p[a][1] - p[b][1]) }
+/// How open the right and the left eye are.
+pub fn eyes(p: &[[f32; 2]]) -> [f32; 2] {
+    let eye = |c: [usize; 2], lids: [[usize; 2]; 3]| lids.iter().map(|l| apart(p, l[0], l[1])).sum::<f32>() / 3.0 / apart(p, c[0], c[1]).max(1e-3);
+    [eye([33, 133], [[160, 144], [159, 145], [158, 153]]), eye([263, 362], [[387, 373], [386, 374], [385, 380]])]
+}
+fn mouth(p: &[[f32; 2]]) -> f32 { apart(p, 13, 14) / apart(p, 61, 291).max(1e-3) }
+/// Not a face at rest (both eyes open, mouth closed): what to say. `own`: how open the owner's eyes usually are.
+fn grimace(look: &Look, own: Option<f32>) -> Option<&'static str> {
+    let p = &look.points;
+    let [r, l] = look.open();
+    let least = own.map_or(OPEN, |o| (o * 0.55).clamp(OPEN_LEAST, 0.2));
+    if r.min(l) < least || r.min(l) < r.max(l) * PAIR { return Some("eyes") }
+    (mouth(p) > SHUT).then_some("mouth")
 }
 fn width(p: &[[f32; 2]]) -> f32 { (p[454][0] - p[234][0]).hypot(p[454][1] - p[234][1]) }
 
@@ -174,7 +203,7 @@ impl Way {
 
 /// The owner's face as numbers: from the front, and turned each way.
 #[derive(Clone, Default, Debug, PartialEq)]
-pub struct Owner { pub front: Vec<f32>, pub turned: [Vec<f32>; 3], pub since: String }
+pub struct Owner { pub front: Vec<f32>, pub turned: [Vec<f32>; 3], pub since: String, /** how open the eyes usually are (None: learned before that counted) */ pub eyes: Option<f32> }
 
 pub fn file(root: &Path) -> PathBuf { root.join("data").join("faceid.json") }
 
@@ -186,13 +215,14 @@ impl Owner {
             let size = l.iter().map(|v| v * v).sum::<f32>();
             (l.len() == 128 && (0.9..1.1).contains(&size)).then_some(l)
         };
-        Some(Self { front: l("front")?, turned: [l("left")?, l("right")?, l("up")?], since: v["since"].as_str().unwrap_or("").into() })
+        Some(Self { front: l("front")?, turned: [l("left")?, l("right")?, l("up")?], since: v["since"].as_str().unwrap_or("").into(),
+            eyes: v["eyes"].as_f64().map(|e| e as f32).filter(|e| (0.05..1.0).contains(e)) })
     }
     pub fn save(&self, root: &Path) -> anyhow::Result<()> {
         let f = file(root);
         std::fs::create_dir_all(f.parent().unwrap_or(root))?;
         let new = f.with_extension("json.new");
-        std::fs::write(&new, json!({"front": self.front, "left": self.turned[0], "right": self.turned[1], "up": self.turned[2], "since": self.since}).to_string())?;
+        std::fs::write(&new, json!({"front": self.front, "left": self.turned[0], "right": self.turned[1], "up": self.turned[2], "since": self.since, "eyes": self.eyes}).to_string())?;
         std::fs::rename(new, f)?;
         Ok(())
     }
@@ -236,12 +266,16 @@ pub struct Judge {
     /// the way was done: back to the middle first
     back: bool,
     far: f32,
+    /// how open the eyes were, looking ahead
+    eyes: Vec<f32>,
+    /// pictures in a row with an eye closed or the mouth open (one or two: a blink)
+    grimaces: usize,
 }
 
 impl Judge {
     pub fn new(owner: Option<Owner>, ways: Vec<Way>) -> Self {
         Self { owner, ways, at: 0, ahead: vec![], ids: vec![], front: vec![], turned: Default::default(), real: (0.0, 0), others: 0, wrong: 0, flat: 0,
-               last: None, start: None, step: 0.0, back: false, far: 0.0 }
+               last: None, start: None, step: 0.0, back: false, far: 0.0, eyes: vec![], grimaces: 0 }
     }
     /// The two ways to turn, others each time. Learning: all of them.
     pub fn ways(learn: bool) -> Vec<Way> {
@@ -294,11 +328,24 @@ impl Judge {
         if self.real.1 >= 15 && real < REAL - 0.1 { return Step::No(No::Fake) }
 
         let (side, up) = (sideways(&l.points), upwards(&l.points));
+        // both eyes open and the mouth closed, whenever the owner looks ahead
+        let rest = grimace(l, self.owner.as_ref().and_then(|o| o.eyes));
+        self.grimaces = if rest.is_some() { self.grimaces + 1 } else { 0 };
         // 1. straight ahead
         if self.ahead.len() < LOOKS {
             if side.abs() > 0.3 || !(0.33..0.85).contains(&up) { self.ahead.clear(); self.ids.clear(); return self.go("straight") }
+            // (another face is told so whatever it does)
+            if let (Some(what), true) = (rest, self.owner.as_ref().is_none_or(|o| alike(&o.front, &l.id) >= FRONT)) {
+                if self.grimaces < 3 { return self.go("look") }
+                self.ahead.clear();
+                self.ids.clear();
+                self.eyes.clear();
+                return self.go(what);
+            }
             if let Some(o) = &self.owner {
                 if alike(&o.front, &l.id) < FRONT {
+                    // (in the dark, or with the lens covered, nobody looks like themselves)
+                    if light < 0.1 { return self.go("dark") }
                     self.others += 1;
                     self.ahead.clear();
                     self.ids.clear();
@@ -309,6 +356,7 @@ impl Judge {
             if self.ahead.last().is_some_and(|a| (a.1 - side).abs() > 0.12 || (a.2 - up).abs() > 0.08) { self.ahead.clear(); self.ids.clear(); }
             self.ahead.push((level(&l.points).0, side, up));
             self.ids.push(l.id.clone());
+            self.eyes.extend(l.open());
             if self.ahead.len() == LOOKS { self.front = self.ids.clone(); self.ids.clear(); self.step = t; }
             return self.go("look");
         }
@@ -316,6 +364,10 @@ impl Judge {
         let (side0, up0) = (self.ahead.iter().map(|a| a.1).sum::<f32>() / n, self.ahead.iter().map(|a| a.2).sum::<f32>() / n);
         // 2. each way that was asked for, and back in between
         if self.back {
+            if let Some(what) = rest.filter(|_| (side - side0).abs() < 0.3 && (up - up0).abs() < 0.13) {
+                if t - self.step > 8.0 { return Step::No(No::Slow) }
+                return self.go(if self.grimaces < 3 { "back" } else { what });
+            }
             if (side - side0).abs() < 0.3 && (up - up0).abs() < 0.13 {
                 let me = self.owner.as_ref().map_or_else(|| mean_id(&self.front), |o| o.front.clone());
                 if alike(&me, &l.id) >= FRONT { self.ids.push(l.id.clone()); }
@@ -368,7 +420,9 @@ impl Judge {
 
     /// What was learned (after `Step::Yes`).
     pub fn learned(&self) -> Owner {
-        Owner { front: mean_id(&self.front), turned: std::array::from_fn(|i| mean_id(&self.turned[i])), since: chrono::Local::now().format("%Y-%m-%d").to_string() }
+        let mut e = self.eyes.clone();
+        e.sort_by(f32::total_cmp);
+        Owner { eyes: e.get(e.len() / 2).copied(), front: mean_id(&self.front), turned: std::array::from_fn(|i| mean_id(&self.turned[i])), since: chrono::Local::now().format("%Y-%m-%d").to_string() }
     }
 }
 
@@ -477,6 +531,16 @@ pub mod made_up {
         for (i, v) in [(1, [0.0, 0.1, 1.35]), (4, [0.0, 0.05, 1.33]), (5, [0.0, -0.05, 1.25]), (195, [0.0, -0.15, 1.15]), (197, [0.0, -0.25, 1.05]),
                        (6, [0.0, -0.35, 0.95]), (168, [0.0, -0.45, 0.88]), (2, [0.0, 0.25, 1.1]), (98, [-0.2, 0.2, 0.95]), (327, [0.2, 0.2, 0.95]), (234, [-1.0, 0.0, 0.0]), (454, [1.0, 0.0, 0.0]), (33, [-0.45, -0.35, 0.72]),
                        (263, [0.45, -0.35, 0.72]), (61, [-0.3, 0.55, 0.8]), (291, [0.3, 0.55, 0.8])] { p[i] = v; }
+        // the eyelids and the lips: eyes open, mouth closed
+        for (c, x) in [([133, 160, 144, 159, 145, 158, 153], -1.0f32), ([362, 387, 373, 386, 374, 385, 380], 1.0)] {
+            p[c[0]] = [0.15 * x, -0.35, 0.8];
+            for k in 0..3 {
+                let at = (0.375 - 0.075 * k as f32) * x;
+                p[c[1 + 2 * k]] = [at, -0.39, 0.8];
+                p[c[2 + 2 * k]] = [at, -0.31, 0.8];
+            }
+        }
+        (p[13], p[14]) = ([0.0, 0.545, 0.88], [0.0, 0.555, 0.88]);
         p
     }
     /// Turned by these angles (degrees; to the left of the person, and up), or only a picture of it (flat).
@@ -493,8 +557,17 @@ pub mod made_up {
     }
     /// Someone's 128 numbers: another person for another `n`.
     pub fn who(n: usize) -> Vec<f32> { (0..128).map(|i| f32::from(i == n)).collect() }
+    /// The same face with its right eye, its left eye closed, or its mouth open.
+    pub fn pulling(mut l: Look, right: bool, left: bool, open: bool) -> Look {
+        let p = &mut l.points;
+        for (closed, lids) in [(right, [[160, 144], [159, 145], [158, 153]]), (left, [[387, 373], [386, 374], [385, 380]])] {
+            if closed { for [a, b] in lids { p[a] = [p[b][0], p[b][1] - 1.0]; } }
+        }
+        if open { p[14][1] += 40.0; }
+        l
+    }
     pub fn look(left: f32, up: f32, person: usize) -> Look {
-        Look { face: [220.0, 110.0, 200.0, 260.0], points: points(left, up, false), real: 0.95, id: who(person), faces: 1 }
+        Look { face: [220.0, 110.0, 200.0, 260.0], points: points(left, up, false), eyes: None, real: 0.95, id: who(person), faces: 1 }
     }
 }
 
@@ -502,7 +575,7 @@ pub mod made_up {
 mod tests {
     use super::{made_up::*, *};
 
-    fn owner(n: usize) -> Owner { Owner { front: who(n), turned: [who(n), who(n), who(n)], since: "2026-12-26".into() } }
+    fn owner(n: usize) -> Owner { Owner { front: who(n), turned: [who(n), who(n), who(n)], since: "2026-12-26".into(), eyes: None } }
     /// Where the head is while Ultron asks for `way`.
     fn toward(way: Option<Way>) -> (f32, f32) {
         match way { None => (0.0, 0.0), Some(Way::Left) => (32.0, 0.0), Some(Way::Right) => (-32.0, 0.0), Some(Way::Up) => (0.0, 34.0) }
@@ -564,6 +637,34 @@ mod tests {
         assert_eq!(obey(j(), |_, _| None).0, Step::No(No::Nobody));
         assert_eq!(obey(j(), |_, _| Some(look(0.0, 0.0, 7))).0, Step::No(No::Slow));
         assert_eq!(obey(j(), |l, u| Some(Look { faces: 2, ..look(l, u, 7) })).0, Step::No(No::Slow));
+    }
+
+    #[test]
+    fn only_a_face_at_rest() {
+        let last = |mut j: Judge, f: &dyn Fn(f32, f32) -> Look| {
+            let (mut way, mut said) = (None, vec![]);
+            for n in 0..1000 {
+                let (l, u) = toward(way);
+                match j.see(n as f64 / 12.0, Some(&f(l, u)), 0.5) { Step::Go { way: w, say, .. } => { way = w; said.push(say); } end => return (end, said) }
+            }
+            panic!("never ends")
+        };
+        for learn in [false, true] {
+            let j = || Judge::new((!learn).then(|| Owner { eyes: Some(0.29), ..owner(7) }), vec![Way::Left, Way::Up, Way::Right]);
+            for (r, l, m, hint) in [(true, false, false, "eyes"), (false, true, false, "eyes"), (true, true, false, "eyes"), (false, false, true, "mouth")] {
+                // all along; then only at the end, once the head was turned
+                let (end, said) = last(j(), &|a, b| pulling(look(a, b, 7), r, l, m));
+                assert!(end == Step::No(No::Slow) && said.contains(&hint), "{hint} {end:?}");
+                let turned = std::cell::Cell::new(false);
+                let (end, said) = last(j(), &|a, b| { if a != 0.0 { turned.set(true) } if turned.get() && a == 0.0 { pulling(look(a, b, 7), r, l, m) } else { look(a, b, 7) } });
+                assert!(end == Step::No(No::Slow) && said.contains(&hint), "{hint} at the end: {end:?}");
+            }
+            // a blink now and then is nothing
+            let n = std::cell::Cell::new(0);
+            assert_eq!(last(j(), &|a, b| { n.set(n.get() + 1); pulling(look(a, b, 7), n.get() % 5 < 2, n.get() % 5 < 2, false) }).0, Step::Yes);
+        }
+        // someone else is told so, eyes closed or not
+        assert_eq!(last(Judge::new(Some(owner(7)), vec![Way::Left, Way::Up]), &|a, b| pulling(look(a, b, 8), true, true, false)).0, Step::No(No::Stranger));
     }
 
     #[test]

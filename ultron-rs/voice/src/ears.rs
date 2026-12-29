@@ -21,7 +21,15 @@ struct Ears {
 
 impl Transcriber for Ears {
     fn transcribe(&self, audio: &[f32]) -> anyhow::Result<(String, String)> {
-        self.whisper.transcribe(audio, None, &self.languages)
+        self.whisper.transcribe_after(audio, None, &self.languages, &expected)
+    }
+}
+
+/// What people say to Ultron: his name, and those of the programs he opens.
+pub fn expected(lang: &str) -> &'static str {
+    match lang {
+        "fr" => " Ultron, lance Discord et Steam. Mets ma playlist sur Spotify. Ultron, qui es-tu ? Ferme Blender.",
+        _ => " Ultron, launch Discord and Steam. Play my playlist on Spotify. Ultron, who are you? Close Blender.",
     }
 }
 

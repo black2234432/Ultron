@@ -103,6 +103,8 @@ struct Live {
     events: Vec<Value>,
     /// unknown voices in a row (step 5): at max_strikes only the PIN unlocks
     strikes: u32,
+    /// times in a row he wasn't sure it was the owner: the third counts as an unknown voice
+    unsure: u32,
     /// "Ultron" heard on its own, waiting for the command: (when, audio)
     pending_wake: Option<(f64, Arc<Vec<f32>>)>,
     /// the last push-to-talk result, checked against your voice once
@@ -1577,7 +1579,7 @@ impl Ultron {
         *self.face_clock() = now();
         let unlocked = {
             let mut l = self.live.lock();
-            l.strikes = 0;
+            (l.strikes, l.unsure) = (0, 0);
             if l.locked && l.lock_reason.as_deref() != Some("strikes") {
                 l.locked = false;
                 l.lock_reason = None;
@@ -1622,6 +1624,14 @@ impl Ultron {
             return;
         }
         let (verdict, score) = self.gate.verify(&w.audio);
+        if verdict == Some(false) && self.gate.unsure(&w.audio, score) {
+            // it may be the owner: he asks, and judges the answer
+            let locked = self.live.lock().locked;
+            if !locked || self.voice_can_unlock() {
+                self.push_js("wake", json!({"mode": "listen", "locked": locked, "unsure": true}));
+            }
+            return;
+        }
         if verdict == Some(false) {
             // a stranger: count it only if they clearly said "Ultron" (keyword spotter)
             if w.kws {
@@ -1635,6 +1645,11 @@ impl Ultron {
             return;
         }
         let (text, lang) = self.listener.transcribe(&w.audio);
+        if !w.kws && !text.is_empty() && !crate::router::says_wake(&text) {
+            // it only sounded like his name: the owner was talking to someone else
+            println!("[guard] not for him: he heard no \"Ultron\"");
+            return;
+        }
         let command = if text.is_empty() { String::new() } else { strip_wake(&text) };
         if locked {
             return self.face_first(if command.is_empty() { command } else { text });
@@ -1681,9 +1696,20 @@ impl Ultron {
                 audio = Some(Arc::new([wake.as_slice(), a.as_slice()].concat()));
             }
         }
-        let (verdict, score) = audio.map_or((None, None), |a| self.gate.verify(&a));
+        let heard = audio;
+        let (verdict, score) = heard.as_ref().map_or((None, None), |a| self.gate.verify(a));
         res["voice_score"] = json!(score);
+        if verdict == Some(false) && heard.is_some_and(|a| self.gate.unsure(&a, score)) {
+            let mut l = self.live.lock();
+            l.unsure += 1;
+            if l.unsure < 3 {
+                res["text"] = json!("");
+                res["reason"] = json!("unsure");
+                return res;
+            }
+        }
         if verdict == Some(false) {
+            self.live.lock().unsure = 0;
             self.strike("listen", score);
             let l = self.live.lock();
             res["text"] = json!("");

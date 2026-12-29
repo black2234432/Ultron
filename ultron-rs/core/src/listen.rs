@@ -21,6 +21,10 @@ pub type Frames = Box<dyn Iterator<Item = Vec<f32>> + Send>;
 
 pub trait Mic: Send + Sync {
     fn open(&self, stop: Arc<AtomicBool>) -> anyhow::Result<Frames>;
+    /// Worth opening again when its sound ends (a real microphone, not a recording).
+    fn comes_back(&self) -> bool {
+        false
+    }
 }
 
 /// Speech to text: (text, language).
@@ -91,21 +95,94 @@ pub enum End {
     Max,
 }
 
+/// The dashboard's own beep when he starts to listen (Hz): the microphone hears it too, and it isn't speech.
+const BEEP: f32 = 660.0;
+
+/// How loud 30 ms are, without the beep.
+fn voice_rms(frame: &[f32]) -> f32 {
+    if frame.is_empty() {
+        return 0.0;
+    }
+    let (mut c, mut s, mut all) = (0.0f32, 0.0f32, 0.0f32);
+    for (i, x) in frame.iter().enumerate() {
+        let (sin, cos) = (std::f32::consts::TAU * BEEP * i as f32 / SR as f32).sin_cos();
+        c += x * cos;
+        s += x * sin;
+        all += x * x;
+    }
+    let n = frame.len() as f32;
+    let beep = 2.0 * (c * c + s * s) / n;
+    // only when it is nearly all of the sound: a voice keeps its own 660 Hz
+    ((if beep > all * 0.6 { (all - beep).max(0.0) * 0.1 } else { all }) / n).sqrt()
+}
+
+/// The quietest speech worth hearing (a laptop's microphone turned low).
+const FAINT: f32 = 0.0025;
+
+/// Where the speech is in a row of 30 ms loudnesses: (first frame, after the last one), or None.
+///
+/// The room's noise is what the quiet moments sound like, wherever they are: he may be spoken to before he has heard
+/// the room, and a fan may start in the middle.
+pub fn speech_span(r: &[f32]) -> Option<(usize, usize)> {
+    let mut s = r.to_vec();
+    s.sort_by(f32::total_cmp);
+    if s.len() < 6 {
+        return None;
+    }
+    let noise = s[s.len() / 10].max(0.0005);
+    let loud = s[s.len() - 5..].iter().sum::<f32>() / 5.0;
+    if loud < FAINT.max(noise * 2.5) {
+        return None;
+    }
+    let thr = (noise * loud).sqrt().max(noise * 1.6).min(loud * 0.3);
+    // pieces of speech with short pauses in between; knocks and clicks are too short to be one
+    let (mut best, mut from, mut last, mut n): (Option<(usize, usize)>, usize, usize, usize) = (None, 0, 0, 0);
+    let mut close = |from: usize, last: usize, n: usize| if n >= 6 { best = Some((best.map_or(from, |b| b.0), last + 1)) };
+    // (a key pressed is over after two of them)
+    let on = |i: usize| r.get(i).is_some_and(|x| *x > thr);
+    let run = |i: usize| (i.saturating_sub(2)..=i).any(|a| on(a) && on(a + 1) && on(a + 2));
+    for i in (0..r.len()).filter(|i| on(*i) && run(*i)) {
+        if n > 0 && i - last > 16 {
+            close(from, last, n);
+            n = 0;
+        }
+        if n == 0 {
+            from = i;
+        }
+        last = i;
+        n += 1;
+    }
+    close(from, last, n);
+    best
+}
+
+/// Only the speech of a recording (0.2 s before it, 0.15 s after it), as loud as Ultron's models like it.
+pub fn only_speech(audio: &[f32]) -> Vec<f32> {
+    let r: Vec<f32> = audio.chunks(FRAME).map(voice_rms).collect();
+    let Some((a, b)) = speech_span(&r) else { return Vec::new() };
+    louder(&audio[a.saturating_sub(6) * FRAME..((b + 5) * FRAME).min(audio.len())])
+}
+
+/// A quiet recording made louder (never quieter).
+pub fn louder(audio: &[f32]) -> Vec<f32> {
+    let mut r: Vec<f32> = audio.chunks(FRAME).map(rms).collect();
+    r.sort_by(f32::total_cmp);
+    let loud = r.get(r.len() * 9 / 10).copied().unwrap_or(0.0);
+    let peak = audio.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    let k = (0.08 / loud.max(1e-5)).min(0.95 / peak.max(1e-5)).clamp(1.0, 40.0);
+    audio.iter().map(|x| x * k).collect()
+}
+
 /// Decides when you started and stopped talking, from 30 ms frames.
 pub struct Endpointer {
     silence_frames: usize,
     wait_frames: usize,
     max_frames: usize,
-    frames: usize,
-    noise: Vec<f32>,
-    threshold: f32,
-    loud_run: usize,
-    quiet_run: usize,
+    least_frames: usize,
+    r: Vec<f32>,
     pub started: bool,
     pub level: f32,
 }
-
-const CALIB_FRAMES: usize = 8; // the first 240 ms = room noise
 
 impl Endpointer {
     pub fn new(silence_seconds: f64, wait_seconds: f64, max_seconds: f64) -> Self {
@@ -114,52 +191,35 @@ impl Endpointer {
             silence_frames: (silence_seconds * fps) as usize,
             wait_frames: (wait_seconds * fps) as usize,
             max_frames: (max_seconds * fps) as usize,
-            frames: 0,
-            noise: Vec::new(),
-            threshold: 0.015,
-            loud_run: 0,
-            quiet_run: 0,
+            least_frames: 0,
+            r: Vec::new(),
             started: false,
             level: 0.0,
         }
     }
 
+    /// A whole sentence is expected: with less than this, a silence is only a pause ("Ultron… open Spotify") for 2.5 s.
+    pub fn at_least(mut self, seconds: f64) -> Self {
+        self.least_frames = (seconds * SR as f64 / FRAME as f64) as usize;
+        self
+    }
+
     pub fn feed(&mut self, frame: &[f32]) -> Option<End> {
-        let r = rms(frame);
+        let r = voice_rms(frame);
         self.level = 0.5 * self.level + 0.5 * (r * 12.0).min(1.0);
-        self.frames += 1;
-        if self.frames <= CALIB_FRAMES {
-            self.noise.push(r);
-            if self.frames == CALIB_FRAMES {
-                self.threshold = (median(&self.noise) * 3.0).max(0.012);
-            }
-            return None;
+        self.r.push(r);
+        let n = self.r.len();
+        let span = speech_span(&self.r);
+        self.started = span.is_some();
+        if span.is_some_and(|(a, last)| n - last >= if last - a < self.least_frames { self.silence_frames.max(83) } else { self.silence_frames }) {
+            return Some(End::Done);
         }
-        if !self.started {
-            self.loud_run = if r > self.threshold { self.loud_run + 1 } else { 0 };
-            if self.loud_run >= 3 {
-                self.started = true;
-            } else if self.frames >= self.wait_frames {
-                return Some(End::NoSpeech);
-            }
-        } else {
-            self.quiet_run = if r < self.threshold * 0.7 { self.quiet_run + 1 } else { 0 };
-            if self.quiet_run >= self.silence_frames {
-                return Some(End::Done);
-            }
-        }
-        if self.frames >= self.max_frames {
+        // a word may be on its way at the end of the wait
+        if (span.is_none() && n >= self.wait_frames) || n >= self.max_frames {
             return Some(if self.started { End::Max } else { End::NoSpeech });
         }
         None
     }
-}
-
-fn median(v: &[f32]) -> f32 {
-    let mut s = v.to_vec();
-    s.sort_by(f32::total_cmp);
-    let n = s.len();
-    if n % 2 == 1 { s[n / 2] } else { (s[n / 2 - 1] + s[n / 2]) / 2.0 }
 }
 
 // ---------------------------------------------------------------------------------------------- Listener
@@ -361,14 +421,18 @@ impl Listener {
                 }
             }
         }
-        stop.store(true, Ordering::SeqCst);
+        let asked = stop.swap(true, Ordering::SeqCst);
         if cancel.load(Ordering::SeqCst) {
             return self.finish(seq, json!({"text": "", "lang": null, "reason": "cancelled"}));
+        }
+        // not one frame, or not even the hiss every microphone has: it is off, not the room quiet
+        if frames.len() >= SR * 2 && frames.iter().all(|x| x.abs() < 0.00003) || frames.is_empty() && !asked {
+            return self.finish(seq, json!({"text": "", "lang": null, "reason": "no_sound"}));
         }
         if reason == Some(End::NoSpeech) || !ep.started {
             return self.finish(seq, json!({"text": "", "lang": null, "reason": "no_speech"}));
         }
-        let audio = Arc::new(frames);
+        let audio = Arc::new(only_speech(&frames));
         {
             let mut l = self.live.lock();
             l.state = "transcribing";

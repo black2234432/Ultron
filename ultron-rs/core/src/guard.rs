@@ -9,7 +9,7 @@
 //!    voice checks in a row only the PIN can unlock it.
 //!
 //! The models themselves are in ultron-voice; this file is the logic around them.
-use crate::listen::{rms, Endpointer, End, Mic, FRAME, SR};
+use crate::listen::{only_speech, rms, Endpointer, End, Mic, FRAME, SR};
 use parking_lot::Mutex;
 use rustfft::num_complex::Complex;
 use serde_json::{json, Map, Value};
@@ -116,6 +116,15 @@ static FFT: LazyLock<Arc<dyn rustfft::Fft<f64>>> = LazyLock::new(|| rustfft::Fft
 
 /// 12 cepstral coefficients per 10 ms, mean-normalised (frames x 12), as guard.py's mfcc.
 pub fn mfcc(audio: &[f32]) -> Vec<Vec<f64>> {
+    cepstra(audio, 0.0)
+}
+
+/// The same for recognising the word: what is far quieter than the voice (music, a fan, hiss) is taken as silence.
+fn word(audio: &[f32]) -> Vec<Vec<f64>> {
+    cepstra(audio, 0.003)
+}
+
+fn cepstra(audio: &[f32], floor: f64) -> Vec<Vec<f64>> {
     let mut a = audio.to_vec();
     if a.len() < 400 {
         a.resize(400, 0.0);
@@ -125,7 +134,7 @@ pub fn mfcc(audio: &[f32]) -> Vec<Vec<f64>> {
     p.extend(a.windows(2).map(|w| w[1] - 0.97 * w[0]));
     let n = 1 + (p.len() - 400) / 160;
     let window: Vec<f64> = (0..400).map(|i| 0.54 - 0.46 * (2.0 * std::f64::consts::PI * i as f64 / 399.0).cos()).collect();
-    let mut out = Vec::with_capacity(n);
+    let mut mels: Vec<Vec<f64>> = Vec::with_capacity(n);
     let mut buf = vec![Complex::new(0.0, 0.0); N_FFT];
     for f in 0..n {
         for (i, b) in buf.iter_mut().enumerate() {
@@ -133,9 +142,15 @@ pub fn mfcc(audio: &[f32]) -> Vec<Vec<f64>> {
         }
         FFT.process(&mut buf);
         let power: Vec<f64> = buf[..N_FFT / 2 + 1].iter().map(|c| c.norm_sqr()).collect();
-        let logmel: Vec<f64> = MEL.iter().map(|t| (t.iter().zip(&power).map(|(w, p)| w * p).sum::<f64>() + 1e-8).ln()).collect();
-        out.push(DCT.iter().map(|d| d.iter().zip(&logmel).map(|(x, y)| x * y).sum()).collect::<Vec<f64>>());
+        mels.push(MEL.iter().map(|t| t.iter().zip(&power).map(|(w, p)| w * p).sum()).collect());
     }
+    let mut loud: Vec<f64> = mels.iter().map(|m| m.iter().sum::<f64>() / N_MELS as f64).collect();
+    loud.sort_by(f64::total_cmp);
+    let floor = 1e-8 + floor * loud[loud.len() * 9 / 10];
+    let mut out: Vec<Vec<f64>> = mels.iter().map(|m| {
+        let l: Vec<f64> = m.iter().map(|x| (x + floor).ln()).collect();
+        DCT.iter().map(|d| d.iter().zip(&l).map(|(x, y)| x * y).sum()).collect()
+    }).collect();
     for k in 0..12 {
         let mean = out.iter().map(|c| c[k]).sum::<f64>() / n as f64;
         out.iter_mut().for_each(|c| c[k] -= mean);
@@ -186,6 +201,39 @@ pub fn dtw_start(template: &[Vec<f64>], utt: &[Vec<f64>]) -> f64 {
     (lo..m).map(|j| prev[j] / (n + j + 1) as f64).fold(f64::INFINITY, f64::min)
 }
 
+/// How well `utt` begins with `template`, said faster or slower (lower = closer). Each beginning is compared whole, with
+/// its own mean taken away: what follows the word, the room and the microphone then count for little.
+pub fn begins_with(template: &[Vec<f64>], utt: &[Vec<f64>]) -> f64 {
+    if template.len() < 5 {
+        return f64::INFINITY;
+    }
+    let centred = |a: &[Vec<f64>]| -> Vec<Vec<f64>> {
+        let mean: Vec<f64> = (0..12).map(|k| a.iter().map(|r| r[k]).sum::<f64>() / a.len() as f64).collect();
+        a.iter().map(|r| r.iter().zip(&mean).map(|(x, m)| x - m).collect()).collect()
+    };
+    let t = centred(template);
+    let mut lens: Vec<usize> = [0.7, 0.85, 1.0, 1.2, 1.45].iter().map(|k| ((t.len() as f64 * k) as usize).min(utt.len())).filter(|l| l * 2 >= t.len()).collect();
+    lens.dedup();
+    lens.iter().map(|l| dtw_whole(&t, &centred(&utt[..*l]))).fold(f64::INFINITY, f64::min)
+}
+
+/// The mean distance along the best path between two sounds.
+fn dtw_whole(a: &[Vec<f64>], b: &[Vec<f64>]) -> f64 {
+    let far = (f64::INFINITY, 1.0);
+    let mut prev = vec![far; b.len() + 1];
+    prev[0] = (0.0, 0.0);
+    for x in a {
+        let mut row = vec![far; b.len() + 1];
+        for (j, y) in b.iter().enumerate() {
+            let d = x.iter().zip(y).map(|(p, q)| (p - q).powi(2)).sum::<f64>().sqrt();
+            let ways = [(prev[j].0 + 2.0 * d, prev[j].1 + 2.0), (prev[j + 1].0 + d, prev[j + 1].1 + 1.0), (row[j].0 + d, row[j].1 + 1.0)];
+            row[j + 1] = ways.into_iter().min_by(|p, q| p.0.total_cmp(&q.0)).unwrap_or(far);
+        }
+        prev = row;
+    }
+    prev[b.len()].0 / prev[b.len()].1
+}
+
 // ---------------------------------------------------------------------------------------------- the voiceprint file
 
 pub struct Voiceprint {
@@ -205,8 +253,11 @@ impl Voiceprint {
 
     pub fn wake_distance(&self, audio: &[f32]) -> f64 {
         let t = trim(audio);
-        let feats = mfcc(&t[..t.len().min((SR as f64 * 2.2) as usize)]);
-        self.templates.iter().map(|t| dtw_start(t, &feats)).fold(f64::INFINITY, f64::min)
+        let t = &t[..t.len().min((SR as f64 * 2.2) as usize)];
+        // a voice learned by an earlier Ultron has its limit measured the earlier way
+        let new = self.meta.get("match_kind").and_then(Value::as_i64) == Some(2);
+        let (feats, how) = if new { (word(t), begins_with as fn(&[Vec<f64>], &[Vec<f64>]) -> f64) } else { (mfcc(t), dtw_start as _) };
+        self.templates.iter().map(|t| how(t, &feats)).fold(f64::INFINITY, f64::min)
     }
 
     pub fn wake_seconds(&self) -> f64 {
@@ -343,6 +394,34 @@ mod npy {
     }
 }
 
+/// How alike two voices must be. 58 people reading (English and French), 58 x 57 pairs of strangers: 1 in 100 above 0.36,
+/// 1 in 500 above 0.44; the owner, 1.5 s of speech in a clean or a noisy room: nearly always above both.
+const SURE_LOW: f64 = 0.36;
+const SURE_HIGH: f64 = 0.42;
+/// Under this, it is someone else; between this and the threshold he isn't sure, and asks again.
+const STRANGER: f64 = 0.25;
+
+/// The same words in a bare room, next to a fan, with hiss, and through a cheap microphone.
+fn elsewhere(a: &[f32], seed: u64) -> [Vec<f32>; 4] {
+    let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut dice = move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 40) as f32 / (1u64 << 23) as f32 - 1.0
+    };
+    let loud = { let mut r: Vec<f32> = a.chunks(FRAME).map(rms).collect(); r.sort_by(f32::total_cmp); r.get(r.len() * 9 / 10).copied().unwrap_or(0.0) };
+    let taps: Vec<(usize, f32)> = (0..40).map(|i| { let t = 0.004 + 0.35 * i as f32 / 40.0; ((t * SR as f32) as usize, dice() * 0.5 * (-t * 9.0).exp()) }).collect();
+    let bare = (0..a.len()).map(|i| a[i] + taps.iter().filter(|t| t.0 <= i).map(|t| a[i - t.0] * t.1).sum::<f32>()).collect();
+    let mut low = 0.0;
+    // (0.07: how loud this low noise is before it is set 12 dB under the voice)
+    let fan = a.iter().map(|v| { low = 0.97 * low + 0.03 * dice(); v + low * loud * 0.25 / 0.07 }).collect();
+    let hiss = a.iter().map(|v| v + dice() * loud * 0.18 / 0.577).collect();
+    let (mut l, mut l1, mut l2) = (0.0, 0.0, 0.0);
+    let cheap = a.iter().map(|v| { l += 0.11 * (v - l); l1 += 0.73 * (v - l - l1); l2 += 0.73 * (l1 - l2); l2 }).collect();
+    [bare, fan, hiss, cheap]
+}
+
 /// Turns the set-up recordings (in ENROLL_PROMPTS order) into a calibrated voiceprint.
 pub fn build_voiceprint(clips: &[Vec<f32>], speaker: &dyn Speaker, kws_factory: Option<&SpotterFactory>) -> anyhow::Result<Voiceprint> {
     let pick = |kind: &str| -> Vec<Vec<f32>> {
@@ -350,12 +429,23 @@ pub fn build_voiceprint(clips: &[Vec<f32>], speaker: &dyn Speaker, kws_factory: 
     };
     let (wake, cmds, others) = (pick("wake"), pick("cmd"), pick("other"));
 
-    // voiceprint: every sentence + all the "Ultron"s glued together
+    // voiceprint: every sentence + all the "Ultron"s glued together, as they are, as they would sound in another room or
+    // through a cheaper microphone, and in pieces of one second (a request is often no longer than that)
     let mut parts: Vec<Vec<f32>> = cmds.iter().chain(&others).cloned().collect();
     parts.push(wake.concat());
-    let embs = parts.iter().map(|p| speaker.embed(p).map(normalise)).collect::<anyhow::Result<Vec<_>>>()?;
+    let embed = |p: &[f32]| speaker.embed(p).map(normalise);
+    let embs = parts.iter().map(|p| embed(p)).collect::<anyhow::Result<Vec<_>>>()?;
     let mean = |v: &[&Vec<f32>]| -> Vec<f32> { (0..v[0].len()).map(|k| v.iter().map(|e| e[k]).sum::<f32>() / v.len() as f32).collect() };
-    let profile = mean(&embs.iter().collect::<Vec<_>>());
+    let mut all = embs.clone();
+    for (i, p) in parts.iter().enumerate() {
+        for room in elsewhere(&p[..p.len().min(3 * SR)], i as u64 + 1) {
+            all.push(embed(&room)?);
+        }
+        for piece in p.chunks_exact(SR).take(4) {
+            all.push(embed(piece)?);
+        }
+    }
+    let profile = mean(&all.iter().collect::<Vec<_>>());
     let loo: Vec<f64> = (0..embs.len())
         .map(|i| {
             let rest: Vec<&Vec<f32>> = embs.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, e)| e).collect();
@@ -363,22 +453,26 @@ pub fn build_voiceprint(clips: &[Vec<f32>], speaker: &dyn Speaker, kws_factory: 
         })
         .collect();
     let consistency = loo.iter().cloned().fold(f64::INFINITY, f64::min);
-    let threshold = (consistency - 0.2).clamp(0.28, 0.5);
+    let threshold = (consistency - 0.2).clamp(SURE_LOW, SURE_HIGH);
 
     // "Ultron" templates and how close they are to each other vs to other sentences
-    let head = |x: &Vec<f32>| mfcc(&x[..x.len().min((SR as f64 * 2.2) as usize)]);
-    let templates: Vec<Vec<Vec<f64>>> = wake.iter().map(|w| mfcc(w)).collect();
-    let mut pos = Vec::new();
-    for (i, t) in templates.iter().enumerate() {
-        for x in wake.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, w)| w).chain(&cmds) {
-            pos.push(dtw_start(t, &head(x)));
-        }
-    }
-    let neg: Vec<f64> = templates.iter().flat_map(|t| others.iter().map(|x| dtw_start(t, &head(x))).collect::<Vec<_>>()).collect();
+    let head = |x: &Vec<f32>| word(&x[..x.len().min((SR as f64 * 2.2) as usize)]);
+    // (each word as it is, from the other end of the room, and too loud for the microphone)
+    let mut templates: Vec<Vec<Vec<f64>>> = wake.iter().map(|w| word(w)).collect();
+    templates.extend(wake.iter().enumerate().map(|(i, w)| word(&elsewhere(w, i as u64 + 1)[0])));
+    templates.extend(wake.iter().map(|w| {
+        let peak = w.iter().fold(0.0f32, |m, x| m.max(x.abs())) * 0.25;
+        word(&w.iter().map(|x| x.clamp(-peak, peak)).collect::<Vec<_>>())
+    }));
+    let nearest = |x: &Vec<f32>, but: usize| {
+        let h = head(x);
+        templates.iter().enumerate().filter(|(i, _)| i % wake.len() != but).map(|(_, t)| begins_with(t, &h)).fold(f64::INFINITY, f64::min)
+    };
+    let pos: Vec<f64> = wake.iter().enumerate().map(|(i, w)| nearest(w, i)).chain(cmds.iter().map(|c| nearest(c, usize::MAX))).collect();
+    let neg: Vec<f64> = others.iter().map(|x| nearest(x, usize::MAX)).collect();
     let pmax = pos.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     let nmin = neg.iter().cloned().fold(f64::INFINITY, f64::min);
-    let matched = if pmax < nmin { (pmax + nmin) / 2.0 } else { pmax * 1.05 };
-    let matched = matched.min(pmax * 1.25);
+    let matched = if pmax < nmin { (pmax + nmin) / 2.0 } else { nmin * 0.97 };
 
     // can the English keyword spotter hear *your* "Ultron"? find the strictest setting that does
     let (mut kws_threshold, mut kws_hits) = (Value::Null, 0);
@@ -398,7 +492,7 @@ pub fn build_voiceprint(clips: &[Vec<f32>], speaker: &dyn Speaker, kws_factory: 
     let created = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
     let meta = json!({
         "created": created, "threshold": threshold, "consistency": r3(consistency),
-        "match": matched, "match_pos": r3(pmax), "match_neg": r3(nmin),
+        "match": matched, "match_kind": 2, "match_pos": r3(pmax), "match_neg": r3(nmin),
         "kws_threshold": kws_threshold, "kws_hits": kws_hits, "kws_total": heard.len(),
         "wake_seconds": wake_seconds,
     });
@@ -456,7 +550,14 @@ impl WakeWatcher {
             }
         }).ok();
         let me = self.clone();
-        std::thread::Builder::new().name("wake".into()).spawn(move || me.run(mic, tx, paused, matcher)).ok();
+        std::thread::Builder::new().name("wake".into()).spawn(move || loop {
+            me.run(mic.clone(), tx.clone(), paused.clone(), matcher.clone());
+            // a microphone taken out, or asleep: try again until it is back
+            if !mic.comes_back() || me.stop.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }).ok();
     }
 
     pub fn stop(&self) {
@@ -472,7 +573,10 @@ impl WakeWatcher {
     fn run(&self, mic: Arc<dyn Mic>, jobs: SyncSender<Wake>, paused: Paused, matcher: Matcher) {
         self.running.store(true, Ordering::SeqCst);
         let frames = match mic.open(self.stop.clone()) {
-            Ok(f) => f,
+            Ok(f) => {
+                *self.error.lock() = None;
+                f
+            }
             Err(e) => {
                 println!("[wake] microphone: {e}");
                 *self.error.lock() = Some(e.to_string());
@@ -480,8 +584,9 @@ impl WakeWatcher {
                 return;
             }
         };
-        let mut noise = 0.006f32;
-        let mut pre: VecDeque<Vec<f32>> = VecDeque::with_capacity(10); // 300 ms before speech starts
+        // how loud the last 6 s were: the quiet moments among them are the room (a fan may start at any time)
+        let mut past: VecDeque<f32> = VecDeque::with_capacity(200);
+        let mut pre: VecDeque<Vec<f32>> = VecDeque::with_capacity(15); // 450 ms before speech starts
         let mut utt: Option<Vec<Vec<f32>>> = None;
         let (mut loud, mut quiet) = (0usize, 0usize);
         let mut kws_at: Option<f64> = None;
@@ -505,10 +610,18 @@ impl WakeWatcher {
                 let mut level = self.level.lock();
                 *level = 0.6 * *level + 0.4 * (r * 12.0).min(1.0);
             }
-            let thr = (noise * 3.0).max(0.012);
+            if past.len() == 200 {
+                past.pop_front();
+            }
+            past.push_back(r);
+            let mut s: Vec<f32> = past.iter().copied().collect();
+            s.sort_by(f32::total_cmp);
+            let noise = s[s.len() / 10].max(0.0005);
+            // (half of the time louder than that: music, not words)
+            let thr = (noise * 3.0).max(s[s.len() / 2] * 1.4).max(0.003);
             let hit = self.kws.lock().as_mut().is_some_and(|k| k.feed(&frame));
             let Some(u) = utt.as_mut() else {
-                if pre.len() == 10 {
+                if pre.len() == 15 {
                     pre.pop_front();
                 }
                 pre.push_back(frame);
@@ -516,12 +629,12 @@ impl WakeWatcher {
                     loud += 1;
                 } else {
                     loud = 0;
-                    noise = 0.97 * noise + 0.03 * r;
                 }
                 if hit {
                     kws_at = Some(0.0);
                 }
-                if loud >= 3 {
+                // (the first 0.6 s only tell him how the room sounds)
+                if loud >= 3 && past.len() >= 20 {
                     utt = Some(pre.drain(..).collect());
                     quiet = 0;
                 }
@@ -531,10 +644,21 @@ impl WakeWatcher {
             if hit && kws_at.is_none() {
                 kws_at = Some((u.len() * FRAME) as f64 / SR as f64);
             }
-            quiet = if r < thr * 0.7 { quiet + 1 } else { 0 };
+            // quiet again: much less than the words themselves. A key pressed (one or two frames) isn't a word
+            let mut l: Vec<f32> = past.iter().rev().take(u.len()).copied().collect();
+            l.sort_by(f32::total_cmp);
+            let words = l[l.len() * 9 / 10];
+            let low = (noise * words).sqrt().max(noise * 1.6).min(words * 0.3);
+            loud = if r < low { 0 } else { loud + 1 };
+            quiet = if loud >= 3 { 0 } else { quiet + 1 };
             if quiet >= self.silence_frames || u.len() >= self.max_frames {
                 let keep = u.len() - quiet.saturating_sub(5);
-                let audio = u[..keep].concat();
+                let audio = only_speech(&u[..keep].concat());
+                if audio.is_empty() {
+                    (utt, loud, quiet, kws_at) = (None, 0, 0, None);
+                    self.reset();
+                    continue;
+                }
                 // the spotter reports a little after the word ends: accept hits in the first ~2.2 s
                 let kws = kws_at.is_some_and(|t| t <= 2.2);
                 let matched = !kws && matcher(&audio);
@@ -596,7 +720,7 @@ impl ClipRecorder {
     }
 
     fn run(&self, mic: Arc<dyn Mic>, stop: Arc<AtomicBool>, seq: u64, index: usize, kind: &str) {
-        let mut ep = Endpointer::new(0.8, 6.0, 8.0);
+        let mut ep = Endpointer::new(1.0, 6.0, 12.0).at_least(if kind == "wake" { 0.0 } else { 1.8 });
         let mut audio = Vec::new();
         match mic.open(stop.clone()) {
             Err(e) => {
@@ -618,15 +742,17 @@ impl ClipRecorder {
             }
         }
         stop.store(true, Ordering::SeqCst);
-        let speech = trim(&audio);
+        let speech = only_speech(&audio);
         let need = if kind == "wake" { 0.3 } else { 1.0 };
-        let secs = speech.len() as f64 / SR as f64;
-        let mut res = if !ep.started || secs < need {
+        // (0.35 s of the room around the words)
+        let secs = (speech.len() as f64 / SR as f64 - 0.35).max(0.0);
+        let mut res = if speech.is_empty() {
+            let silent = audio.iter().all(|x| x.abs() < 0.00003);
+            json!({"ok": false, "reason": if silent { "no_sound" } else { "too_short" }})
+        } else if secs < need {
             json!({"ok": false, "reason": "too_short"})
-        } else if kind == "wake" && secs > 2.5 {
+        } else if kind == "wake" && secs > 3.0 {
             json!({"ok": false, "reason": "too_long"})
-        } else if rms(speech) < 0.01 {
-            json!({"ok": false, "reason": "too_quiet"})
         } else {
             json!({"ok": true, "reason": "ok", "seconds": (secs * 100.0).round() / 100.0})
         };
@@ -634,7 +760,7 @@ impl ClipRecorder {
         res["index"] = json!(index);
         let mut r = self.rec.lock();
         if res["ok"] == true {
-            r.audio = Some((index, audio));
+            r.audio = Some((index, speech));
         }
         r.result = Some(res);
         (r.level, r.state) = (0.0, "idle");
@@ -812,7 +938,8 @@ impl Gatekeeper {
 
     pub fn threshold(&self) -> f64 {
         num(self.id_cfg.get("threshold"))
-            .or_else(|| self.print.lock().as_ref().map(|p| num(p.meta.get("threshold")).unwrap_or(0.4)))
+            // (voices learned before could ask for up to 0.5: too much for a short request)
+            .or_else(|| self.print.lock().as_ref().map(|p| num(p.meta.get("threshold")).unwrap_or(0.4).min(SURE_HIGH)))
             .unwrap_or(0.4)
     }
 
@@ -836,6 +963,11 @@ impl Gatekeeper {
                 (None, None)
             }
         }
+    }
+
+    /// A "no" that may well be the owner after all: nearly alike, or too few words to know. He asks again.
+    pub fn unsure(&self, audio: &[f32], score: Option<f64>) -> bool {
+        score.is_some_and(|s| s < self.threshold() && (s >= STRANGER || trim(audio).len() < SR))
     }
 
     // -- voice set-up

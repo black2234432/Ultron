@@ -91,6 +91,7 @@ fn find(dir: &Path, suffix: &str) -> Option<PathBuf> {
 pub struct Whisper {
     encoder: Mutex<Session>,
     decoder: Mutex<Session>,
+    lookup: HashMap<Vec<u8>, i64>,
     tokens: Vec<Vec<u8>>,
     n_mels: usize,
     layers: usize,
@@ -150,7 +151,9 @@ impl Whisper {
         let sot_sequence = list("sot_sequence")?.iter().map(|v| v.parse()).collect::<Result<_, _>>()?;
         let (eot, no_timestamps) = (int("eot")?, int("no_timestamps")?);
         drop(meta);
+        let lookup = tokens.iter().enumerate().take(eot as usize).filter(|(_, t)| !t.is_empty()).map(|(i, t)| (t.clone(), i as i64)).collect();
         let s = Self {
+            lookup,
             n_mels,
             layers,
             ctx,
@@ -195,6 +198,26 @@ impl Whisper {
     /// The text of a clip (16 kHz, samples in [-1, 1]) and its language, picked among `languages`
     /// (e.g. ["fr", "en"]) unless `language` is given.
     pub fn transcribe(&self, audio: &[f32], language: Option<&str>, languages: &[String]) -> anyhow::Result<(String, String)> {
+        self.transcribe_after(audio, language, languages, &|_| "")
+    }
+
+    /// The word pieces of a text (the longest that fit, one after the other).
+    fn pieces(&self, text: &str) -> Vec<i64> {
+        let (mut b, mut out) = (text.as_bytes(), Vec::new());
+        while !b.is_empty() {
+            let known = (1..=b.len().min(24)).rev().find_map(|n| self.lookup.get(&b[..n]).map(|id| (n, *id)));
+            if let Some((_, id)) = known {
+                out.push(id);
+            }
+            b = &b[known.map_or(1, |k| k.0)..];
+        }
+        out
+    }
+
+    /// The same, told what was "said before" (for each language): Whisper then expects these names, and writes "Ultron"
+    /// where it would hear "I'll turn" or "autre on".
+    pub fn transcribe_after(&self, audio: &[f32], language: Option<&str>, languages: &[String], before: &dyn Fn(&str) -> &'static str)
+                            -> anyhow::Result<(String, String)> {
         let feats = features(audio, self.n_mels);
         let frames = feats.len();
         let total = (frames + 1000).min(MAX_FRAMES);
@@ -233,6 +256,11 @@ impl Whisper {
             initial[1] = *self.languages.get(&lang).ok_or_else(|| anyhow!("Whisper doesn't know {lang:?}"))?;
         }
         initial.push(self.no_timestamps);
+        let said = self.pieces(before(&lang));
+        if !said.is_empty() {
+            // <|startofprev|> is two before <|notimestamps|> in every Whisper
+            initial = [vec![self.no_timestamps - 2], said, initial].concat();
+        }
         let (mut logits, mut kv) = self.decode_step(initial.clone(), self.empty_cache()?, &cross, 0)?;
         let mut offset = initial.len() as i64;
         let limit = ((frames as f64 / 100.0 * 6.0) as usize).min(self.ctx / 2);

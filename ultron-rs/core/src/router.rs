@@ -185,6 +185,11 @@ pub fn strip_wake(text: &str) -> String {
     WAKE_RE.replacen(text, 1, "").trim().to_string()
 }
 
+/// Whisper wrote his name at the beginning.
+pub fn says_wake(text: &str) -> bool {
+    WAKE_RE.is_match(text) || text.to_lowercase().split_whitespace().take(3).any(|w| w.contains("ultron"))
+}
+
 fn unit(u: &str) -> f64 {
     match u.to_lowercase().as_str() {
         "s" | "sec" | "secs" | "second" | "seconds" | "seconde" | "secondes" => 1.0,
