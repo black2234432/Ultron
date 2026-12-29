@@ -227,6 +227,9 @@ fn what_doesnt_start_says_why() {
     assert_eq!(*opened.lock(), ["https://www.firecrawl.dev/app/api-keys"]);
     let ready = k.call("mcp_get", json!([]))["mcp"]["ready"].clone();
     assert!(["firecrawl", "perplexity", "composio", "instagram", "discord", "heygen"].iter().all(|id| ready.as_array().unwrap().iter().any(|r| r["id"] == *id && r["online"] == true)));
+    // some want nothing: added at once, without a key
+    assert_eq!(k.call("mcp_ready", json!(["excel", ""]))["error"], "no_folder");
+    assert!(["browser", "documents", "github", "huggingface", "exa", "context7", "deepwiki", "microsoft-learn"].iter().all(|id| ready.as_array().unwrap().iter().any(|r| r["id"] == *id && r["online"] == true)));
     // "Local only": a tool box on the internet isn't used, also when a program here goes there
     let m = k.u.tools();
     let f = k.dir.path().join("secrets").join("mcp.json");

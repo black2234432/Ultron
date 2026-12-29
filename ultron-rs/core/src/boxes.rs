@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Needs {
     Nothing,
+    /// it works without one, a free key only lets it do more
+    Maybe,
     Key,
     Folder,
 }
@@ -28,13 +30,16 @@ pub struct Ready {
     online: bool,
 }
 
+const BEARER: &str = "Authorization: Bearer {}";
+/// The browser that is there already: nothing has to be downloaded.
+const BROWSER: &str = if cfg!(windows) { "npx -y @playwright/mcp@latest --browser msedge" } else { "npx -y @playwright/mcp@latest --browser chrome" };
 const COMPOSIO: &str = "https://connect.composio.dev/mcp";
 const COMPOSIO_KEY: &str = "x-consumer-api-key: {}";
-pub const READY: [Ready; 9] = [
+pub const READY: [Ready; 21] = [
     Ready { id: "firecrawl", name: "Firecrawl", about: "Searches the web and reads whole pages.", needs: Needs::Key, hint: "Key (starts with fc-)", page: "https://www.firecrawl.dev/app/api-keys",
-            start: "https://mcp.firecrawl.dev/v2/mcp", key: "Authorization: Bearer {}", online: true },
+            start: "https://mcp.firecrawl.dev/v2/mcp", key: BEARER, online: true },
     Ready { id: "perplexity", name: "Perplexity", about: "Answers from the web of today, with its sources. Its key uses credit you buy there.", needs: Needs::Key, hint: "Key (starts with pplx-)", page: "https://console.perplexity.ai",
-            start: "https://api.perplexity.ai/mcp", key: "Authorization: Bearer {}", online: true },
+            start: "https://api.perplexity.ai/mcp", key: BEARER, online: true },
     Ready { id: "composio", name: "Composio", about: "One key for many apps: Gmail, Slack, Notion, GitHub… You connect each app on its website.", needs: Needs::Key, hint: "Key (starts with ck_)", page: "https://dashboard.composio.dev",
             start: COMPOSIO, key: COMPOSIO_KEY, online: true },
     Ready { id: "instagram", name: "Instagram", about: "Through Composio, as Instagram has no tool box of its own. Only for a Business or Creator account: connect it on Composio's website.", needs: Needs::Key, hint: "Composio key (starts with ck_)", page: "https://dashboard.composio.dev",
@@ -50,6 +55,31 @@ pub const READY: [Ready; 9] = [
             start: "npx -y @modelcontextprotocol/server-filesystem {}", key: "", online: false },
     Ready { id: "memory", name: "Memory", about: "A notebook on this PC where the AIs keep facts and how they are linked. Needs Node.js.", needs: Needs::Nothing, hint: "", page: "",
             start: "npx -y @modelcontextprotocol/server-memory", key: "", online: false },
+    Ready { id: "browser", name: "Browser", about: "Opens websites in a window of its own and clicks, reads and fills in there. By Microsoft. Needs Node.js, and Edge (Windows) or Chrome.", needs: Needs::Nothing, hint: "", page: "",
+            start: BROWSER, key: "", online: true },
+    Ready { id: "documents", name: "Documents", about: "Reads PDF, Word, PowerPoint and Excel files, and web pages. By Microsoft. Needs uv.", needs: Needs::Nothing, hint: "", page: "",
+            start: "uvx markitdown-mcp", key: "", online: true }, // it opens web addresses too
+    // made by a volunteer: always this version. All its tools would be too many for a small brain
+    Ready { id: "excel", name: "Excel", about: "Makes and changes Excel files in one folder, without Excel. Made by a volunteer, not by Microsoft. Needs uv.", needs: Needs::Folder, hint: "Folder, like C:\\Budget", page: "",
+            start: "uvx excel-mcp-server@2.6.4 stdio --tools workbooks,sheets,data --allow-dir {}", key: "", online: false },
+    Ready { id: "github", name: "GitHub", about: "Your projects: code, issues, pull requests. It can do what you tick when you make the key.", needs: Needs::Key, hint: "Key (starts with github_pat_)", page: "https://github.com/settings/personal-access-tokens",
+            start: "https://api.githubcopilot.com/mcp/", key: BEARER, online: true },
+    Ready { id: "huggingface", name: "Hugging Face", about: "Finds AI models, data and papers. A free key also shows your own.", needs: Needs::Maybe, hint: "Key (starts with hf_), or leave empty", page: "https://huggingface.co/settings/tokens",
+            start: "https://huggingface.co/mcp", key: BEARER, online: true },
+    Ready { id: "exa", name: "Exa", about: "Searches the web and reads pages. Works without a key; with one it can do more.", needs: Needs::Maybe, hint: "Key, or leave empty", page: "https://dashboard.exa.ai/api-keys",
+            start: "https://mcp.exa.ai/mcp", key: BEARER, online: true },
+    Ready { id: "tavily", name: "Tavily", about: "Searches the web, made for AIs.", needs: Needs::Key, hint: "Key (starts with tvly-)", page: "https://app.tavily.com",
+            start: "https://mcp.tavily.com/mcp/", key: BEARER, online: true },
+    Ready { id: "context7", name: "Context7", about: "The newest manuals of programming tools, so the AIs write code that works today. Works without a key; a free one allows more questions.", needs: Needs::Maybe, hint: "Key, or leave empty", page: "https://context7.com/dashboard",
+            start: "https://mcp.context7.com/mcp", key: BEARER, online: true },
+    Ready { id: "deepwiki", name: "DeepWiki", about: "Explains any public GitHub project. Free, without a key.", needs: Needs::Nothing, hint: "", page: "",
+            start: "https://mcp.deepwiki.com/mcp", key: "", online: true },
+    Ready { id: "microsoft-learn", name: "Microsoft Learn", about: "Microsoft's own help for Windows, Office, Azure and code. Free, without a key.", needs: Needs::Nothing, hint: "", page: "",
+            start: "https://learn.microsoft.com/api/mcp", key: "", online: true },
+    Ready { id: "airtable", name: "Airtable", about: "Your Airtable tables: reads and changes what you tick when you make the key.", needs: Needs::Key, hint: "Key (starts with pat)", page: "https://airtable.com/create/tokens",
+            start: "https://mcp.airtable.com/mcp", key: BEARER, online: true },
+    Ready { id: "elevenlabs", name: "ElevenLabs", about: "Voices, sounds and music, saved on your desktop. Uses your ElevenLabs credit. Needs uv.", needs: Needs::Key, hint: "ElevenLabs key", page: "https://elevenlabs.io/app/settings/api-keys",
+            start: "uvx elevenlabs-mcp", key: "ELEVENLABS_API_KEY={}", online: true },
 ];
 
 pub fn find(id: &str) -> Option<&'static Ready> {
@@ -58,7 +88,7 @@ pub fn find(id: &str) -> Option<&'static Ready> {
 
 /// For the dashboard.
 pub fn list() -> Value {
-    json!(READY.iter().map(|r| json!({"id": r.id, "name": r.name, "about": r.about, "hint": r.hint, "page": !r.page.is_empty(), "online": r.online, "secret": r.needs == Needs::Key})).collect::<Vec<_>>())
+    json!(READY.iter().map(|r| json!({"id": r.id, "name": r.name, "about": r.about, "hint": r.hint, "page": !r.page.is_empty(), "online": r.online, "secret": matches!(r.needs, Needs::Key | Needs::Maybe)})).collect::<Vec<_>>())
 }
 
 impl Ready {
@@ -68,7 +98,8 @@ impl Ready {
         let mut s = Server { name: self.id.into(), on: true, online: self.online, ..Default::default() };
         match self.needs {
             Needs::Nothing => {}
-            Needs::Key => {
+            Needs::Maybe if given.is_empty() => {}
+            Needs::Key | Needs::Maybe => {
                 // copied together with what stands before it
                 given = given.rsplit([' ', '=']).next().unwrap_or("");
                 if given.is_empty() { return Err("no_key") }
@@ -97,14 +128,17 @@ mod tests {
         let folder = dir.path().join("my notes");
         std::fs::create_dir(&folder).unwrap();
         for r in &READY {
-            let given = match r.needs { Needs::Key => "abc-123_x", Needs::Folder => folder.to_str().unwrap(), Needs::Nothing => "" };
+            let given = match r.needs { Needs::Key | Needs::Maybe => "abc-123_x", Needs::Folder => folder.to_str().unwrap(), Needs::Nothing => "" };
             let s = r.server(given).unwrap();
             assert!(s.url.starts_with("https://") != (s.command.len() > 1), "{}", r.id);
-            assert_eq!(s.key.contains("abc-123_x"), r.needs == Needs::Key);
+            let keyed = matches!(r.needs, Needs::Key | Needs::Maybe);
+            assert_eq!(s.key.contains("abc-123_x"), keyed);
             assert!(!format!("{:?}{}", s.command, s.key).contains("{}"));
             assert_eq!(s.here(), !r.online); // "Local only" leaves out all that goes out, a program too
-            assert_eq!(r.needs == Needs::Key, r.page.starts_with("https://"));
+            assert_eq!(keyed, r.page.starts_with("https://"));
+            assert_eq!(READY.iter().filter(|o| o.id == r.id || o.name == r.name).count(), 1);
             assert!(s.url.is_empty() || r.online);
+            assert!(crate::boxes::find(r.id).is_some() && !r.about.is_empty());
         }
         let s = find("files").unwrap().server(&format!(" \"{}\" ", folder.display())).unwrap();
         assert_eq!(s.command.last().unwrap(), folder.to_str().unwrap());
@@ -116,6 +150,9 @@ mod tests {
         assert_eq!(key("discord", "DISCORD_TOKEN=a.b").unwrap(), "DISCORD_TOKEN=a.b");
         assert_eq!(key("composio", "ck_1").unwrap(), "x-consumer-api-key: ck_1");
         assert_eq!(key("notion", " ").unwrap_err(), "no_key");
+        assert_eq!(key("exa", " ").unwrap(), ""); // it works without one: no empty key is sent
+        assert_eq!(key("exa", "k-1").unwrap(), "Authorization: Bearer k-1");
+        assert_eq!(key("huggingface", "a\nb").unwrap_err(), "bad_key");
         assert_eq!(key("notion", "a\nPATH=b\nc").unwrap_err(), "bad_key"); // one key, not more settings
         assert_eq!(key("files", "").unwrap_err(), "no_folder");
         assert_eq!(key("files", "Notes").unwrap_err(), "bad_folder");

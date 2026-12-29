@@ -240,10 +240,21 @@ MCP is the common way to give an AI tools: your notes, a folder, a calendar, a d
 | HeyGen | videos with a talking avatar | a HeyGen key, with credit; uv |
 | Notion | your Notion pages | a Notion key; Node.js |
 | Files, Memory | one folder; a notebook of facts. Both on this PC | Node.js |
+| Excel | makes and changes Excel files in one folder, on this PC | uv |
+| Documents | reads PDF, Word, PowerPoint and Excel files, and web pages | uv |
+| Browser | opens websites in its own window, clicks and fills in | Node.js, and Edge (Windows) or Chrome |
+| GitHub | your code, issues and pull requests | a GitHub key; tick only what he may do |
+| Hugging Face | finds AI models, data and papers | nothing; a free key also shows your own |
+| Exa, Tavily | search the web | Exa: nothing, or a key; Tavily: a key |
+| Context7 | the newest manuals of programming tools | nothing, or a free key |
+| DeepWiki, Microsoft Learn | explain public GitHub projects; Microsoft's own help | nothing |
+| Airtable | your tables | an Airtable key; tick only what he may do |
+| ElevenLabs | voices, sounds and music, saved on your desktop | an ElevenLabs key, with credit; uv |
 
 ChatGPT, Claude, Grok and the brain on this laptop can all use them. Good to know:
 
-- All but Files and Memory send what you ask to that company, so they aren't used while "Local only" is on.
+- Only Files, Memory and Excel stay on your PC. All the others can go online, so they aren't used while "Local only" is on.
+- With Browser and Documents the AI reads pages and files that others wrote. Keep **Asks first** there: a page may try to give him orders.
 - Keep **Asks first** for what posts, sends or deletes. With Composio one tool runs all the others: *Allowed* there covers all your apps.
 
 - A command starts a program on your PC **with your rights**: add only what you trust. Many need Node.js (`npx`) or uv (`uvx`) installed first.

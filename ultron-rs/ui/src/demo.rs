@@ -668,7 +668,7 @@ impl Demo {
                 let (name, list) = (arg(0), self.mcp.as_array_mut().unwrap());
                 let mut r = json!({"ok": true});
                 match m {
-                    "mcp_ready" if arg(1) == "" && name != "memory" => r = json!({"ok": false, "error": if name == "files" { "no_folder" } else { "no_key" }}),
+                    "mcp_ready" if arg(1) == "" && !["memory", "browser", "documents", "huggingface", "exa", "context7", "deepwiki", "microsoft-learn"].contains(&name.as_str().unwrap_or("")) => r = json!({"ok": false, "error": if name == "files" || name == "excel" { "no_folder" } else { "no_key" }}),
                     "mcp_ready" => list.push(json!({"name": name, "where": "", "here": false, "program": false, "on": true, "key": true, "busy": true, "error": "", "tools": []})),
                     "mcp_add" if name.as_str().unwrap_or("").trim().is_empty() => r = json!({"ok": false, "error": "empty"}),
                     "mcp_add" => list.push(json!({"name": arg(1).as_str().filter(|n| !n.is_empty()).unwrap_or("new-box"), "where": name, "here": true, "program": true, "on": true, "key": false, "busy": true, "error": "", "tools": []})),
@@ -680,17 +680,29 @@ impl Demo {
                     },
                     _ => {}
                 }
-                let one = |id: &str, name: &str, about: &str, hint: &str, online: bool| json!({"id": id, "name": name, "about": about, "hint": hint, "page": online, "online": online, "secret": online});
+                let one = |id: &str, name: &str, about: &str, hint: &str, page: bool, online: bool| json!({"id": id, "name": name, "about": about, "hint": hint, "page": page, "online": online, "secret": page});
                 r["mcp"] = json!({"boxes": self.mcp, "local_only": false, "ready": [
-                    one("firecrawl", "Firecrawl", "Searches the web and reads whole pages.", "Key (starts with fc-)", true),
-                    one("perplexity", "Perplexity", "Answers from the web of today, with its sources. Its key uses credit you buy there.", "Key (starts with pplx-)", true),
-                    one("composio", "Composio", "One key for many apps: Gmail, Slack, Notion, GitHub… You connect each app on its website.", "Key (starts with ck_)", true),
-                    one("instagram", "Instagram", "Through Composio, as Instagram has no tool box of its own. Only for a Business or Creator account: connect it on Composio's website.", "Composio key (starts with ck_)", true),
-                    one("discord", "Discord", "Reads and writes in your servers, as a bot you create and invite. Made by a volunteer, not by Discord. Needs Node.js.", "The token of your bot", true),
-                    one("heygen", "HeyGen", "Videos with a talking avatar. Each video uses your HeyGen credit. Needs uv.", "HeyGen key", true),
-                    one("notion", "Notion", "Your Notion pages: finds, reads and writes those you share with the key. Needs Node.js.", "Key (starts with ntn_)", true),
-                    one("files", "Files", "Reads and writes files in one folder, and nowhere else. Needs Node.js.", "Folder, like C:\\Notes", false),
-                    one("memory", "Memory", "A notebook on this PC where the AIs keep facts and how they are linked. Needs Node.js.", "", false)]});
+                    one("firecrawl", "Firecrawl", "Searches the web and reads whole pages.", "Key (starts with fc-)", true, true),
+                    one("perplexity", "Perplexity", "Answers from the web of today, with its sources. Its key uses credit you buy there.", "Key (starts with pplx-)", true, true),
+                    one("composio", "Composio", "One key for many apps: Gmail, Slack, Notion, GitHub… You connect each app on its website.", "Key (starts with ck_)", true, true),
+                    one("instagram", "Instagram", "Through Composio, as Instagram has no tool box of its own. Only for a Business or Creator account: connect it on Composio's website.", "Composio key (starts with ck_)", true, true),
+                    one("discord", "Discord", "Reads and writes in your servers, as a bot you create and invite. Made by a volunteer, not by Discord. Needs Node.js.", "The token of your bot", true, true),
+                    one("heygen", "HeyGen", "Videos with a talking avatar. Each video uses your HeyGen credit. Needs uv.", "HeyGen key", true, true),
+                    one("notion", "Notion", "Your Notion pages: finds, reads and writes those you share with the key. Needs Node.js.", "Key (starts with ntn_)", true, true),
+                    one("files", "Files", "Reads and writes files in one folder, and nowhere else. Needs Node.js.", "Folder, like C:\\Notes", false, false),
+                    one("memory", "Memory", "A notebook on this PC where the AIs keep facts and how they are linked. Needs Node.js.", "", false, false),
+                    one("browser", "Browser", "Opens websites in a window of its own and clicks, reads and fills in there. By Microsoft. Needs Node.js, and Edge (Windows) or Chrome.", "", false, true),
+                    one("documents", "Documents", "Reads PDF, Word, PowerPoint and Excel files, and web pages. By Microsoft. Needs uv.", "", false, true),
+                    one("excel", "Excel", "Makes and changes Excel files in one folder, without Excel. Made by a volunteer, not by Microsoft. Needs uv.", "Folder, like C:\\Budget", false, false),
+                    one("github", "GitHub", "Your projects: code, issues, pull requests. It can do what you tick when you make the key.", "Key (starts with github_pat_)", true, true),
+                    one("huggingface", "Hugging Face", "Finds AI models, data and papers. A free key also shows your own.", "Key (starts with hf_), or leave empty", true, true),
+                    one("exa", "Exa", "Searches the web and reads pages. Works without a key; with one it can do more.", "Key, or leave empty", true, true),
+                    one("tavily", "Tavily", "Searches the web, made for AIs.", "Key (starts with tvly-)", true, true),
+                    one("context7", "Context7", "The newest manuals of programming tools, so the AIs write code that works today. Works without a key; a free one allows more questions.", "Key, or leave empty", true, true),
+                    one("deepwiki", "DeepWiki", "Explains any public GitHub project. Free, without a key.", "", false, true),
+                    one("microsoft-learn", "Microsoft Learn", "Microsoft's own help for Windows, Office, Azure and code. Free, without a key.", "", false, true),
+                    one("airtable", "Airtable", "Your Airtable tables: reads and changes what you tick when you make the key.", "Key (starts with pat)", true, true),
+                    one("elevenlabs", "ElevenLabs", "Voices, sounds and music, saved on your desktop. Uses your ElevenLabs credit. Needs uv.", "ElevenLabs key", true, true)]});
                 r
             }
             m if m.starts_with("home_") => {

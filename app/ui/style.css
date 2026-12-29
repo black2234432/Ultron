@@ -868,11 +868,11 @@ body.watching #bar .bar-status { flex: 1; letter-spacing: .02em; text-transform:
 }
 /* ================= TOOLS, MCP (tools.rs) ================= */
 body.tls-open #tlm { display: grid; }
-#tlWhat { flex: 1; min-height: 96px; resize: none; border-radius: 18px; line-height: 1.5; font-size: 12px; scrollbar-width: thin; scrollbar-color: #4a1010 transparent; }
+#tlWhat { flex: 1; min-height: 78px; resize: none; border-radius: 18px; line-height: 1.5; font-size: 12px; scrollbar-width: thin; scrollbar-color: #4a1010 transparent; }
 #tlm .lr-add { margin-top: 2px; }
 #tlm .lr-add .vbtn { margin: 0; }
-#tlReady { flex: none; gap: 6px; }
-#tlReady .lr-chip { padding: 6px 11px; font-size: 11.5px; }
+#tlReady { flex: 0 1 auto; min-height: 96px; gap: 5px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #4a1010 transparent; }
+#tlReady .lr-chip { padding: 5px 10px; font-size: 11.5px; }
 #tlm .tl-about { flex: none; min-height: 34px; font-size: 12px; line-height: 1.45; color: var(--text-2); letter-spacing: 0; text-transform: none; }
 #tlm [hidden] { display: none; }
 #tlm .lr-list { height: 340px; }
