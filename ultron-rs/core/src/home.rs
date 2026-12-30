@@ -60,6 +60,17 @@ struct Info {
     share: bool,
     cloud: bool,
     digest: String,
+    /// its owner is playing on it: it isn't asked for anything
+    gaming: bool,
+    /// its brain sleeps only because another PC thinks for it, and comes back when that one stops
+    resting: bool,
+    /// it can turn speech into words
+    ears: bool,
+}
+
+/// This part of a PC's cores, one at least.
+fn some_of(cores: usize, part: usize) -> usize {
+    (cores / part).max(1)
 }
 
 struct Code {
@@ -187,6 +198,9 @@ impl Helper for Others {
     fn there(&self) -> bool {
         self.0.upgrade().is_some_and(|u| !u.home_thinkers().is_empty())
     }
+    fn free(&self) -> bool {
+        self.0.upgrade().is_none_or(|u| u.game_room())
+    }
     fn think(&self, messages: &[Msg], gen: &Gen, code: bool) -> anyhow::Result<(String, String)> {
         let u = self.0.upgrade().ok_or_else(|| anyhow::anyhow!("closed"))?;
         let mut why = anyhow::anyhow!("no other PC");
@@ -242,6 +256,8 @@ impl Ultron {
         h.met.store(false, Ordering::SeqCst);
         *h.problem.lock() = None;
         self.brain.set_helper(Arc::new(Others(self.me.clone())));
+        let w = self.me.clone();
+        self.listener.set_away(Arc::new(move |audio| w.upgrade().filter(|u| u.playing())?.home_hear(audio)));
         let still = move |w: &Weak<Ultron>| w.upgrade().filter(|u| u.home.turn.load(Ordering::SeqCst) == turn);
 
         // the door the other PCs knock on
@@ -369,7 +385,7 @@ impl Ultron {
             None => sync::digest(&self.home_rows()),
         };
         Info { name: pc_name(), lend: self.home_lend(), ready: self.brain.can(), cores: std::thread::available_parallelism().map_or(1, |n| n.get()),
-               share, cloud: self.brain.next_cloud().is_some(), digest }
+               share, cloud: self.brain.next_cloud().is_some(), digest, gaming: self.playing(), resting: self.home.resting.load(Ordering::SeqCst), ears: self.listener.status() == "ready" }
     }
     fn home_lend(&self) -> String {
         self.prefs.get_str("home_lend").unwrap_or_else(|| "off".into())
@@ -396,7 +412,7 @@ impl Ultron {
         self.prefs.get_bool("home_sync") && them.share && (!them.cloud || self.brain.next_cloud().is_some())
     }
 
-    fn home_hello(&self) {
+    pub(super) fn home_hello(&self) {
         let peers = self.home.peers();
         if !peers.is_empty() {
             let me = self.home_info(None);
@@ -457,7 +473,8 @@ impl Ultron {
                 self.home_take(&serde_json::from_value::<Vec<Row>>(q["rows"].clone()).unwrap_or_default());
                 json!({"rows": self.home_rows()})
             } else { json!({"error": "not_shared"}) },
-            "think" => return self.home_lend_out(&mut line, &q),
+            "think" => return self.home_lend_out(&mut line, &q, &p),
+            "hear" => return self.home_listen(&mut line, &q),
             "announce" => {
                 let text: String = q["text"].as_str().unwrap_or("").chars().take(300).collect();
                 self.home_announced(&text, if q["lang"] == "fr" { "fr" } else { "en" });
@@ -511,14 +528,14 @@ impl Ultron {
     // ------------------------------------------------------------------ lending power
 
     /// The linked PCs that can answer a question now, the best first. A PC that lends everything thinks for this one when
-    /// the owner chose so; one that lends a little only if this one can't.
+    /// the owner chose so; one that lends a little only if this one can't, or while the owner plays here.
     fn home_thinkers(&self) -> Vec<Peer> {
         if !self.prefs.get_bool("home_think") || self.home_port() == 0 {
             return vec![];
         }
-        let here = self.brain.can();
+        let here = self.brain.can() && !self.playing();
         let mut v: Vec<(bool, usize, Peer)> = self.home.peers().into_iter().filter_map(|p| {
-            let i = self.home.info(&p.id).filter(|i| i.ready && (i.lend == "full" || i.lend == "little" && !here))?;
+            let i = self.home.info(&p.id).filter(|i| i.ready && !i.gaming && (i.lend == "full" || i.lend == "little" && !here))?;
             Some((i.lend == "full", i.cores, p))
         }).collect();
         v.sort_by_key(|(full, cores, _)| std::cmp::Reverse((*full, *cores)));
@@ -526,7 +543,41 @@ impl Ultron {
     }
     /// The linked PCs that take a part of the studying (teacher.rs).
     pub(super) fn home_students(&self) -> Vec<Peer> {
-        self.home.peers().into_iter().filter(|p| self.prefs.get_bool("home_think") && self.home.info(&p.id).is_some_and(|i| i.ready && ["little", "full"].contains(&i.lend.as_str()))).collect()
+        self.home.peers().into_iter().filter(|p| self.prefs.get_bool("home_think") && self.home.info(&p.id).is_some_and(|i| i.ready && !i.gaming && ["little", "full"].contains(&i.lend.as_str()))).collect()
+    }
+    /// The linked PC that takes Ultron's work while the owner plays on this one: its name, and how many of its cores it gives.
+    /// It may still be waking up.
+    pub(super) fn home_partner(&self) -> Option<(String, usize)> {
+        if !self.prefs.get_bool("home_think") || self.home_port() == 0 { return None }
+        let all = self.home.peers().into_iter().filter_map(|p| Some((self.home.info(&p.id)?, p.name)));
+        all.filter(|(i, _)| !i.gaming && (i.ready || i.resting) && ["little", "full"].contains(&i.lend.as_str()))
+            .map(|(i, name)| (i.ready, if i.lend == "full" { i.cores } else { some_of(i.cores, 2) }, name))
+            .max_by_key(|x| (x.0, x.1)).map(|x| (x.2, x.1))
+    }
+    /// Are there linked PCs that weren't asked yet since the start?
+    pub(super) fn home_unmet(&self) -> bool {
+        self.home_port() != 0 && !self.home.met.load(Ordering::SeqCst) && !self.home.peers().is_empty()
+    }
+    /// What was said, understood by another PC. The sound goes there encrypted and isn't kept.
+    fn home_hear(&self, audio: &[f32]) -> Option<(String, String)> {
+        let sound: Vec<u8> = audio.iter().flat_map(|x| ((x.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect();
+        let q = json!({"do": "hear", "sound": link::b64(&sound)});
+        self.home_thinkers().into_iter().filter(|p| self.home.info(&p.id).is_some_and(|i| i.ears)).find_map(|p| {
+            let r = self.home.ask(&p, &q).map_err(|e| println!("[home] {} didn't listen: {e:#}", p.name)).ok()?;
+            Some((r["text"].as_str()?.into(), r["lang"].as_str()?.into()))
+        })
+    }
+    /// Another PC, busy with a game, asks what was said to it.
+    fn home_listen(&self, line: &mut Line, q: &Value) -> anyhow::Result<()> {
+        let no = if !["little", "full"].contains(&self.home_lend().as_str()) { "not_lent" } else if self.playing() || self.listener.status() != "ready" { "busy" } else { "" };
+        if !no.is_empty() { return line.send(&json!({"error": no})) }
+        // (a minute at most)
+        let audio: Vec<f32> = link::unb64(q["sound"].as_str().unwrap_or("")).chunks_exact(2).take(60 * 16000).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32767.0).collect();
+        let ears = self.listener.clone();
+        self.home_work(line, "home-hear", move || match ears.transcribe(&audio) {
+            (text, Some(lang)) => json!({"text": text, "lang": lang}),
+            _ => json!({"error": "busy"}),
+        })
     }
     /// One page of the owner's studies, on that PC. None: not now.
     pub(super) fn home_study_on(&self, p: &Peer, messages: &[Msg]) -> Option<String> {
@@ -539,27 +590,35 @@ impl Ultron {
     }
 
     /// Another PC asks this one to think. Only its brain is lent: no memories, files or orders are involved.
-    fn home_lend_out(&self, line: &mut Line, q: &Value) -> anyhow::Result<()> {
+    fn home_lend_out(&self, line: &mut Line, q: &Value, p: &Peer) -> anyhow::Result<()> {
         let lend = self.home_lend();
         if lend != "little" && lend != "full" {
             return line.send(&json!({"error": "not_lent"}));
+        }
+        if self.playing() {
+            return line.send(&json!({"error": "busy"}));
         }
         let messages: Vec<Msg> = q["messages"].as_array().into_iter().flatten().map(|m| Msg {
             role: match m[0].as_str() { Some("system") => "system", Some("assistant") => "assistant", _ => "user" }, content: m[1].as_str().unwrap_or("").into() }).collect();
         let little = lend == "little";
         let num = |k: &str, or: f64, lo: f64, hi: f64| q[k].as_f64().unwrap_or(or).clamp(lo, hi) as f32;
-        // a little: a quarter of the processor, and at once out of the way when somebody asks something here
-        let threads = if little { (std::thread::available_parallelism().map_or(1, |n| n.get()) / 4).max(1) } else { 0 };
+        // a little: a quarter of the processor, and at once out of the way when somebody asks something here. Half of it for a
+        // PC that needs its own for a game, unless somebody works on this one.
+        let gaming = self.home.info(&p.id).is_some_and(|i| i.gaming) && !crate::calm::working();
+        let threads = if little { some_of(std::thread::available_parallelism().map_or(1, |n| n.get()), if gaming { 2 } else { 4 }) } else { 0 };
         let gen = Gen { max_tokens: q["max"].as_u64().unwrap_or(200).min(1500) as u32, temperature: num("heat", 0.6, 0.0, 2.0), top_p: num("top", 0.9, 0.05, 1.0),
                         repeat_penalty: num("repeat", 1.1, 0.5, 2.0), background: little || q["later"] == true, threads };
         let coder = if q["code"] == true { self.home_coder() } else { None };
-        let (tx, rx) = mpsc::channel();
         let brain = self.brain.clone();
-        std::thread::Builder::new().name("home-think".into()).spawn(move || { let _ = tx.send(brain.lend(&messages, &gen, coder.as_deref())); })?;
+        self.home_work(line, "home-think", move || match brain.lend(&messages, &gen, coder.as_deref()) { Ok(text) => json!({"text": text}), Err(e) => json!({"error": e}) })
+    }
+    /// Something that takes a while, for another PC: it is told again and again that the work goes on.
+    fn home_work(&self, line: &mut Line, name: &str, work: impl FnOnce() -> Value + Send + 'static) -> anyhow::Result<()> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::Builder::new().name(name.into()).spawn(move || { let _ = tx.send(work()); })?;
         loop {
             match rx.recv_timeout(Duration::from_secs(2)) {
-                Ok(Ok(text)) => return line.send(&json!({"text": text})),
-                Ok(Err(e)) => return line.send(&json!({"error": e})),
+                Ok(answer) => return line.send(&answer),
                 Err(mpsc::RecvTimeoutError::Timeout) => line.alive()?,
                 Err(_) => return line.send(&json!({"error": "it stopped by itself"})),
             }
@@ -577,7 +636,7 @@ impl Ultron {
                 h.resting.store(true, Ordering::SeqCst);
                 println!("[home] the brain of this PC sleeps: another PC thinks for it");
             }
-        } else if h.resting.swap(false, Ordering::SeqCst) {
+        } else if !self.playing() && h.resting.swap(false, Ordering::SeqCst) {
             let brain = self.brain.clone();
             std::thread::Builder::new().name("brain-load".into()).spawn(move || brain.wake()).ok();
         }
@@ -851,7 +910,7 @@ impl Ultron {
         let on = self.home_port() != 0;
         let pcs: Vec<Value> = if on { self.home.peers().iter().map(|p| json!({"name": p.name, "on": self.home.info(&p.id).is_some()})).collect() } else { vec![] };
         let thinker = self.home_thinkers().first().map(|p| p.name.clone());
-        json!({"on": on, "pcs": pcs, "helped": self.brain.helped(), "thinker": thinker, "away": if self.home.resting.load(Ordering::SeqCst) { thinker.clone() } else { None }})
+        json!({"on": on, "pcs": pcs, "helped": self.brain.helped(), "thinker": thinker, "away": if self.playing() || self.home.resting.load(Ordering::SeqCst) { thinker.clone() } else { None }, "play": self.play_view()})
     }
 
     fn home_view(&self) -> Value {
@@ -861,7 +920,7 @@ impl Ultron {
         let pcs: Vec<Value> = peers.iter().map(|p| {
             let i = h.info(&p.id);
             json!({"id": p.id, "name": p.name, "on": i.is_some(), "lend": i.as_ref().map(|i| i.lend.clone()), "ready": i.as_ref().is_some_and(|i| i.ready), "cores": i.as_ref().map(|i| i.cores),
-                   "shares": i.as_ref().is_some_and(|i| self.home_shares(i)), "cloud": i.as_ref().is_some_and(|i| i.cloud), "thinks": first.as_ref() == Some(&p.id)})
+                   "shares": i.as_ref().is_some_and(|i| self.home_shares(i)), "cloud": i.as_ref().is_some_and(|i| i.cloud), "thinks": first.as_ref() == Some(&p.id), "gaming": i.as_ref().is_some_and(|i| i.gaming)})
         }).collect();
         let near: Vec<Value> = h.near.lock().iter().filter(|(id, _)| peers.iter().all(|p| p.id != **id)).map(|(id, n)| json!({"id": id, "name": n.0})).collect();
         let (dev, st) = (h.devices(), h.states.lock().clone());
@@ -873,7 +932,7 @@ impl Ultron {
         seen.dedup_by(|a, b| a["id"] == b["id"]);
         seen.sort_by_key(|d| (d["can"] != true, d["name"].as_str().unwrap_or("").to_lowercase()));
         let code = h.code.lock().as_ref().filter(|c| now() < c.until && c.tries < TRIES).map(|c| json!({"code": c.code, "left": (c.until - now()).round()}));
-        json!({"on": self.home_on(), "name": pc_name(), "problem": *h.problem.lock(), "code": code, "pcs": pcs, "near": near, "devices": devices, "seen": seen,
+        json!({"on": self.home_on(), "name": pc_name(), "problem": *h.problem.lock(), "code": code, "play": self.play_view(), "pcs": pcs, "near": near, "devices": devices, "seen": seen,
                "settings": {"home_on": self.home_on(), "home_sync": self.prefs.get_bool("home_sync"), "home_think": self.prefs.get_bool("home_think"), "home_lend": self.home_lend()}})
     }
 }

@@ -297,6 +297,7 @@ fn render_footer(s: &Value) {
         None => "CPU — · RAM —".into(),
     });
     let _ = body().class_list().toggle_with_force("calm", sys.on("calm"));
+    let _ = body().class_list().toggle_with_force("game", sys.on("game"));
     let b = s.at("brain");
     let status = b.str("status");
     let label = match status.as_str() {

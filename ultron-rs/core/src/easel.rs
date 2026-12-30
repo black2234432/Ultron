@@ -87,6 +87,7 @@ impl Ultron {
             return Some((t(lang, "I won't make that, sir.", "Je ne ferai pas cela, monsieur.").into(), "picture"));
         }
         let mb: u64 = self.picture_missing(&want).iter().map(|p| p.mb).sum();
+        if let Some(no) = self.not_now(lang) { return Some((no, "picture")) }
         if mb == 0 {
             return self.picture_go(want, before, lang);
         }
@@ -112,6 +113,7 @@ impl Ultron {
     }
 
     fn picture_go(&self, want: Want, before: Option<Last>, lang: &'static str) -> Option<(String, &'static str)> {
+        if let Some(no) = self.not_now(lang) { return Some((no, "picture")) }
         let get = !self.picture_missing(&want).is_empty();
         if get && self.setup_busy.load(Ordering::SeqCst) {
             return Some((t(lang, "I'm already downloading something, sir. Ask me again when it's done.", "Je télécharge déjà quelque chose, monsieur. Redemandez-moi quand ce sera fini.").into(), "picture"));

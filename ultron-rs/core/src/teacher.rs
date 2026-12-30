@@ -287,7 +287,7 @@ impl Ultron {
             for p in self.home_students() {
                 let (taken, over) = (&taken, &over);
                 s.spawn(move || while !over.load(Ordering::SeqCst) && self.enough().is_none() {
-                    if crate::calm::working() {
+                    if crate::calm::working() || self.playing() {
                 self.step("Waiting while you work on the PC");
                 std::thread::sleep(Duration::from_secs(1));
                 continue;
@@ -426,8 +426,8 @@ impl Ultron {
 
     /// Training mode starts by itself at the chosen time (up to 3 hours late, when the PC was off or asleep).
     fn scheduled_training(&self, t: f64) {
-        if !self.prefs.get_bool("study_on") {
-            return;
+        if !self.prefs.get_bool("study_on") || self.playing() {
+            return; // (after the game, if it is still time)
         }
         if let Some(day) = self.study_slot(t).filter(|d| self.prefs.get_str("last_study").as_deref() != Some(d)) {
             self.prefs.mark("last_study", json!(day));

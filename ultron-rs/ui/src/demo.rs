@@ -135,7 +135,7 @@ impl Demo {
             ai: (false, false, false),
             prefs: json!({"speak": true, "sounds": true, "briefing": true, "phone_briefing": true, "brief_time": "07:30",
                           "lock_on_start": false, "face_again": "5", "camera": "", "autostart": true, "use_pc": false,
-                          "local_only": true, "gemma": true, "coder": true, "library": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true, "home_on": param("home").is_some(), "home_sync": true, "home_think": true, "home_lend": "little", "game_close": true, "calm": true}),
+                          "local_only": true, "gemma": true, "coder": true, "library": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true, "home_on": param("home").is_some(), "home_sync": true, "home_think": true, "home_lend": "little", "game_close": true, "game_share": true, "calm": true}),
             skins: vec![no_skin()],
             made: json!({"models": 3, "photos": 1, "liked": 1, "drawn": 15, "works": [
                 {"id": 4, "name": "IMG_2031", "liked": 0, "photo": true, "look": "", "small": ""}, {"id": 3, "name": "<i>castle</i>", "liked": 0, "photo": false, "look": "sculpture", "small": ""},
@@ -156,7 +156,8 @@ impl Demo {
                     {"id": 1, "name": "<b>Save</b> the invoices", "ts": 1.0, "how": "", "steps": [s("click", "button", "Download", "", "clicked button \"Download\"")]}]})
             },
             home: json!({"name": "LAPTOP-ULTRON", "problem": null, "code": null,
-                "pcs": [{"id": "p1", "name": "GAMING-PC", "on": true, "lend": "full", "ready": true, "cores": 16, "shares": true, "thinks": true}, {"id": "p2", "name": "OLD-LAPTOP", "on": false}],
+                "play": if param("game").is_some() { json!({"game": "Hollow Knight", "with": "OLD-LAPTOP", "theirs": 4, "mine": 2, "room": true}) } else { Value::Null },
+                "pcs": if param("game").is_some() { json!([{"id": "p2", "name": "OLD-LAPTOP", "on": true, "lend": "little", "ready": true, "cores": 8, "shares": true, "thinks": true}]) } else { json!([{"id": "p1", "name": "GAMING-PC", "on": true, "lend": "full", "ready": true, "cores": 16, "shares": true, "thinks": true}, {"id": "p2", "name": "OLD-LAPTOP", "on": false}]) },
                 "near": [{"id": "p3", "name": "<b>SALON</b>-PC"}],
                 "devices": [{"id": "d1", "name": "Living room lamp", "kind": "light", "dims": true, "state": {"online": true, "on": true, "level": 60}},
                             {"id": "d2", "name": "Desk strip", "kind": "light", "dims": true, "state": {"online": true, "on": false, "level": 100}},

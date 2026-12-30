@@ -831,6 +831,11 @@ body.hom-open #hmm { display: grid; }
 #hmDevices .lr-row > i { margin-right: 4px; }
 .hm-ask .sp-input { flex: 1; min-width: 0; }
 .lr-row input[type=range] { flex: none; width: 46px; accent-color: var(--red); }
+#hmPlay { display: none; gap: 7px; margin-top: 10px; padding: 11px 14px; border: 1px solid rgba(255, 60, 60, .28); border-radius: 14px; background: rgba(255, 40, 40, .07); }
+#hmPlay.on { display: grid; }
+#hmPlay b { font-size: 13.5px; font-weight: 600; color: #fff; }
+#hmPlay small { font-size: 12px; opacity: .75; }
+#hmPlayBar { height: 5px; border-radius: 3px; background: linear-gradient(90deg, #ff4040 var(--there, 100%), rgba(255, 255, 255, .3) var(--there, 100%)); }
 #hmCode { min-height: 34px; font-size: 28px; font-weight: 600; letter-spacing: .14em; color: #fff; text-align: center; font-variant-numeric: tabular-nums; }
 #hmCodeNote { min-height: 17px; text-align: center; }
 .hm-pick { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; }

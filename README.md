@@ -290,6 +290,28 @@ An older `models\gemma-4-E2B-it-Q4_K_M.gguf` (3.1 GB) isn't used any more: you c
 - A game that was already open when you start Ultron doesn't close him: you opened him on purpose.
 - *Settings → Close for games* turns it off.
 
+**Two PCs: play on the strong one, let the other one work.** If a linked PC lends its power, Ultron doesn't close: he stays on the gaming PC, tiny, and the two share the work.
+
+1. Put Ultron on both PCs and link them: [Home](#home-several-pcs-and-the-devices-around-them).
+2. On the **weaker** PC, open Home and choose *This PC lends the others: a little power* (or *all its power*). Leave it on while you play.
+3. That's all. Start your game on the strong PC. *Settings → Share while I play* turns it off.
+
+| | The other PC | The gaming PC |
+|---|---|---|
+| Thinks (answers, code, translations) | yes: half of its processor with *a little power*, a quarter while somebody works on it, all of it with *all its power* | only if the other one can't, and only if the game leaves enough memory and processor |
+| Turns your voice into words | yes | only if the other one can't |
+| Hears "Ultron", speaks, opens apps, timers | | yes: the microphone, the speakers and your apps are there |
+| Graphics card | | never: it is the game's |
+| Memory for the brain | yes | given back when the game starts |
+
+- **The balance** is looked at every 2 seconds: a quarter of the gaming PC's cores at most, an eighth when its processor is 60 % busy, one core from 85 %, plus one for his voice and ears. It is always less than the other PC gives (one core when that one gives one or two). On Windows and Linux the game never meets him on the other cores, and on Windows it also goes first everywhere.
+- The bar goes behind the game and draws 2 pictures a second. Training, pictures, videos and 3D models wait until you have finished.
+- Home shows who does how much. The other PC never asks the gaming one for anything.
+- After the game everything comes back by itself, the graphics card too.
+- **If the other PC goes off during the game**, Ultron closes after about 45 seconds, as if there had never been one (with *Close for games* off, he stays, tiny).
+- One answer is written by one PC. Cutting it in two over Wi-Fi would make it slower.
+- An old PC thinks slowly: that is the price for a game that stays smooth. What you say and ask goes to it encrypted, over your home network only, and isn't saved there.
+
 **You work in another program** (coding, a browser, Blender): Ultron goes easy on the PC. *Settings → Go easy on this PC*, on by default:
 
 - His brain uses half of the processor's cores, and on Windows your programs always go first. His answers are slower meanwhile (about 1.7 times in my test); in his own dashboard he is at full speed.
@@ -664,7 +686,7 @@ The button with the house opens **Home**. It is off until you switch it on, and 
 
 **Thinking power.** Each PC chooses what it lends to the others:
 - *Nothing* (as it is from the start).
-- *A little power:* a quarter of its processor, used only when the PC that asks has no brain ready, and giving way when you ask this PC something. It also helps with training.
+- *A little power:* a quarter of its processor (half while you [play on another PC](#games-and-work-he-stays-out-of-the-way)), used only when the PC that asks has no brain ready, and giving way when you ask this PC something. It also helps with training.
 - *All its power:* this PC does the thinking and the other one answers you. If the other has less than 12 GB of memory, its own brain leaves the memory after a minute and comes back when the strong PC goes off.
 - One answer is always written by one PC. Cutting it in pieces over Wi-Fi would be slower, not faster. Training is different: every PC that lends power studies its own pages at the same time.
 - Only the brain is lent. A linked PC can't open apps, read files or press buttons on another one.

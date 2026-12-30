@@ -230,3 +230,103 @@ fn a_lamp_is_seen_allowed_and_obeys() {
     // other sentences still go where they went
     assert_eq!(a.say("Tell me a story"), "I am a brain.");
 }
+
+/// Says what it was given to hear: how long, in samples.
+#[cfg(unix)]
+struct Ears(&'static str);
+#[cfg(unix)]
+impl ultron_core::listen::Transcriber for Ears {
+    fn transcribe(&self, audio: &[f32]) -> anyhow::Result<(String, String)> {
+        assert!((audio[1] - 0.5).abs() < 0.001);
+        Ok((format!("{} {}", self.0, audio.len()), "en".into()))
+    }
+}
+/// A program in a folder of games; closed at the end, whatever happens.
+#[cfg(unix)]
+struct Game(std::process::Child);
+#[cfg(unix)]
+impl Drop for Game {
+    fn drop(&mut self) { let _ = self.0.kill(); let _ = self.0.wait(); }
+}
+#[cfg(unix)]
+struct NoMic;
+#[cfg(unix)]
+impl ultron_core::listen::Mic for NoMic {
+    fn open(&self, _: Arc<std::sync::atomic::AtomicBool>) -> anyhow::Result<ultron_core::listen::Frames> { anyhow::bail!("no microphone") }
+}
+
+/// The owner plays on the strong PC: the weak one works for it, until the game is over or the weak one goes.
+#[cfg(unix)]
+#[test]
+fn a_game_on_one_and_the_work_on_the_other() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (strong, weak) = (pc(Some("From the strong PC.")), pc(Some("From the weak PC.")));
+    let game = |title: &str| {
+        let dir = strong._dir.path().join("steamapps/common").join(title);
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("play");
+        std::fs::copy(which::which("sleep").unwrap(), &exe).unwrap();
+        let mut c = std::process::Command::new(&exe);
+        std::os::unix::process::CommandExt::arg0(&mut c, "sleep");
+        Game(c.arg("150").spawn().unwrap())
+    };
+    for (p, name) in [(&strong, "strong"), (&weak, "weak")] {
+        p.u.listener().set_parts(Arc::new(NoMic), Box::new(move |_, _| Ok(Arc::new(Ears(name)))));
+        p.u.listener().load_async();
+    }
+    linked(&strong, &weak);
+    strong.set("home_lend", json!("full"));
+    weak.set("home_lend", json!("little"));
+    let (quit, small) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(vec![])));
+    let (q, s) = (quit.clone(), small.clone());
+    strong.u.set_quitter(Box::new(move || { q.fetch_add(1, Ordering::SeqCst); }));
+    strong.u.set_small(Box::new(move |yes| s.lock().push(yes)));
+    strong.u.set_easel(Arc::new(|_| anyhow::bail!("not in this test")));
+    strong.u.start_background();
+    soon("they know what each lends", || weak.home()["pcs"][0]["thinks"] == true && strong.home()["pcs"][0]["lend"] == "little");
+    let sound = vec![0.5f32; 16000];
+    assert_eq!(strong.say("Tell me a story"), "From the strong PC.");
+    assert_eq!(strong.u.listener().transcribe(&sound).0, "strong 16000");
+    std::thread::sleep(Duration::from_secs(3)); // (the first look at the programs)
+
+    let g = game("Stardew Valley");
+    soon("he shares", || strong.home()["play"]["game"] == "Stardew Valley");
+    let play = strong.home()["play"].clone();
+    assert!(play["mine"].as_u64() < play["theirs"].as_u64() || play["mine"] == 1, "{play}");
+    assert_eq!(*small.lock(), [true]);
+    assert_eq!(strong.say("Tell me another story"), "From the weak PC.");
+    let cores = std::fs::read_to_string("/proc/cpuinfo").map_or(0, |c| c.matches("processor\t").count());
+    let (_, threads, background) = weak.log.lock().last().cloned().unwrap();
+    assert!(background && (cores == 0 || threads == (cores / 2).max(1) || threads <= 2), "{threads} of {cores}");
+    assert_eq!(strong.u.listener().transcribe(&sound).0, "weak 16000");
+    // the weak one doesn't bother the PC with the game, though that one lends everything
+    soon("it is left alone", || weak.home()["pcs"][0]["gaming"] == true);
+    let before = strong.log.lock().len();
+    assert_eq!(weak.say("Tell me a third story"), "From the weak PC.");
+    assert_eq!(strong.log.lock().len(), before);
+    assert!(strong.say("Make me a picture of a red dragon").contains("your game has it"));
+    let said = strong.call("get_state", json!([0]))["messages"].to_string();
+    assert!(said.contains("Stardew Valley has this PC now, sir") && said.contains("Stardew Valley is not a game"), "{said}");
+
+    drop(g);
+    soon("the game is over", || strong.home()["play"].is_null());
+    assert_eq!(*small.lock(), [true, false]);
+    assert_eq!(strong.say("Tell me a fourth story"), "From the strong PC.");
+    assert_eq!((strong.u.listener().transcribe(&sound).0.as_str(), quit.load(Ordering::SeqCst)), ("strong 16000", 0));
+
+    // told that it isn't one: over at once. And when the weak PC goes, he closes as without one.
+    let mut g = game("Celeste");
+    soon("he shares again", || strong.home()["play"]["game"] == "Celeste");
+    strong.say("Celeste is not a game");
+    soon("not a game", || strong.home()["play"].is_null());
+    let mut g2 = game("Hades");
+    soon("he shares once more", || strong.home()["play"]["game"] == "Hades");
+    weak.set("home_on", json!(false));
+    let t = Instant::now();
+    soon("no answer from there", || strong.home()["play"]["with"] == "");
+    let said = strong.say("Tell me a last story");
+    assert!(said == "From the strong PC." || said.contains("belongs to your game now"), "{said}");
+    while quit.load(Ordering::SeqCst) == 0 { assert!(t.elapsed() < Duration::from_secs(75), "he stayed"); std::thread::sleep(Duration::from_millis(200)) }
+    println!("closed {:.0} s after the other PC went", t.elapsed().as_secs_f32());
+    for c in [&mut g, &mut g2] { assert!(c.0.try_wait().unwrap().is_none(), "he closed a game"); }
+}

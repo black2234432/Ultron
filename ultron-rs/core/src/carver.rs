@@ -138,6 +138,7 @@ impl Ultron {
         if matches!(&order.want, Want::Words(w) if sculptor::refused(w)) {
             return (t(lang, "I won't make that, sir.", "Je ne ferai pas cela, monsieur.").into(), "blender");
         }
+        if let Some(no) = self.not_now(lang) { return (no, "blender") }
         let mb: u64 = sculptor::missing(&self.root, matches!(order.want, Want::Words(_))).iter().map(|p| p.mb).sum();
         if mb == 0 {
             return self.sculpt_go(order, lang);
@@ -153,6 +154,7 @@ impl Ultron {
         if photo && from_phone_now() {
             return (t(lang, "Ask me on the PC, sir: you'll choose the photo there.", "Demandez-le-moi sur le PC, monsieur : vous y choisirez la photo.").into(), "blender");
         }
+        if let Some(no) = self.not_now(lang) { return (no, "blender") }
         let get = !sculptor::missing(&self.root, matches!(order.want, Want::Words(_))).is_empty();
         if get && self.setup_busy.load(Ordering::SeqCst) {
             return (t(lang, "I'm already downloading something, sir. Ask me again when it's done.", "Je télécharge déjà quelque chose, monsieur. Redemandez-moi quand ce sera fini.").into(), "blender");

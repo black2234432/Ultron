@@ -234,6 +234,9 @@ struct Live {
     last_audio: Option<Arc<Vec<f32>>>,
 }
 
+/// Sound in, the words and their language out: another of the owner's PCs (home.rs).
+pub type Away = Arc<dyn Fn(&[f32]) -> Option<(String, String)> + Send + Sync>;
+
 /// Push-to-talk (listen.py's Listener): start(), stop(), cancel(), poll().
 pub struct Listener {
     pub cfg: Settings,
@@ -246,6 +249,8 @@ pub struct Listener {
     model_lock: Mutex<()>,
     mic: Mutex<Option<Arc<dyn Mic>>>,
     loader: Mutex<Option<TranscriberLoader>>,
+    /// another PC that listens for this one; None: this one does
+    away: Mutex<Option<Away>>,
     stop: Mutex<Arc<AtomicBool>>,
     cancel: Mutex<Arc<AtomicBool>>,
 }
@@ -263,6 +268,7 @@ impl Listener {
             model_lock: Mutex::new(()),
             mic: Mutex::new(None),
             loader: Mutex::new(None),
+            away: Mutex::new(None),
             stop: Mutex::new(Arc::new(AtomicBool::new(false))),
             cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
         })
@@ -276,6 +282,17 @@ impl Listener {
     pub fn set_parts(&self, mic: Arc<dyn Mic>, loader: TranscriberLoader) {
         *self.mic.lock() = Some(mic);
         *self.loader.lock() = Some(loader);
+    }
+
+    pub fn set_away(&self, f: Away) {
+        *self.away.lock() = Some(f);
+    }
+    /// Understood on another PC if there is one for it now, else here.
+    fn understand(&self, t: &Arc<dyn Transcriber>, audio: &[f32]) -> anyhow::Result<(String, String)> {
+        let away = self.away.lock().clone();
+        if let Some(r) = away.and_then(|f| f(audio)) { return Ok(r) }
+        let _one = self.model_lock.lock();
+        t.transcribe(audio)
     }
 
     pub fn status(&self) -> &'static str {
@@ -360,8 +377,7 @@ impl Listener {
         if self.status() != "ready" {
             return (String::new(), None);
         }
-        let _one = self.model_lock.lock();
-        match t.transcribe(audio) {
+        match self.understand(&t, audio) {
             Ok((text, lang)) => (clean_transcript(&text), Some(lang)),
             Err(e) => {
                 println!("[listen] {e}");
@@ -443,10 +459,7 @@ impl Listener {
             return self.finish(seq, json!({"text": "", "lang": null, "reason": "error", "error": "no speech model"}));
         };
         let t0 = Instant::now();
-        let res = {
-            let _one = self.model_lock.lock();
-            t.transcribe(&audio)
-        };
+        let res = self.understand(&t, &audio);
         match res {
             Ok((text, lang)) => {
                 let text = clean_transcript(&text);

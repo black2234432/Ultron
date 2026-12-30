@@ -136,7 +136,8 @@ pub fn load(path: &Path, threads: usize, ctx: u32) -> anyhow::Result<Box<dyn Eng
     if !path.exists() {
         bail!("{} is missing", path.display());
     }
-    if let Some(notes) = card::wanted(path, threads, ctx) {
+    // (the card is the game's while there is one)
+    if let Some(notes) = if calm::game() { None } else { card::wanted(path, threads, ctx) } {
         card::answering(&notes, true);
         match load_on(path, threads, ctx, true) {
             Ok(mut brain) => {
@@ -240,9 +241,9 @@ impl Llama {
         done
     }
 
-    /// Half the cores while the owner works in another program.
+    /// Half the cores while the owner works in another program, and only a few during a game.
     fn lent_now(&self, gen: &Gen) -> usize {
-        if gen.threads > 0 { gen.threads } else if calm::working() { calm::threads(self.threads) } else { 0 }
+        if gen.threads > 0 { gen.threads } else if calm::working() || calm::game() { calm::threads(self.threads) } else { 0 }
     }
 
     fn open(&mut self, lent: usize) -> anyhow::Result<()> {

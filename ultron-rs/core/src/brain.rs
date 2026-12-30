@@ -56,6 +56,8 @@ pub struct Gen {
 pub trait Helper: Send + Sync {
     /// Is there one now, for a question or for a program?
     fn there(&self) -> bool;
+    /// May the brain of this PC work itself now? Not while a game needs the room.
+    fn free(&self) -> bool { true }
     /// Its answer and its name. `code`: with its coding brain, if it has one. Err: it can't (`TOO_LONG` as from an engine).
     fn think(&self, messages: &[Msg], gen: &Gen, code: bool) -> anyhow::Result<(String, String)>;
 }
@@ -230,6 +232,11 @@ impl Brain {
     }
     fn helper(&self) -> Option<Arc<dyn Helper>> {
         self.helper.lock().clone().filter(|h| h.there())
+    }
+    /// May the brain of this PC work now?
+    fn free(&self) -> bool {
+        let h = self.helper.lock().clone();
+        h.is_none_or(|h| h.free())
     }
     /// The PC that gave the last answer, when it was another of the owner's.
     pub fn helped(&self) -> Option<String> {
@@ -409,9 +416,16 @@ impl Brain {
     /// Nobody has needed it for this long: it gives the memory (and the graphics card) back, and `rouse` brings it back.
     /// One that needs long to load, from an old hard disk, stays longer. false: not now.
     pub fn doze(&self, after: Duration) -> bool {
+        self.doze_after(after.max(*self.slow.lock() * 90))
+    }
+    /// The same during a game: however long it needs to load.
+    pub fn doze_now(&self, seconds: u64) -> bool {
+        self.doze_after(Duration::from_secs(seconds))
+    }
+    fn doze_after(&self, after: Duration) -> bool {
         if self.waker.lock().is_none() || WAITING.load(Ordering::SeqCst) > 0 { return false }
         let Some(mut engine) = self.engine.try_lock() else { return false }; // in the middle of an answer
-        if self.used.lock().elapsed() < after.max(*self.slow.lock() * 90) { return false }
+        if self.used.lock().elapsed() < after { return false }
         let mut st = self.status.lock();
         if st.0 != "ready" { return false }
         *st = ("asleep", None);
@@ -422,8 +436,16 @@ impl Brain {
         println!("[brain] asleep: nobody needed it");
         true
     }
+    /// Gives the memory and the graphics card back now, whoever needed it last; it comes back when it is needed. An answer is
+    /// finished first. false: it wasn't awake.
+    pub fn leave(&self) -> bool {
+        if !self.rest() { return false }
+        *self.status.lock() = ("asleep", None);
+        true
+    }
     /// Wakes it up if it dozes, and waits for it. Is it awake?
     pub fn rouse(&self) -> bool {
+        if !self.free() { return false }
         let _one = self.rousing.lock();
         {
             let mut st = self.status.lock();
@@ -436,7 +458,7 @@ impl Brain {
     /// The same, without waiting: the owner is about to ask something.
     pub fn rouse_soon(self: &Arc<Self>) {
         *self.used.lock() = Instant::now();
-        if self.status() == "asleep" && self.next_source() == LOCAL {
+        if self.status() == "asleep" && self.next_source() == LOCAL && self.free() {
             let me = self.clone();
             std::thread::Builder::new().name("brain-load".into()).spawn(move || me.rouse()).ok();
         }
@@ -604,6 +626,10 @@ impl Brain {
 
     /// Why the brain on this PC can't answer yet (downloading, waking up, broken), or None if it can.
     fn local_unavailable(&self, lang: &str) -> Option<String> {
+        if !self.free() {
+            return Some(t(lang, "This PC belongs to your game now, sir, and my other PC can't answer yet. Ask me again in a moment.",
+                          "Ce PC est à votre jeu pour l'instant, monsieur, et mon autre PC ne peut pas encore répondre. Redemandez-moi dans un instant.").into());
+        }
         self.rouse();
         match self.status() {
             "not_installed" => Some(match *self.download.lock() {

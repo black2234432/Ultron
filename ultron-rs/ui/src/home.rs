@@ -48,9 +48,21 @@ fn render(v: &Value) {
     set_text("#hmName", &if on { format!("This PC is \"{}\"", v.str("name")) } else { "Home is off".into() });
     set_text("#hmNote", if v.str("problem") == "look" { "I can't look around on this network. Type the address of a PC or a device instead." }
         else if v.on("problem") { "I couldn't open the door for your other PCs. Is a firewall blocking Ultron?" }
-        else if on { "Only your home network is used. Nothing goes to the internet." }
+        else if v.on("play") { "" } else if on { "Only your home network is used. Nothing goes to the internet." }
         else if os() == Os::Linux { "Switch it on to link your PCs and to see your lights and plugs." }
         else { "Switch it on to link your PCs and to see your lights and plugs. If the computer asks, allow Ultron on private networks." });
+
+    // a game runs here: who does how much
+    let p = v.at("play");
+    let cores = |n: f64| format!("{} core{}", js_num(n), if n == 1.0 { "" } else { "s" });
+    toggle(&el("#hmPlay"), "on", p.is_object());
+    if p.is_object() {
+        let (theirs, mine) = (if p.on("with") { p.num("theirs") } else { 0.0 }, p.num("mine"));
+        set_text("#hmPlayWhat", &format!("{} has this PC", p.str("game")));
+        set_text("#hmPlayWho", &if p.on("with") { format!("{} thinks and listens with {}. I take {} here at most, less when the game needs it.", p.str("with"), cores(theirs), cores(mine)) }
+            else { "Your other PC doesn't answer.".into() });
+        let _ = el("#hmPlayBar").unchecked_ref::<web_sys::HtmlElement>().style().set_property("--there", &format!("{}%", js_num((theirs / (theirs + mine).max(1.0) * 100.0).round())));
+    }
 
     let asking = ASKING.with(|a| a.borrow().clone());
     // somebody is typing in a list: leave it alone
@@ -58,7 +70,7 @@ fn render(v: &Value) {
 
     if !typing("#hmPcs") {
         let mut pcs: String = v.list("pcs").iter().map(|p| {
-            let small = if !p.on("on") { "off".into() } else {
+            let small = if !p.on("on") { "off".into() } else if p.on("gaming") { "a game runs there: I leave it alone".into() } else {
                 let lend = match p.str("lend").as_str() { "full" => "lends all its power", "little" => "lends a little power", _ => "lends no power" };
                 format!("{}{}", if p.on("thinks") { "thinks for this PC now" } else { lend }, if set.on("home_sync") && !p.on("shares") { if p.on("cloud") { " · not shared: it uses an online AI" } else { " · doesn't share" } } else { "" })
             };

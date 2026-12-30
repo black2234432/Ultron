@@ -1,6 +1,9 @@
 //! A game starts: Ultron closes. Not only his window: the brain, the ears, the tool programs he started, all of him, so that the
 //! game has the whole PC. A look every 2 seconds at which programs are new (their name and their file, nothing else) is
 //! enough. A game that was open before him doesn't close him: the owner started him on purpose.
+//!
+//! With a linked PC that lends its power (home.rs) he stays, tiny: that PC thinks and listens for him, and this one only gives
+//! what the game leaves, looked at again every 2 seconds and always less than the other PC gives.
 use super::Ultron;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -13,6 +16,40 @@ pub type Quit = Box<dyn Fn() + Send + Sync>;
 #[derive(Default)]
 pub struct Games {
     quit: Mutex<Option<Quit>>,
+    small: Mutex<Option<Small>>,
+    play: Mutex<Option<Play>>,
+}
+/// Makes the window tiny and sends it behind the game (true), or brings the bar back (false).
+pub type Small = Box<dyn Fn(bool) + Send + Sync>;
+
+/// The owner plays, and another PC does most of the work.
+struct Play {
+    /// the games that run, the last one last
+    games: Vec<String>,
+    /// the PC that helps, and the cores it gives
+    with: String,
+    theirs: usize,
+    /// the threads that are Ultron's here
+    mine: usize,
+    /// how busy the processor is, in %: the last few looks together
+    load: f32,
+    /// the game leaves enough for the brain of this PC to answer by itself, slowly
+    room: bool,
+    /// no PC has helped since (seconds)
+    lost: Option<f64>,
+}
+/// Without help for this long, he closes for the game as if there had never been any.
+const ALONE: f64 = 30.0;
+
+/// The threads he may use beside a game: fewer when the processor is busy, and always fewer than the other PC gives.
+fn share_here(cores: usize, load: f32, theirs: usize) -> usize {
+    let left = if load >= 85.0 { 1 } else if load >= 60.0 { cores / 8 } else { cores / 4 };
+    left.min(theirs.saturating_sub(1)).max(1)
+}
+/// Is there room beside the game for a brain of this size (GB)?
+fn has_room(load: f32, free: f64, brain: f64, awake: bool) -> bool {
+    // (awake, his own work is a part of that load)
+    if awake { load < 85.0 && free > 1.5 } else { load < 70.0 && free > brain * 1.3 + 2.0 }
 }
 
 const EVERY: Duration = Duration::from_secs(2);
@@ -168,18 +205,23 @@ impl Watch {
             match self.before.get_mut(&title) {
                 Some(pids) => { pids.insert(pid); }
                 None if self.first.contains(&pid) => { self.before.insert(title, HashSet::from([pid])); }
-                None => started = started.or(Some(title)),
+                None => { self.before.insert(title.clone(), HashSet::from([pid])); started = started.or(Some(title)); }
             }
         }
         self.begun = true;
         self.first.retain(|p| alive.contains(p));
         started
     }
-    /// The game that fills the screen now: new, or there before him?
-    fn screen(&mut self, title: Option<String>, first: bool) -> Option<String> {
+    /// The game that fills the screen now, with its programs: new, or there before him?
+    fn screen(&mut self, title: Option<String>, pids: HashSet<u32>, first: bool) -> Option<String> {
         let t = title?;
-        if first { self.before.entry(t.clone()).or_default(); }
-        (!self.before.contains_key(&t)).then_some(t)
+        if self.before.contains_key(&t) { return None }
+        self.before.insert(t.clone(), pids);
+        (!first).then_some(t)
+    }
+    /// Is one of its programs still open?
+    fn runs(&self, title: &str) -> bool {
+        self.before.contains_key(title)
     }
 }
 
@@ -216,7 +258,7 @@ impl Ultron {
     /// Looks every 2 seconds, for as long as he runs.
     pub(super) fn watch_games(&self) {
         let Ok(mut sys) = sysinfo::System::new() else { return };
-        let (mut w, mut files, mut n) = (Watch::default(), noted(), 0u32);
+        let (mut w, mut files, mut n, mut gone) = (Watch::default(), noted(), 0u32, 0u8);
         loop {
             let first = !w.begun;
             let (mine, never) = (self.words("games_mine"), self.words("games_never"));
@@ -225,16 +267,106 @@ impl Ultron {
             if n % 5 == 4 && cfg!(windows) { files = noted() }
             n = n.wrapping_add(1);
             let found = w.step(&now, &mut |new| programs(&mut sys, Some(new)), &|p| game(p, &mine, &never, &files));
+            let mut pids = HashSet::new();
             let front = whole_screen().then(crate::platform::front_app).flatten().and_then(|(name, path)| {
                 let s = stem(&name);
+                pids = sys.processes().values().filter(|p| stem(&p.name().to_string_lossy()) == s).map(|p| p.pid().as_u32()).collect();
                 let title = game(&Program { name: name.clone(), path, args: vec![] }, &mine, &never, &files).unwrap_or(s.clone());
                 (!OTHERS.iter().any(|o| s.starts_with(o)) && !named(&never, &s, &title)).then_some(title)
             });
-            if let Some(title) = found.or(w.screen(front, first)) {
-                if self.prefs.get_bool("game_close") && self.leave_for(&title) { return }
+            if let Some(title) = found.or(w.screen(front, pids, first)) {
+                if self.play_beside(&title) { gone = 0 } else if self.prefs.get_bool("game_close") && self.leave_for(&title) { return }
+            }
+            let playing = self.games.play.lock().as_ref().and_then(|p| p.games.last().cloned());
+            if let Some(title) = playing {
+                // (a launcher ends and its game begins a moment later: only over when nothing came for a while)
+                let on = self.games.play.lock().as_ref().is_some_and(|p| p.games.iter().any(|g| w.runs(g) && !named(&never, g, g)));
+                gone = if on { 0 } else { gone + 1 };
+                if gone > 3 || named(&never, &title, &title) { self.play_over(&title) } else if self.play_tick(&mut sys) && self.leave_for(&title) { return }
             }
             std::thread::sleep(EVERY);
         }
+    }
+
+    /// The window's side: tiny behind the game, and back.
+    pub fn set_small(&self, f: Small) {
+        *self.games.small.lock() = Some(f);
+    }
+    pub(super) fn playing(&self) -> bool {
+        self.games.play.lock().is_some()
+    }
+    /// May the brain of this PC answer by itself now?
+    pub(super) fn game_room(&self) -> bool {
+        self.games.play.lock().as_ref().is_none_or(|p| p.room)
+    }
+    /// For the dashboard: the game, the PC that helps, and the cores of each.
+    pub(super) fn play_view(&self) -> Value {
+        self.games.play.lock().as_ref().map_or(Value::Null, |p| json!({"game": p.games.last(), "with": if p.lost.is_some() { "" } else { &p.with }, "theirs": p.theirs, "mine": p.mine, "room": p.room}))
+    }
+    /// Big jobs for the graphics card wait until the game is over.
+    pub(super) fn not_now(&self, lang: &str) -> Option<String> {
+        self.playing().then(|| super::t(lang, "That needs the whole graphics card, sir, and your game has it. Ask me again when you've finished playing.",
+            "Il me faut toute la carte graphique pour cela, monsieur, et votre jeu l'utilise. Redemandez-le-moi quand vous aurez fini de jouer.").into())
+    }
+
+    /// A game starts and a linked PC can help: he stays, tiny, and that PC does most of the work. false: there is none.
+    fn play_beside(&self, title: &str) -> bool {
+        if let Some(p) = self.games.play.lock().as_mut() { p.games.retain(|g| g != title); p.games.push(title.into()); return true }
+        if !self.prefs.get_bool("game_share") { return false }
+        if self.home_unmet() { self.home_hello() } // he has only just started
+        let Some((with, theirs)) = self.home_partner() else { return false };
+        println!("[games] {title} started: {with} works for him");
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let mine = share_here(cores, 100.0, theirs);
+        *self.games.play.lock() = Some(Play { games: vec![title.into()], with: with.clone(), theirs, mine, load: 100.0, room: false, lost: None });
+        crate::calm::set_game(mine);
+        self.modeler.cancel.0.store(true, Ordering::SeqCst);
+        self.teacher.halt();
+        if let Some(small) = self.games.small.lock().as_ref() { small(true) }
+        self.store.log("system", &format!("{title}: {with} works for this PC"));
+        self.store.add_message("ultron", &format!("{title} has this PC now, sir. {with} thinks and listens for me, and I only take what your game leaves.{}", self.tell_once(title)), "system", None, "en");
+        // (an answer that is being written is finished first)
+        if let Some(me) = self.me.upgrade() {
+            std::thread::spawn(move || { me.home_hello(); me.brain.leave(); });
+        }
+        true
+    }
+    /// Every 2 seconds during the game: how much does it leave? true: nobody helps any more, he has to close.
+    fn play_tick(&self, sys: &mut sysinfo::System) -> bool {
+        sys.refresh_cpu_usage();
+        sys.refresh_memory();
+        let (load, free) = (sys.global_cpu_usage(), sys.available_memory() as f64 / 1024f64.powi(3));
+        let brain = std::fs::metadata(self.brain.path()).map_or(0.0, |m| m.len() as f64 / 1024f64.powi(3));
+        let (partner, awake) = (self.home_partner(), self.brain.status() == "ready");
+        // (the first look has nothing to compare with; the number of cores is the PC's, not what he has left himself)
+        let cores = sys.cpus().len().max(1);
+        let (mine, room, lost) = {
+            let mut play = self.games.play.lock();
+            let Some(p) = play.as_mut() else { return false };
+            p.load += (load - p.load) * 0.4;
+            match partner {
+                Some((with, theirs)) => (p.with, p.theirs, p.lost) = (with, theirs, None),
+                None => { p.lost.get_or_insert(super::now()); }
+            }
+            p.mine = share_here(cores, p.load, p.theirs);
+            p.room = has_room(p.load, free, brain, awake);
+            (p.mine, p.room, p.lost.is_some_and(|t| super::now() - t > ALONE))
+        };
+        crate::calm::set_game(mine);
+        if awake { self.brain.doze_now(if room { 120 } else { 0 }); }
+        lost && self.prefs.get_bool("game_close")
+    }
+    /// The game is over: everything as before.
+    fn play_over(&self, title: &str) {
+        if self.games.play.lock().take().is_none() { return }
+        println!("[games] {title} is over");
+        crate::calm::set_game(0);
+        self.store.log("system", &format!("{title} is over"));
+        if let Some(small) = self.games.small.lock().as_ref() { small(false) }
+        // a brain that was loaded without the graphics card comes back with it
+        self.brain.leave();
+        self.home_hello();
+        self.brain.rouse_soon();
     }
 
     /// Everything of his ends, then he does. false: nobody can close him (a test without a way out).
@@ -258,12 +390,18 @@ impl Ultron {
         self.prefs.mark("closed_for", Value::Null);
         let at = chrono::DateTime::from_timestamp(v["at"].as_f64().unwrap_or(0.0) as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
         let mut text = format!("I closed at {at} to leave the whole PC to {title}, sir.");
-        let told: Vec<Value> = self.prefs.get("games_told").as_array().cloned().unwrap_or_default();
-        if !told.iter().any(|t| t == title) {
-            text += &format!(" If that isn't a game, tell me \"{title} is not a game\".");
-            self.prefs.mark("games_told", json!(told.into_iter().chain([json!(title)]).collect::<Vec<_>>()));
-        }
+        text += &self.tell_once(title);
         self.store.add_message("ultron", &text, "system", None, "en");
+    }
+    /// The first time with a game: how to tell him that it isn't one.
+    fn tell_once(&self, title: &str) -> String {
+        let mut told: Vec<Value> = self.prefs.get("games_told").as_array().cloned().unwrap_or_default();
+        let new = !told.iter().any(|t| t == title);
+        // (the last one last: "it is not a game")
+        told.retain(|t| t != title);
+        told.push(json!(title));
+        self.prefs.mark("games_told", json!(told));
+        if new { format!(" If that isn't a game, tell me \"{title} is not a game\".") } else { String::new() }
     }
 
     /// "Paint is not a game", "Notepad is a game". "it": the last one he closed for.
@@ -356,6 +494,17 @@ mod tests {
         assert_eq!(look(&mut slow, &[4, 2]).as_deref(), Some("Hades"));
         for _ in 0..9 { look(&mut w, &[1]); }
         assert!(asked < 20, "{asked}"); // an old program isn't looked at any more
+    }
+
+    #[test]
+    fn a_fair_share() {
+        // a strong PC (16 threads) and an old laptop that gives 2 of its 4: the game first, then the laptop, then this PC
+        assert_eq!([95.0, 70.0, 20.0].map(|load| share_here(16, load, 2)), [1, 1, 1]);
+        assert_eq!([95.0, 70.0, 20.0].map(|load| share_here(16, load, 8)), [1, 2, 4]);
+        assert_eq!([95.0, 70.0, 20.0].map(|load| share_here(8, load, 1)), [1, 1, 1]);
+        for cores in 1..64 { for theirs in 2..64 { for load in [0.0, 60.0, 90.0] { assert!(share_here(cores, load, theirs) < theirs) } } }
+        assert!(has_room(40.0, 9.0, 2.6, false) && !has_room(40.0, 5.0, 2.6, false) && has_room(40.0, 2.0, 2.6, true));
+        assert!(!has_room(75.0, 30.0, 2.6, false) && !has_room(90.0, 30.0, 2.6, true) && !has_room(10.0, 1.0, 2.6, true));
     }
 
     #[test]

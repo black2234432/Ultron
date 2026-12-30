@@ -8,6 +8,8 @@ use std::time::Duration;
 static ON: AtomicBool = AtomicBool::new(true);
 /// The owner is using another program now.
 static WORKING: AtomicBool = AtomicBool::new(false);
+/// The owner plays on this PC, and Ultron shares his work with another one: the threads he may still use here (0: no game).
+static GAME: AtomicUsize = AtomicUsize::new(0);
 /// The graphics card's temperature in °C (0: unknown).
 static HEAT: AtomicU64 = AtomicU64::new(0);
 /// Something was just computed on the card.
@@ -33,7 +35,22 @@ pub fn working() -> bool {
 pub fn set_working(yes: bool) {
     let yes = yes && on();
     WORKING.store(yes, Ordering::Relaxed);
-    if STARTING.load(Ordering::SeqCst) == 0 { behind_others(yes) }
+    keep_place();
+}
+/// Called again and again during a game, with the threads he may use now; 0 when it is over.
+pub fn set_game(threads: usize) {
+    GAME.store(threads, Ordering::Relaxed);
+    keep_place();
+}
+pub fn game() -> bool {
+    GAME.load(Ordering::Relaxed) > 0
+}
+fn keep_place() {
+    if STARTING.load(Ordering::SeqCst) > 0 { return }
+    behind_others(working() || game());
+    // (one core more than he thinks with: the voice and the ears must not wait for the brain)
+    let n = GAME.load(Ordering::Relaxed);
+    only_on(if n > 0 { n + 1 } else { 0 });
 }
 
 /// Is the owner busy with something else? `front`: the program in front, `idle`: seconds since the last key or click.
@@ -46,7 +63,11 @@ pub fn busy_elsewhere(front: Option<&str>, idle: f64) -> bool {
 
 /// The processor threads he takes now, out of the `usual` ones.
 pub fn threads(usual: usize) -> usize {
-    if working() { (usual / 2).max(1) } else { usual }
+    match GAME.load(Ordering::Relaxed) {
+        0 if working() => (usual / 2).max(1),
+        0 => usual,
+        n => n.min(usual).max(1),
+    }
 }
 
 /// The pause after a piece of work of this length on the graphics card.
@@ -124,6 +145,56 @@ fn behind_others(yes: bool) {
     let _ = yes;
 }
 
+/// All of Ultron stays on this many cores, the last ones (on new processors: the small ones), so that a game never meets him on
+/// the others. 0: on all of them again. (A Mac has no such thing.)
+fn only_on(cores: usize) {
+    static NOW: AtomicUsize = AtomicUsize::new(0);
+    // (when nothing was ever asked for, nothing is touched)
+    if NOW.swap(cores, Ordering::SeqCst) == 0 && cores == 0 { return }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessAffinityMask, SetProcessAffinityMask};
+        static ALL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        // SAFETY: his own process; fills two numbers
+        unsafe {
+            let all = *ALL.get_or_init(|| { let (mut mine, mut all) = (0, 0); if GetProcessAffinityMask(GetCurrentProcess(), &mut mine, &mut all) != 0 { mine } else { 0 } });
+            let some = last_bits(all, cores);
+            if some != 0 { SetProcessAffinityMask(GetCurrentProcess(), some); }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        static ALL: std::sync::OnceLock<Vec<usize>> = std::sync::OnceLock::new();
+        // SAFETY: sets of processors of the right size; a thread that has ended meanwhile is just an error
+        unsafe {
+            let size = std::mem::size_of::<libc::cpu_set_t>();
+            let all = ALL.get_or_init(|| {
+                let mut s: libc::cpu_set_t = std::mem::zeroed();
+                if libc::sched_getaffinity(0, size, &mut s) != 0 { return vec![] }
+                (0..libc::CPU_SETSIZE as usize).filter(|c| libc::CPU_ISSET(*c, &s)).collect()
+            });
+            if all.is_empty() { return }
+            let mut s: libc::cpu_set_t = std::mem::zeroed();
+            for c in &all[if cores == 0 { 0 } else { all.len().saturating_sub(cores) }..] { libc::CPU_SET(*c, &mut s) }
+            for t in std::fs::read_dir("/proc/self/task").into_iter().flatten().flatten() {
+                if let Some(id) = t.file_name().to_str().and_then(|n| n.parse().ok()) { libc::sched_setaffinity(id, size, &s); }
+            }
+        }
+    }
+}
+/// The `n` highest of these bits (0: all of them).
+#[cfg(any(windows, test))]
+fn last_bits(all: usize, n: usize) -> usize {
+    let (mut left, mut some) = (all, 0);
+    for _ in 0..n {
+        if left == 0 { break }
+        let top = 1usize << (usize::BITS - 1 - left.leading_zeros());
+        some |= top;
+        left &= !top;
+    }
+    if n == 0 { all } else { some }
+}
+
 /// Starts a program for the owner: Windows would give it Ultron's own place behind the others.
 pub fn as_usual<T>(start: impl FnOnce() -> T) -> T {
     struct End;
@@ -133,6 +204,7 @@ pub fn as_usual<T>(start: impl FnOnce() -> T) -> T {
     STARTING.fetch_add(1, Ordering::SeqCst);
     let _end = End;
     behind_others(false);
+    only_on(0);
     start()
 }
 
@@ -146,6 +218,11 @@ mod tests {
         assert!(!busy_elsewhere(Some("Code.exe"), 300.0)); // gone for a coffee
         for f in ["ultron.exe", "Ultron", "msedgewebview2.exe", "explorer.exe"] { assert!(!busy_elsewhere(Some(f), 0.0), "{f}") }
         assert!(!busy_elsewhere(None, 0.0));
+    }
+
+    #[test]
+    fn the_last_cores() {
+        assert_eq!((last_bits(0xff, 2), last_bits(0xff, 0), last_bits(0b1011, 2), last_bits(0b11, 9)), (0xc0, 0xff, 0b1010, 0b11));
     }
 
     #[test]
@@ -164,6 +241,19 @@ mod tests {
         assert!(!working());
         set_on(true);
         set_heat(0);
+        // a game: what he is given, whatever else is going on, and everything again afterwards
+        let cores = || std::thread::available_parallelism().map_or(1, |n| n.get());
+        let all = cores();
+        set_game(1);
+        set_working(true);
+        assert_eq!((game(), threads(8), threads(1)), (true, 1, 1));
+        if cfg!(target_os = "linux") { assert_eq!(cores(), all.min(2)); }
+        assert_eq!(as_usual(cores), all); // a program he starts gets them all
+        set_game(3);
+        set_working(false);
+        assert_eq!((threads(8), threads(2)), (3, 2));
+        set_game(0);
+        assert_eq!((game(), threads(8), cores()), (false, 8, all));
         // without a card: no answer, no crash
         CARD_USED.store(true, Ordering::Relaxed);
         feel_card();

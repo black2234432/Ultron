@@ -242,7 +242,7 @@ impl Ultron {
         let defaults: Map<String, Value> = json!({
             "speak": settings.bool("ui.speak_replies", true), "sounds": true, "briefing": true,
             "phone_briefing": false, "brief_time": "07:30", "use_pc": false, "face_again": "5", "camera": "", "faceid": false,
-            "home_on": false, "home_sync": true, "home_think": true, "home_lend": "off", "game_close": true, "calm": true,
+            "home_on": false, "home_sync": true, "home_think": true, "home_lend": "off", "game_close": true, "game_share": true, "calm": true,
             "local_only": true, "chat_ai": "auto", "effort": 1, "gemma": auto && specs::recommend(&specs).model.key == specs::GEMMA, "coder": true, "library": false, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
         }).as_object().unwrap().clone();
         let prefs = Prefs::new(root.join("data").join("prefs.json"), defaults);
@@ -803,7 +803,7 @@ impl Ultron {
                     sys.refresh_cpu_usage();
                     sys.refresh_memory();
                     let gb = |b: u64| (b as f64 / 1024f64.powi(3) * 10.0).round() / 10.0;
-                    json!({"calm": crate::calm::working(), "cpu": sys.global_cpu_usage(), "ram_used": gb(sys.used_memory()), "ram_total": gb(sys.total_memory())})
+                    json!({"calm": crate::calm::working() || self.playing(), "game": self.playing(), "cpu": sys.global_cpu_usage(), "ram_used": gb(sys.used_memory()), "ram_total": gb(sys.total_memory())})
                 }
                 None => json!({}),
             }
@@ -935,12 +935,13 @@ impl Ultron {
     /// Hide Ultron for a moment so the picture shows what's behind it.
     fn screenshot(&self) -> Option<PathBuf> {
         let hider = self.hider.lock();
-        if let Some(h) = hider.as_ref() {
+        let hider = hider.as_ref().filter(|_| !self.playing()); // (behind the game anyway)
+        if let Some(h) = hider {
             h(true);
             std::thread::sleep(std::time::Duration::from_millis(350));
         }
         let out = self.pc.read().screenshot();
-        if let Some(h) = hider.as_ref() {
+        if let Some(h) = hider {
             h(false);
         }
         out

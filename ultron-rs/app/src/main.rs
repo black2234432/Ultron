@@ -148,9 +148,37 @@ fn bring_to_front(app: &AppHandle, core: &Ultron) {
 
 /// Full dashboard (whole screen), or centred at the top: the small bar, or the camera of Face ID.
 fn set_mode(app: &AppHandle, core: &Ultron, mode: &str) {
+    if place(app, mode) {
+        core.set_mode(mode);
+        bring_to_front(app, core);
+    }
+}
+
+/// The owner plays and another PC works for Ultron: the small bar, under the game's window and without taking the keyboard.
+/// Afterwards the bar is on top again.
+fn behind_a_game(app: &AppHandle, core: &Ultron, yes: bool) {
     let Some(w) = window(app) else { return };
+    if yes {
+        if core.mode() != "bar" {
+            let _ = core.call("face_cancel", &[]);
+            place(app, "bar");
+            core.set_mode("bar");
+            run_js(app, "typeof setMode === 'function' && setMode('bar')");
+        }
+        let _ = w.set_always_on_top(false);
+        let _ = w.set_always_on_bottom(true);
+    } else {
+        let _ = w.set_always_on_bottom(false);
+        let _ = w.set_always_on_top(core.mode() != "full");
+    }
+}
+
+/// The window's size and place for this mode.
+fn place(app: &AppHandle, mode: &str) -> bool {
+    let Some(w) = window(app) else { return false };
     let Some(m) = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten())
-        .or_else(|| w.available_monitors().ok().and_then(|m| m.into_iter().next())) else { return };
+        .or_else(|| w.available_monitors().ok().and_then(|m| m.into_iter().next())) else { return false };
+    let _ = w.set_always_on_bottom(false); // (see behind_a_game)
     // Mac and Linux: under the menu bar or the panel, not behind it
     let (pos, size, scale) = if cfg!(windows) { (*m.position(), *m.size(), m.scale_factor()) } else { (m.work_area().position, m.work_area().size, m.scale_factor()) };
     let resize = |s: PhysicalSize<u32>| {
@@ -177,8 +205,7 @@ fn set_mode(app: &AppHandle, core: &Ultron, mode: &str) {
         let _ = w.set_position(PhysicalPosition::new(x, pos.y + (8.0 * scale) as i32));
         let _ = w.set_always_on_top(true);
     }
-    core.set_mode(mode);
-    bring_to_front(app, core);
+    true
 }
 
 /// Closing the window (Alt+F4, the taskbar's "Close window"): the full dashboard shrinks to the small bar at the
@@ -777,6 +804,9 @@ fn main() {
                 });
                 handle.exit(0);
             }));
+            // a game starts and another PC can work for him: he stays, tiny and behind it
+            let (handle, me) = (app.handle().clone(), Arc::downgrade(&core));
+            core.set_small(Box::new(move |yes| if let Some(core) = me.upgrade() { behind_a_game(&handle, &core, yes) }));
             // the training window: the system's own dialog to choose files or a folder
             {
                 let handle = app.handle().clone();
