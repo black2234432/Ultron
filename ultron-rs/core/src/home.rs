@@ -368,7 +368,7 @@ impl Ultron {
             Some(r) => sync::digest(r),
             None => sync::digest(&self.home_rows()),
         };
-        Info { name: pc_name(), lend: self.home_lend(), ready: self.brain.status() == "ready", cores: std::thread::available_parallelism().map_or(1, |n| n.get()),
+        Info { name: pc_name(), lend: self.home_lend(), ready: self.brain.can(), cores: std::thread::available_parallelism().map_or(1, |n| n.get()),
                share, cloud: self.brain.next_cloud().is_some(), digest }
     }
     fn home_lend(&self) -> String {
@@ -516,7 +516,7 @@ impl Ultron {
         if !self.prefs.get_bool("home_think") || self.home_port() == 0 {
             return vec![];
         }
-        let here = self.brain.status() == "ready";
+        let here = self.brain.can();
         let mut v: Vec<(bool, usize, Peer)> = self.home.peers().into_iter().filter_map(|p| {
             let i = self.home.info(&p.id).filter(|i| i.ready && (i.lend == "full" || i.lend == "little" && !here))?;
             Some((i.lend == "full", i.cores, p))

@@ -67,7 +67,7 @@ impl Ultron {
     pub fn gemma_state(&self) -> Value {
         let using = self.brain.path() == self.gemma_file();
         json!({"on": self.gemma_on(), "downloaded": self.gemma_there(), "percent": *self.gemma.percent.lock(),
-               "using": using && self.brain.status() == "ready"})
+               "using": using && self.brain.can()})
     }
 
     /// The brain Ultron uses without Gemma.

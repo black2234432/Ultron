@@ -60,7 +60,7 @@ fn without(value: &str, dir: &str) -> Option<String> {
 
 /// Starts a program that lives its own life. true: it started.
 pub fn launch(c: &mut Command) -> bool {
-    match c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+    match crate::calm::as_usual(|| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()) {
         Ok(mut p) => {
             // somebody has to take note of its end
             let _ = std::thread::Builder::new().name("launched".into()).spawn(move || p.wait());
@@ -145,5 +145,42 @@ mod tests {
         let d = data_home(Path::new("C:/Ultron/ultron.exe"));
         assert!(d.ends_with("Ultron"), "{}", d.display());
         if !cfg!(windows) { assert!(d.is_absolute()) }
+    }
+}
+
+/// Programs he has started for himself, not for the owner (only their numbers): the tools', the graphics card's trial.
+static HELPERS: parking_lot::Mutex<Vec<u32>> = parking_lot::Mutex::new(Vec::new());
+pub fn helper(pid: u32) {
+    HELPERS.lock().push(pid);
+}
+/// He closes for good: they end too, with everything they have started (npx starts node). `goodbye` lets them go by themselves.
+pub fn end_helpers(goodbye: impl FnOnce()) {
+    let family = family(&std::mem::take(&mut *HELPERS.lock()));
+    goodbye();
+    if family.is_empty() { return }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    end(&family);
+}
+/// These programs of his and everything they started: (number, when it was started).
+fn family(roots: &[u32]) -> Vec<(u32, u64)> {
+    let Ok(mut sys) = sysinfo::System::new() else { return vec![] };
+    sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, sysinfo::ProcessRefreshKind::nothing().without_tasks());
+    let me = sysinfo::Pid::from_u32(std::process::id());
+    let mut all: Vec<sysinfo::Pid> = roots.iter().map(|p| sysinfo::Pid::from_u32(*p)).filter(|p| sys.process(*p).is_some_and(|x| x.parent() == Some(me))).collect();
+    let mut i = 0;
+    while i < all.len() {
+        let up = all[i];
+        all.extend(sys.processes().values().filter(|p| p.parent() == Some(up) && p.thread_kind().is_none()).map(|p| p.pid()).filter(|p| !all.contains(p)).collect::<Vec<_>>());
+        i += 1;
+    }
+    all.iter().filter_map(|p| Some((p.as_u32(), sys.process(*p)?.start_time()))).collect()
+}
+/// Ends those that are still there (the number of one that has gone may belong to another program: then the start differs).
+fn end(family: &[(u32, u64)]) {
+    let Ok(mut sys) = sysinfo::System::new() else { return };
+    let pids: Vec<_> = family.iter().map(|p| sysinfo::Pid::from_u32(p.0)).collect();
+    sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&pids), true, sysinfo::ProcessRefreshKind::nothing().without_tasks());
+    for (pid, since) in family {
+        if let Some(p) = sys.process(sysinfo::Pid::from_u32(*pid)).filter(|p| p.start_time() == *since) { p.kill(); }
     }
 }

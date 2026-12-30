@@ -5,6 +5,7 @@ pub mod autostart;
 pub mod blender;
 pub mod blender_things;
 pub mod brain;
+pub mod calm;
 pub mod briefing;
 pub mod cloud;
 pub mod devices;

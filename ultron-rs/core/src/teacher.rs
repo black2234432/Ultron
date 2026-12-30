@@ -53,6 +53,16 @@ impl Teacher {
     }
 }
 
+impl Teacher {
+    /// Training ends at the next step.
+    pub fn halt(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+    pub fn studying(&self) -> bool {
+        self.on.load(Ordering::SeqCst)
+    }
+}
+
 /// What the PC says about the owner: seconds since the last key or click, and the program in front (name, file).
 #[derive(Debug, Clone, Default)]
 pub struct Seen {
@@ -277,7 +287,12 @@ impl Ultron {
             for p in self.home_students() {
                 let (taken, over) = (&taken, &over);
                 s.spawn(move || while !over.load(Ordering::SeqCst) && self.enough().is_none() {
-                    let Some((bit, title, text)) = self.next_piece(taken) else { return };
+                    if crate::calm::working() {
+                self.step("Waiting while you work on the PC");
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            }
+            let Some((bit, title, text)) = self.next_piece(taken) else { return };
                     match self.home_study_on(&p, &learn::note_messages(&title, &text)) {
                         Some(note) => {
                             self.teacher.learn.note(bit, note.trim(), session);
@@ -313,6 +328,7 @@ impl Ultron {
             if let Some(why) = self.enough() { return why }
             match self.brain.status() {
                 "ready" => {}
+                "asleep" => { self.brain.rouse(); continue }
                 // (it can also be asleep, while a linked PC does the thinking)
                 "loading" => {
                     if self.teacher.learn.next_bit(&HashSet::new()).is_none() { return ended() }

@@ -46,9 +46,10 @@ pub fn body_state() -> &'static str {
     }
 }
 
-/// Frames per second: 24, or `window.ULTRON_FPS` when set.
+/// Frames per second: 24, or `window.ULTRON_FPS` when set. While the owner works in another program: 8, unless he speaks.
 pub fn fps() -> f64 {
-    get_global("ULTRON_FPS").as_f64().filter(|f| *f > 0.0).unwrap_or(24.0)
+    let full = get_global("ULTRON_FPS").as_f64().filter(|f| *f > 0.0).unwrap_or(24.0);
+    if body_has("calm") && !body_has("speaking") && !body_has("listening") { full / 3.0 } else { full }
 }
 
 /// Count a drawn frame in `window[name]` (the speed check reads it).

@@ -280,6 +280,23 @@ If you had the Qwen brain, it keeps answering until the new one is there. Both r
 If the PC gets slow, close the browser, or turn off Settings → **Gemma brain**: the lighter one is back in a few seconds (downloaded first if you never had it).
 An older `models\gemma-4-E2B-it-Q4_K_M.gguf` (3.1 GB) isn't used any more: you can delete it.
 
+## Games and work: he stays out of the way
+
+**A game starts: Ultron closes.** All of him: the dashboard, the top bar, the brain, the voice, the ears and the tool programs he started. Nothing stays behind, so the game has the whole processor, memory and graphics card. It takes about 2 seconds.
+
+- He knows games by where they are (Steam, Epic, Riot, GOG, Ubisoft, EA, Xbox, Rockstar, Battle.net), by their name (Minecraft, Roblox, Valorant, GTA, Fortnite, emulators...), by Windows' own list of games, and when a program takes the whole screen as only games do. Steam or the Epic launcher alone don't close him.
+- **He doesn't come back by himself after the game**: open him again. He then says when he closed and for which game. While he is closed, reminders and your phone can't reach him.
+- He is wrong about one? Say *"Paint is not a game"* / *"Paint n'est pas un jeu"*. He missed one? *"Heroes 3 is a game"* / *"Heroes 3 est un jeu"* (the name of its program).
+- A game that was already open when you start Ultron doesn't close him: you opened him on purpose.
+- *Settings → Close for games* turns it off.
+
+**You work in another program** (coding, a browser, Blender): Ultron goes easy on the PC. *Settings → Go easy on this PC*, on by default:
+
+- His brain uses half of the processor's cores, and on Windows your programs always go first. His answers are slower meanwhile (about 1.7 times in my test); in his own dashboard he is at full speed.
+- On a graphics card he makes pauses between the words, longer ones from 75 °C, and from 83 °C he works at most a fifth of the time until it has cooled down. (The temperature is read from NVIDIA cards, and from AMD ones on Linux.)
+- The dashboard draws 8 pictures a second instead of 24. Training waits.
+- **The brain sleeps after 10 minutes without a question** (3 when an online AI answers first) and gives its memory back: 4 GB in my test with Gemma. It wakes when you say "Ultron", open the dashboard or ask something, and remembers what it had read, so only loading the file takes time: 2 seconds in my test, longer from a hard disk (then it also sleeps later).
+
 ## Coding
 
 Ask in your own words, by voice, typing or phone: "Write a Rust function that...", "Corrige ce code : ...", "make me a web page with...". Then go on: "make it faster", "ajoute des commentaires", "continue".

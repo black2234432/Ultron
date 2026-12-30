@@ -6376,6 +6376,7 @@ dependencies = [
  "gif",
  "image",
  "libc",
+ "libloading 0.8.9",
  "mdns-sd",
  "objc2",
  "objc2-app-kit",

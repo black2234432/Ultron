@@ -4,6 +4,7 @@ pub mod card;
 
 use anyhow::{bail, Context as _};
 use llama_cpp_2::context::params::{LlamaContextParams, LlamaContextType};
+use llama_cpp_2::context::session::{LlamaStateSeqFlags, SeqState};
 use llama_cpp_2::context::LlamaContext;
 use llama_cpp_2::token::LlamaToken;
 use llama_cpp_2::llama_backend::LlamaBackend;
@@ -16,8 +17,9 @@ use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
-use ultron_core::brain::{chatml, Brain, Engine, Gen, Msg, stopped, CHAT, INTERRUPTED, STOPPED, WAITING};
-use std::time::Instant;
+use ultron_core::brain::{chatml, Brain, Engine, Gen, Msg, Note, stopped, CHAT, INTERRUPTED, STOPPED, WAITING};
+use std::time::{Duration, Instant};
+use ultron_core::calm;
 
 static BACKEND: OnceLock<Result<LlamaBackend, String>> = OnceLock::new();
 
@@ -68,6 +70,13 @@ pub struct Llama {
     /// on the graphics card: where that is written down (card.rs)
     card: Option<std::path::PathBuf>,
     on_card: bool,
+}
+
+/// What the model has read, taken out of its working memory: tens of megabytes at most, and put back in a moment.
+struct Read {
+    tokens: Vec<LlamaToken>,
+    main: SeqState,
+    helper: Option<SeqState>,
 }
 
 impl Drop for Llama {
@@ -212,11 +221,37 @@ impl Llama {
         self.read.clear();
     }
 
-    fn answer(&mut self, tokens: &[LlamaToken], gen: &Gen) -> anyhow::Result<String> {
-        if self.session.is_none() || self.lent != gen.threads {
+    fn take_out(&mut self) -> Option<Read> {
+        let all = LlamaStateSeqFlags::empty();
+        let (main, helper) = match self.session.as_mut()? {
+            _ if self.read.is_empty() => return None,
+            Session::Alone(c) => (c.state_seq_get(0, all).ok()?, None),
+            Session::Helped(h) => (h.target_context_mut().state_seq_get(0, all).ok()?, Some(h.draft_context_mut().state_seq_get(0, all).ok()?)),
+        };
+        Some(Read { tokens: std::mem::take(&mut self.read), main, helper })
+    }
+    fn put_back(&mut self, r: &Read) -> bool {
+        let done = match (self.session.as_mut(), &r.helper) {
+            (Some(Session::Alone(c)), None) => c.state_seq_set(&r.main, 0).is_ok(),
+            (Some(Session::Helped(h)), Some(side)) => h.target_context_mut().state_seq_set(&r.main, 0).is_ok() && h.draft_context_mut().state_seq_set(side, 0).is_ok(),
+            _ => false,
+        };
+        if done { self.read.clone_from(&r.tokens) } else { self.forget() }
+        done
+    }
+
+    /// Half the cores while the owner works in another program.
+    fn lent_now(&self, gen: &Gen) -> usize {
+        if gen.threads > 0 { gen.threads } else if calm::working() { calm::threads(self.threads) } else { 0 }
+    }
+
+    fn open(&mut self, lent: usize) -> anyhow::Result<()> {
+        if self.session.is_none() || self.lent != lent {
+            // (the number of threads can't be changed in a session: a new one, that needn't read everything again)
+            let read = self.take_out();
             self.session = None;
-            self.lent = gen.threads;
-            let (one, many) = if gen.threads > 0 { (gen.threads, gen.threads) } else { (self.threads, self.batch_threads) };
+            self.lent = lent;
+            let (one, many) = if lent > 0 { (lent, lent) } else { (self.threads, self.batch_threads) };
             let params = LlamaContextParams::default()
                 .with_n_ctx(NonZeroU32::new(self.ctx))
                 // (when llama.cpp knows a card but this model isn't on it, nothing goes there)
@@ -228,7 +263,18 @@ impl Llama {
             let main = self.model.new_context(backend()?, params.clone()).context("no memory for the model")?;
             self.session = Some(self.with_helper(main, params)?);
             self.read.clear();
+            if let Some(r) = read { self.put_back(&r); }
         }
+        Ok(())
+    }
+
+    fn answer(&mut self, tokens: &[LlamaToken], gen: &Gen) -> anyhow::Result<String> {
+        self.open(self.lent_now(gen))?;
+        let on_card = self.on_card;
+        let rest = |since: Instant| if on_card {
+            let pause = calm::card_pause(since.elapsed(), gen.background);
+            if pause > Duration::ZERO { std::thread::sleep(pause) }
+        };
         let model = self.model;
         let session = self.session.as_mut().expect("just made");
         let vocab = model.vocab();
@@ -244,7 +290,7 @@ impl Llama {
         // study gives way to the owner's questions: it reads in small bites and looks up after each
         let gives_way = || if gen.background && WAITING.load(Ordering::SeqCst) > 0 { bail!(INTERRUPTED) } else if stopped() { bail!(STOPPED) } else { Ok(()) };
         // (512: what llama.cpp reads at once anyway, so looking up in between costs nothing)
-        let bite = if gen.background { 64 } else { 512 };
+        let bite = if gen.background { 64 } else if on_card && calm::working() { 128 } else { 512 };
         let mut last = 0;
         for (b, part) in new.chunks(bite).enumerate() {
             gives_way()?;
@@ -253,8 +299,11 @@ impl Llama {
             for (i, tok) in part.iter().enumerate() {
                 batch.add(*tok, (keep + b * bite + i) as i32, &[0], b * bite + i + 1 == new.len())?;
             }
+            let since = Instant::now();
             session.ctx().decode(&mut batch).context("the model couldn't read the question")?;
             if let Session::Helped(h) = session { h.process(&batch)? }
+            if on_card { session.ctx().synchronize() }
+            rest(since);
             self.read.extend_from_slice(part);
         }
 
@@ -297,6 +346,7 @@ impl Llama {
             for (i, t) in [tok].iter().chain(&guess).enumerate() {
                 batch.add(*t, (self.read.len() + i) as i32, &[0], true)?;
             }
+            let since = Instant::now();
             session.ctx().decode(&mut batch).context("the model stopped mid-sentence")?;
             if let Session::Helped(h) = session { h.process(&batch)? }
             self.read.push(tok);
@@ -324,6 +374,7 @@ impl Llama {
                     h.target_context_mut().clear_kv_cache_seq(Some(0), Some(self.read.len() as u32), None)?;
                 }
             }
+            rest(since);
         }
         Ok(String::from_utf8_lossy(&out).trim().to_string())
     }
@@ -347,6 +398,13 @@ impl Engine for Llama {
 
     fn warm(&mut self, messages: &[Msg]) {
         let _ = self.chat(messages, &Gen { max_tokens: 0, ..CHAT });
+    }
+
+    fn note(&mut self) -> Option<Note> {
+        self.take_out().map(|r| Box::new(r) as Note)
+    }
+    fn remind(&mut self, note: Note) -> bool {
+        note.downcast::<Read>().is_ok_and(|r| self.open(self.lent_now(&CHAT)).is_ok() && self.put_back(&r))
     }
 }
 

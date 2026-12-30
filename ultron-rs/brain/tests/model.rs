@@ -248,3 +248,47 @@ fn stops_when_asked() {
     let owner = Answering::start();
     assert!(!engine.chat(&ask("Say hi."), &Gen { max_tokens: 20, ..CHAT }).expect("the next answer").is_empty() && !owner.cut());
 }
+
+/// Asleep, he gives the memory back; awake again, he goes on where he was, without reading everything again.
+#[test]
+fn sleeps_and_remembers() {
+    let Some(path) = model() else { return };
+    let memory = || std::fs::read_to_string("/proc/self/statm").ok().and_then(|s| s.split(' ').nth(1)?.parse::<f64>().ok()).unwrap_or(0.0) * 4096.0 / 1e9;
+    let sure = Gen { max_tokens: 40, temperature: 0.01, ..CHAT };
+    let ask = |engine: &mut Box<dyn ultron_core::brain::Engine>, m: &[Msg]| { let t = Instant::now(); (engine.chat(m, &sure).unwrap(), t.elapsed().as_secs_f32()) };
+    let messages = Brain::messages("Why is the sky blue?", "en", &[], &[], &chrono::Local::now());
+    let mut engine = ultron_brain::load(&path, 4, 2048).unwrap();
+    let t = Instant::now();
+    engine.warm(&messages);
+    let read = t.elapsed().as_secs_f32();
+    let (first, _) = ask(&mut engine, &messages);
+    let full = memory();
+    let note = engine.note().expect("nothing kept");
+    drop(engine);
+    let empty = memory();
+    let t = Instant::now();
+    let mut engine = ultron_brain::load(&path, 4, 2048).unwrap();
+    let loaded = t.elapsed().as_secs_f32();
+    let t = Instant::now();
+    assert!(engine.remind(note), "the note wasn't taken");
+    let reminded = t.elapsed().as_secs_f32();
+    let t = Instant::now();
+    engine.warm(&messages);
+    let again = t.elapsed().as_secs_f32();
+    let (second, _) = ask(&mut engine, &messages);
+    println!("[sleep] {full:.2} GB awake, {empty:.2} asleep; loads in {loaded:.1}s; reads in {read:.1}s the first time, {:.2}s after the sleep", reminded + again);
+    println!("[sleep] before: {first:?}\n[sleep] after:  {second:?}");
+    assert!(reminded + again < read * 0.6, "everything was read again");
+    assert_eq!(first, second);
+    // the owner works in another program: half the cores, and what was read stays read
+    ultron_core::calm::set_working(true);
+    let t = Instant::now();
+    engine.warm(&messages);
+    let half = t.elapsed().as_secs_f32();
+    let (_, there) = ask(&mut engine, &messages);
+    ultron_core::calm::set_working(false);
+    engine.warm(&messages);
+    let (_, here) = ask(&mut engine, &messages);
+    println!("[calm] changing to half the cores: {half:.2}s; 40 words in {there:.1}s with half, {here:.1}s with all");
+    assert!(half < read * 0.6);
+}

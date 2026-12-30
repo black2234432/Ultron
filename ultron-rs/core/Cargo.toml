@@ -50,7 +50,9 @@ tempfile = "3.27.0"
 windows-sys = { version = "0.101.0", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation",
     "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Shutdown", "Win32_Graphics_Gdi",
     # never a silent failure (failsafe.rs)
-    "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
+    "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Threading",
+    # which programs Windows knows as games (games.rs)
+    "Win32_System_Registry"] }
 # the speakers' volume (Core Audio is COM) and screenshots saved as PNG
 windows = { version = "0.62.2", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_MediaFoundation", "Win32_System_Com",
     "Win32_System_Com_StructuredStorage", "Win32_System_Variant",
@@ -58,6 +60,10 @@ windows = { version = "0.62.2", features = ["Win32_Graphics_Dxgi", "Win32_Graphi
     "Win32_UI_Accessibility", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_Ole",
     # learning: how long since the last key or click, and staying awake while studying
     "Win32_System_SystemInformation", "Win32_System_Power"] }
+
+# the graphics card's temperature (calm.rs), from its driver's own library
+[target."cfg(not(target_os = \"macos\"))".dependencies]
+libloading = "0.8"
 
 [target."cfg(unix)".dependencies]
 libc = "0.2"

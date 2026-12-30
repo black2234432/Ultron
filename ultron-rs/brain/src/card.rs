@@ -65,6 +65,7 @@ fn try_apart(model: &Path, threads: usize, ctx: u32) -> Option<(f64, f64)> {
     let out = model.with_extension("trying");
     let _ = std::fs::remove_file(&out);
     let mut child = std::process::Command::new(std::env::current_exe().ok()?).env_remove("GGML_DISABLE_VULKAN").arg("--try-card").arg(model).arg(threads.to_string()).arg(ctx.to_string()).spawn().ok()?;
+    ultron_core::platform::helper(child.id());
     let start = Instant::now();
     let done = loop {
         match child.try_wait() {

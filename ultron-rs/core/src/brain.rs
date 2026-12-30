@@ -14,6 +14,7 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 pub const SYSTEM_PROMPT: &str = r#"You are ULTRON, the private AI assistant of your owner. You run entirely on the owner's laptop in Morocco (Rabat / Salé).
 Personality: a calm, loyal, highly competent butler. Formal, precise, with a touch of dry wit. Never rude, never servile.
@@ -141,7 +142,13 @@ pub trait Engine: Send {
     fn chat(&mut self, messages: &[Msg], gen: &Gen) -> anyhow::Result<String>;
     /// Reads these messages ahead of time, writing nothing, so the first real question starts sooner.
     fn warm(&mut self, _messages: &[Msg]) {}
+    /// Before it leaves the memory: what it has already read, a small piece, so that it needn't read it again (`remind`).
+    fn note(&mut self) -> Option<Note> { None }
+    /// false: this note can't be used.
+    fn remind(&mut self, _note: Note) -> bool { false }
 }
+/// What an engine keeps of itself while it sleeps.
+pub type Note = Box<dyn std::any::Any + Send>;
 
 /// Loads the model file: (path, threads, context size) -> engine.
 pub type Loader = Box<dyn FnOnce(&Path, usize, u32) -> anyhow::Result<Box<dyn Engine>> + Send>;
@@ -155,7 +162,13 @@ pub struct Brain {
     download: Mutex<Option<u64>>,
     threads: usize,
     ctx: u32,
-    status: Mutex<(&'static str, Option<String>)>, // not_installed | idle | loading | ready | error, and the error
+    status: Mutex<(&'static str, Option<String>)>, // not_installed | idle | loading | ready | asleep | error, and the error
+    /// when it was last needed, how long it takes to load, and what it had read when it fell asleep
+    used: Mutex<Instant>,
+    slow: Mutex<Duration>,
+    note: Mutex<Option<Note>>,
+    /// somebody wakes it up right now (`rouse`)
+    rousing: Mutex<()>,
     loader: Mutex<Option<Loader>>,
     /// loads it again after a rest
     waker: Mutex<Option<Waker>>,
@@ -200,6 +213,7 @@ impl Brain {
         Arc::new(Self {
             path: Mutex::new(path), download: Mutex::new(None), threads: threads.unwrap_or((cpus / 2).max(2)), ctx,
             status: Mutex::new((status, None)), loader: Mutex::new(None), waker: Mutex::new(None), engine: Mutex::new(None),
+            used: Mutex::new(Instant::now()), slow: Default::default(), note: Default::default(), rousing: Default::default(),
             clouds: Mutex::new(None), last: Mutex::new(String::new()), local_only: AtomicBool::new(false), pick: Mutex::new(String::new()), effort: AtomicUsize::new(USUAL), helper: Mutex::new(None), helped: Mutex::new(None), held: Default::default(),
         })
     }
@@ -223,7 +237,7 @@ impl Brain {
     }
     /// Can a question be answered at home now, here or on a linked PC?
     pub fn usable(&self) -> bool {
-        self.status() == "ready" || self.helper().is_some()
+        self.can() || self.helper().is_some()
     }
     /// Another PC answers these messages. None: there is none, or it couldn't.
     fn away(&self, messages: &[Msg], gen: &Gen) -> Option<String> {
@@ -234,7 +248,7 @@ impl Brain {
     /// The brain of this PC works for another one of the owner's (home.rs). It gives way to a question asked here when
     /// `gen.background` says so. Err: it can't now.
     pub fn lend(&self, messages: &[Msg], gen: &Gen, coder: Option<&Path>) -> Result<String, String> {
-        if self.status() != "ready" || WAITING.load(Ordering::SeqCst) > 0 {
+        if WAITING.load(Ordering::SeqCst) > 0 || !self.rouse() {
             return Err("busy".into());
         }
         let mut held = match coder { Some(_) => self.engine.lock(), None => self.usual() };
@@ -378,12 +392,54 @@ impl Brain {
         }
         let mut engine = self.engine.lock(); // an answer is finished first
         let mut st = self.status.lock();
-        if st.0 != "ready" {
+        if st.0 != "ready" && st.0 != "asleep" {
             return false;
         }
         *st = ("loading", None);
+        if self.held.lock().0 == self.path() {
+            if let Some(n) = engine.as_mut().and_then(|e| e.note()) { *self.note.lock() = Some(n) }
+        }
         *engine = None;
         true
+    }
+    /// Awake, or asleep and there within seconds.
+    pub fn can(&self) -> bool {
+        matches!(self.status(), "ready" | "asleep")
+    }
+    /// Nobody has needed it for this long: it gives the memory (and the graphics card) back, and `rouse` brings it back.
+    /// One that needs long to load, from an old hard disk, stays longer. false: not now.
+    pub fn doze(&self, after: Duration) -> bool {
+        if self.waker.lock().is_none() || WAITING.load(Ordering::SeqCst) > 0 { return false }
+        let Some(mut engine) = self.engine.try_lock() else { return false }; // in the middle of an answer
+        if self.used.lock().elapsed() < after.max(*self.slow.lock() * 90) { return false }
+        let mut st = self.status.lock();
+        if st.0 != "ready" { return false }
+        *st = ("asleep", None);
+        drop(st);
+        let usual = self.held.lock().0 == self.path();
+        *self.note.lock() = engine.as_mut().filter(|_| usual).and_then(|e| e.note());
+        *engine = None;
+        println!("[brain] asleep: nobody needed it");
+        true
+    }
+    /// Wakes it up if it dozes, and waits for it. Is it awake?
+    pub fn rouse(&self) -> bool {
+        let _one = self.rousing.lock();
+        {
+            let mut st = self.status.lock();
+            if st.0 != "asleep" { return st.0 == "ready" }
+            *st = ("loading", None);
+        }
+        self.wake();
+        self.status() == "ready"
+    }
+    /// The same, without waiting: the owner is about to ask something.
+    pub fn rouse_soon(self: &Arc<Self>) {
+        *self.used.lock() = Instant::now();
+        if self.status() == "asleep" && self.next_source() == LOCAL {
+            let me = self.clone();
+            std::thread::Builder::new().name("brain-load".into()).spawn(move || me.rouse()).ok();
+        }
     }
     /// Another brain, now: an answer is finished first, and the old brain leaves the memory before the new one comes.
     pub fn switch(&self, path: PathBuf) {
@@ -394,6 +450,7 @@ impl Brain {
                 return;
             }
             *self.path.lock() = path.clone();
+            *self.note.lock() = None;
             if st.0 == "loading" {
                 return; // still waking up, or resting for the sculptor: `load` sees the new path
             }
@@ -428,12 +485,15 @@ impl Brain {
                 *held = Some(engine);
                 *self.held.lock() = (path.clone(), self.ctx);
                 *self.status.lock() = ("ready", None);
+                *self.used.lock() = Instant::now();
+                *self.slow.lock() = t0.elapsed();
                 println!("[brain] model loaded in {:.1}s", t0.elapsed().as_secs_f32());
                 // the instructions are the same for every question: read them now (a question asked meanwhile waits
                 // for this, then only its own words are read)
                 let t1 = std::time::Instant::now();
+                let note = self.note.lock().take();
                 if let Some(e) = held.as_mut() {
-                    e.warm(&Self::messages("", "en", &[], &[], &Local::now()));
+                    if !note.is_some_and(|n| e.remind(n)) { e.warm(&Self::messages("", "en", &[], &[], &Local::now())); }
                 }
                 println!("[brain] instructions read in {:.1}s", t1.elapsed().as_secs_f32());
             }
@@ -544,6 +604,7 @@ impl Brain {
 
     /// Why the brain on this PC can't answer yet (downloading, waking up, broken), or None if it can.
     fn local_unavailable(&self, lang: &str) -> Option<String> {
+        self.rouse();
         match self.status() {
             "not_installed" => Some(match *self.download.lock() {
                 Some(p) => if lang == "fr" {
@@ -574,6 +635,7 @@ impl Brain {
     /// The engine, with the usual brain in it: after the coding brain, it comes back first.
     fn usual(&self) -> MutexGuard<'_, Option<Box<dyn Engine>>> {
         let mut held = self.engine.lock();
+        *self.used.lock() = Instant::now();
         if held.is_some() && self.coding() {
             self.bring(&mut held, &self.path(), self.ctx);
         }
@@ -651,6 +713,7 @@ impl Brain {
         }
         *self.helped.lock() = None;
         let _waiting = Waiting::new();
+        *self.used.lock() = Instant::now();
         let mut held = match coder { Some(_) => self.engine.lock(), None => self.usual() };
         if let Some(path) = coder {
             let (now, room) = self.held.lock().clone();
@@ -779,7 +842,7 @@ impl Brain {
             *self.last.lock() = LOCAL.into();
             return Some(text.trim().to_string());
         }
-        if self.status() != "ready" {
+        if !self.rouse() {
             return None;
         }
         *self.last.lock() = LOCAL.into();
@@ -810,7 +873,7 @@ impl Brain {
             *self.last.lock() = LOCAL.into();
             return Some(text);
         }
-        if self.status() != "ready" {
+        if !self.rouse() {
             return None;
         }
         let _waiting = Waiting::new();
@@ -830,7 +893,7 @@ impl Brain {
                     *self.last.lock() = LOCAL.into();
                     return Some(text);
                 }
-                if self.status() != "ready" { return None }
+                if !self.rouse() { return None }
                 let got = {
                     let _waiting = Waiting::new();
                     self.usual().as_mut()?.chat(&some, &WORK)
@@ -897,6 +960,40 @@ mod tests {
             }
             Ok("fine".into())
         }
+    }
+
+    #[test]
+    fn dozes_and_wakes_for_a_question() {
+        /// Remembers what it was reading before it slept.
+        struct Sleeper(&'static str);
+        impl Engine for Sleeper {
+            fn chat(&mut self, _: &[Msg], _: &Gen) -> anyhow::Result<String> { Ok(self.0.into()) }
+            fn note(&mut self) -> Option<Note> { Some(Box::new("again")) }
+            fn remind(&mut self, n: Note) -> bool { n.downcast::<&'static str>().is_ok_and(|n| { self.0 = *n; true }) }
+        }
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("m.gguf");
+        std::fs::write(&file, "x").unwrap();
+        let b = Arc::new(Brain::new(file, Some(2), 2048));
+        assert!(!b.doze(Duration::ZERO)); // not awake yet
+        b.set_waker(|_, _, _| Ok(Box::new(Sleeper("first"))));
+        b.load(Box::new(|_, _, _| Ok(Box::new(Sleeper("first")))));
+        let says = || b.reply("hi", "en", &[], &[]).unwrap();
+        assert_eq!(says(), "first");
+        assert!(!b.doze(Duration::from_secs(60)) && b.status() == "ready"); // just used
+        *b.slow.lock() = Duration::ZERO;
+        assert!(b.doze(Duration::ZERO) && b.status() == "asleep" && b.can() && b.engine.lock().is_none());
+        assert_eq!((says().as_str(), b.status()), ("again", "ready")); // he answers, he doesn't say "one moment"
+        // two questions at once wake him once
+        *b.slow.lock() = Duration::ZERO;
+        assert!(b.doze(Duration::ZERO));
+        std::thread::scope(|s| { for _ in 0..4 { s.spawn(|| assert!(b.rouse())); } });
+        assert_eq!(b.status(), "ready");
+        // something bigger needs the memory while he sleeps: nobody wakes him until it is done
+        *b.slow.lock() = Duration::ZERO;
+        assert!(b.doze(Duration::ZERO) && b.rest() && b.status() == "loading" && !b.rouse());
+        b.wake();
+        assert_eq!(says(), "again");
     }
 
     #[test]

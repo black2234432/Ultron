@@ -171,7 +171,7 @@ impl Ultron {
         let sound = self.picture_sound(&want);
         let _desk = self.carver.desk.lock();
         let rested = Specs::detect().ram_gb < ROOM && self.brain.rest();
-        let (threads, stop) = (self.brain.threads(), &self.modeler.cancel);
+        let (threads, stop) = (crate::calm::threads(self.brain.threads()), &self.modeler.cancel);
         if let Err(e) = picture::prepare(&self.root, threads, stop).and_then(|_| if sound { sound::prepare(&self.root, threads, stop) } else { Ok(()) }) {
             self.sculpt_wake(rested);
             stopped()?;

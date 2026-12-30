@@ -296,12 +296,14 @@ fn render_footer(s: &Value) {
         Some(cpu) => format!("CPU {}% · RAM {}/{} GB", cpu.round() as i64, sys.str("ram_used"), sys.str("ram_total")),
         None => "CPU — · RAM —".into(),
     });
+    let _ = body().class_list().toggle_with_force("calm", sys.on("calm"));
     let b = s.at("brain");
     let status = b.str("status");
     let label = match status.as_str() {
         "ready" => b.str("model"),
         "loading" if s.at("home").on("away") => format!("{} thinks for this PC", s.at("home").str("away")),
         "loading" => "brain loading…".into(),
+        "asleep" => "brain resting · wakes when you ask".into(),
         "not_installed" => "brain not installed · run setup".into(),
         "error" => "brain error".into(),
         "idle" => "brain idle".into(),

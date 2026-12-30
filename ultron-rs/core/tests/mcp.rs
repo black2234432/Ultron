@@ -239,11 +239,45 @@ fn what_doesnt_start_says_why() {
     assert_eq!((far.offers(true).len(), far.offers(false).len(), m.offers(true).len()), (0, 2, 0));
 }
 
+/// A game starts: he says goodbye to every tool program, and to what they have started; and leaves.
+fn a_game_ends_every_tool_program() {
+    let k = kit();
+    k.add(&k.about());
+    let me = std::process::id().to_string();
+    // a tool program that doesn't listen to a goodbye, and has started another one
+    #[cfg(unix)]
+    let deaf = std::process::Command::new("sh").args(["-c", "sleep 300 & wait"]).spawn().unwrap();
+    #[cfg(windows)]
+    let deaf = std::process::Command::new("cmd").args(["/c", "ping -n 300 127.0.0.1 > nul"]).spawn().unwrap();
+    ultron_core::platform::helper(deaf.id());
+    let family = |root: &str| {
+        let mut sys = sysinfo::System::new().unwrap();
+        sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, sysinfo::ProcessRefreshKind::nothing().without_tasks());
+        let gone = |p: &sysinfo::Process| p.status() == sysinfo::ProcessStatus::Zombie;
+        sys.processes().values().filter(|p| !gone(p) && p.parent().is_some_and(|x| x.to_string() == root)).map(|p| p.pid().to_string()).collect::<Vec<_>>()
+    };
+    let t = Instant::now();
+    while family(&deaf.id().to_string()).is_empty() { assert!(t.elapsed() < Duration::from_secs(10)); std::thread::sleep(Duration::from_millis(20)) }
+    let below = family(&deaf.id().to_string());
+    assert!(!k.u.leave_for("Hades"), "nobody could close him");
+    let quit = Arc::new(Mutex::new(0));
+    let q = quit.clone();
+    k.u.set_quitter(Box::new(move || *q.lock() += 1));
+    assert!(k.u.leave_for("Hades"));
+    assert_eq!(*quit.lock(), 1);
+    let t = Instant::now();
+    while !family(&me).is_empty() { assert!(t.elapsed() < Duration::from_secs(5), "still there: {:?}", family(&me)); std::thread::sleep(Duration::from_millis(50)) }
+    let mut sys = sysinfo::System::new().unwrap();
+    sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, sysinfo::ProcessRefreshKind::nothing().without_tasks());
+    assert!(!below.iter().any(|b| sys.process(b.parse().unwrap()).is_some_and(|p| p.status() != sysinfo::ProcessStatus::Zombie)), "what it had started is still there");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "box") { return be_a_box(&args[1]) }
     let all: [(&str, fn()); 5] = [("an_online_ai_uses_a_tool_after_a_yes", an_online_ai_uses_a_tool_after_a_yes), ("a_tool_that_changes_asks_again", a_tool_that_changes_asks_again),
         ("the_brain_on_this_pc_keeps_it_here", the_brain_on_this_pc_keeps_it_here), ("an_address_and_its_key", an_address_and_its_key), ("what_doesnt_start_says_why", what_doesnt_start_says_why)];
+    let game = "a_game_ends_every_tool_program"; // alone, after the others: it closes the programs of all of them
     if args.iter().any(|a| a == "--list") { return all.iter().for_each(|t| println!("{}: test", t.0)) }
     let wanted = args.iter().find(|a| !a.starts_with('-'));
     let run: Vec<_> = all.into_iter().filter(|t| wanted.is_none_or(|w| t.0.contains(w.as_str()))).map(|(n, f)| (n, std::thread::spawn(f))).collect();
@@ -251,6 +285,11 @@ fn main() {
     for (n, h) in run {
         let good = h.join().is_ok();
         println!("test {n} ... {}", if good { "ok" } else { "FAILED" });
+        if good { ok += 1 } else { bad += 1 }
+    }
+    if wanted.is_none_or(|w| game.contains(w.as_str())) {
+        let good = std::thread::spawn(a_game_ends_every_tool_program).join().is_ok();
+        println!("test {game} ... {}", if good { "ok" } else { "FAILED" });
         if good { ok += 1 } else { bad += 1 }
     }
     println!("\ntest result: {}. {ok} passed; {bad} failed", if bad == 0 { "ok" } else { "FAILED" });

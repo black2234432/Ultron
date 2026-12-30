@@ -49,6 +49,8 @@ mod faceguard;
 mod modeler;
 #[path = "coding.rs"]
 pub mod coding;
+#[path = "games.rs"]
+pub mod games;
 #[path = "gemma.rs"]
 pub mod gemma;
 #[path = "carver.rs"]
@@ -204,6 +206,9 @@ pub struct Ultron {
     home: home::Home,
     /// Face ID (faceguard.rs, faceid.rs)
     face: faceguard::FaceGuard,
+    games: games::Games,
+    /// when `calm_tick` last looked
+    calmed: Mutex<f64>,
 }
 
 fn arg_str(args: &[Value], i: usize) -> String {
@@ -237,7 +242,7 @@ impl Ultron {
         let defaults: Map<String, Value> = json!({
             "speak": settings.bool("ui.speak_replies", true), "sounds": true, "briefing": true,
             "phone_briefing": false, "brief_time": "07:30", "use_pc": false, "face_again": "5", "camera": "", "faceid": false,
-            "home_on": false, "home_sync": true, "home_think": true, "home_lend": "off",
+            "home_on": false, "home_sync": true, "home_think": true, "home_lend": "off", "game_close": true, "calm": true,
             "local_only": true, "chat_ai": "auto", "effort": 1, "gemma": auto && specs::recommend(&specs).model.key == specs::GEMMA, "coder": true, "library": false, "watch": true, "study_on": false, "study_time": "02:00", "study_minutes": 60, "study_web": true, "lock_on_start": settings.bool("security.lock_on_start", false),
         }).as_object().unwrap().clone();
         let prefs = Prefs::new(root.join("data").join("prefs.json"), defaults);
@@ -326,7 +331,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
-            show: Arc::new(crate::show::Show::new(root)), show_after: AtomicBool::new(false), mcp: Arc::new(crate::mcp::Mcp::new(root)), tool_talk: Mutex::new(None), opening: opening::Opening::new(root), hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), saying: AtomicUsize::new(0), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root), face: faceguard::FaceGuard::new(root),
+            show: Arc::new(crate::show::Show::new(root)), show_after: AtomicBool::new(false), mcp: Arc::new(crate::mcp::Mcp::new(root)), tool_talk: Mutex::new(None), opening: opening::Opening::new(root), hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), saying: AtomicUsize::new(0), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root), face: faceguard::FaceGuard::new(root), games: Default::default(), calmed: Mutex::new(0.0),
         }}))
     }
 
@@ -354,13 +359,39 @@ impl Ultron {
             std::thread::sleep(std::time::Duration::from_secs(2));
             me.check_due();
             me.learn_tick();
+            me.calm_tick();
         }).ok();
+        crate::calm::set_on(self.prefs.get_bool("calm"));
+        self.back_from_game();
+        let me = self.clone();
+        std::thread::Builder::new().name("games".into()).spawn(move || me.watch_games()).ok();
         if self.store.messages_after(0, 1).is_empty() {
             let hello = briefing::salute("en", &Local::now()).trim_end_matches('.').to_string();
             self.store.add_message("ultron", &format!("{hello}. Ultron is online. Type below or press Ctrl+Space."), "system", None, "en");
         }
         self.switch_autostart();
         self.start_setup();
+    }
+
+    /// Every 4 seconds: is the owner working in another program, how warm is the graphics card, is the brain still needed?
+    fn calm_tick(&self) {
+        {
+            let mut last = self.calmed.lock();
+            if now() - *last < 3.9 { return }
+            *last = now();
+        }
+        if !self.prefs.get_bool("calm") { return }
+        self.look_who_works();
+        crate::calm::feel_card();
+        // an AI on the internet answers first: the one on this PC is only there for when it can't
+        let minutes = if self.brain.next_source() == crate::cloud::LOCAL { 10 } else { 3 };
+        if !self.teacher.studying() { self.brain.doze(std::time::Duration::from_secs(minutes * 60)); }
+    }
+    fn look_who_works(&self) {
+        if !crate::calm::on() { return }
+        let front = crate::platform::front_app().map(|f| f.0);
+        let yes = front.is_some() && crate::calm::busy_elsewhere(front.as_deref(), crate::platform::idle_seconds());
+        crate::calm::set_working(yes);
     }
 
     // ------------------------------------------------------------------ R6: ultron.exe sets itself up
@@ -483,6 +514,9 @@ impl Ultron {
 
     pub fn set_mode(&self, mode: &str) {
         let before = std::mem::replace(&mut self.live.lock().mode, mode.into());
+        if mode == "full" && before != "full" {
+            self.brain.rouse_soon();
+        }
         if before == "full" && mode != "full" {
             self.face_closed();
         }
@@ -769,7 +803,7 @@ impl Ultron {
                     sys.refresh_cpu_usage();
                     sys.refresh_memory();
                     let gb = |b: u64| (b as f64 / 1024f64.powi(3) * 10.0).round() / 10.0;
-                    json!({"cpu": sys.global_cpu_usage(), "ram_used": gb(sys.used_memory()), "ram_total": gb(sys.total_memory())})
+                    json!({"calm": crate::calm::working(), "cpu": sys.global_cpu_usage(), "ram_used": gb(sys.used_memory()), "ram_total": gb(sys.total_memory())})
                 }
                 None => json!({}),
             }
@@ -828,7 +862,7 @@ impl Ultron {
         let mut list = self.brain.clouds().map(|c| c.status()).unwrap_or_else(|| json!([{"id": "local", "label": "This PC"}]));
         if let Some(a) = list.as_array_mut() {
             for v in a.iter_mut().filter(|v| v["id"] == "local") {
-                v["state"] = json!(match self.brain.status() { "ready" => "ready", "not_installed" => "not_installed",
+                v["state"] = json!(match self.brain.status() { "ready" | "asleep" => "ready", "not_installed" => "not_installed",
                                                               "error" => "error", _ => "loading" });
                 v["model"] = json!(self.brain.model_name());
             }
@@ -1419,6 +1453,11 @@ impl Ultron {
         if key == "chat_ai" {
             self.brain.set_pick(&self.prefs.get_str("chat_ai").unwrap_or_default());
         }
+        if key == "calm" {
+            let on = self.prefs.get_bool("calm");
+            crate::calm::set_on(on);
+            if !on { self.brain.rouse_soon(); }
+        }
         if key == "effort" {
             self.brain.set_effort(self.prefs.get("effort").as_u64().unwrap_or(1) as usize);
         }
@@ -1600,6 +1639,7 @@ impl Ultron {
             return;
         }
         self.wake_busy.store(true, Ordering::SeqCst);
+        self.brain.rouse_soon();
         self.wake(w);
         self.wake_busy.store(false, Ordering::SeqCst);
     }
@@ -1666,6 +1706,7 @@ impl Ultron {
             return err("locked");
         }
         self.voice.stop();
+        self.brain.rouse_soon();
         self.listener.start()
     }
 
@@ -1787,7 +1828,7 @@ pub fn open_with_os(target: &str) {
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     let (verb, file) = (wide("open"), wide(target));
     // SAFETY: both strings are NUL-terminated UTF-16 and outlive the call; the other pointers may be null.
-    let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
+    let r = crate::calm::as_usual(|| unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) });
     if (r as isize) <= 32 {
         eprintln!("[open] {target}: Windows error {}", r as isize);
     }
@@ -2049,6 +2090,7 @@ impl Context for Ultron {
                 self.store.log("pc", &format!("Closed {display}"));
                 json!({"ok": true, "name": display})
             }
+            "game" | "not_game" => self.game_said(target.unwrap_or(""), cmd == "game"),
             _ => err("unknown"),
         }
     }

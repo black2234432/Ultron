@@ -768,6 +768,15 @@ fn main() {
                     let _ = if hide { w.hide() } else { w.show() };
                 }
             }));
+            // a game starts: he leaves, at once, whatever is still running in him
+            let handle = app.handle().clone();
+            core.set_quitter(Box::new(move || {
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    failsafe::vanish();
+                });
+                handle.exit(0);
+            }));
             // the training window: the system's own dialog to choose files or a folder
             {
                 let handle = app.handle().clone();

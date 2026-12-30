@@ -312,6 +312,13 @@ impl Mcp {
         old.into_iter().for_each(|l| self.hang_up(l));
     }
 
+    /// He closes: a goodbye to every tool program (platform::end_helpers makes sure).
+    pub fn close_all(&self) {
+        let mut lines: Vec<Line> = vec![];
+        for l in self.live.lock().values_mut() { l.turn += 1; l.busy = false; lines.extend(l.line.take()) }
+        lines.into_iter().for_each(|l| self.hang_up(l));
+    }
+
     fn line(&self, name: &str) -> Result<Line, String> {
         let _one = self.dialing.lock();
         let Some(s) = self.get(name).filter(|s| s.on) else {
@@ -436,6 +443,7 @@ async fn open(s: &Server, how: ClientLifecycleMode) -> Result<Opened, (String, b
         #[cfg(not(windows))]
         let _ = &mut c;
         let (child, err) = TokioChildProcess::builder(c).stderr(std::process::Stdio::piped()).spawn().map_err(|e| (e.to_string(), false))?;
+        child.id().into_iter().for_each(crate::platform::helper);
         // what it complains about says why it didn't start. Read to the end, or it would stop when the pipe is full
         let said = Arc::new(Mutex::new(Vec::<u8>::new()));
         if let Some(mut err) = err {

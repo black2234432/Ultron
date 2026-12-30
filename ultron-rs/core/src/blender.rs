@@ -107,7 +107,7 @@ impl Link {
                 use std::os::windows::process::CommandExt;
                 c.creation_flags(0x0800_0000); // no console window
             }
-            *self.child.lock() = Some(c.spawn().map_err(|e| Fail::Said(e.to_string()))?);
+            *self.child.lock() = Some(crate::calm::as_usual(|| c.spawn()).map_err(|e| Fail::Said(e.to_string()))?);
         }
         let t = Instant::now();
         while !self.dir.join("alive.json").exists() {

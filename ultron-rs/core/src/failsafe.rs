@@ -292,6 +292,21 @@ pub fn end(identifier: &str, pid: u32) -> bool {
     unix::end(identifier, pid)
 }
 
+/// Ends this program now, whatever its threads and the drivers are doing.
+pub fn vanish() -> ! {
+    #[cfg(windows)]
+    // SAFETY: his own process
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
+    #[cfg(unix)]
+    // SAFETY: ends the process
+    unsafe { libc::_exit(0) }
+    #[allow(unreachable_code)]
+    std::process::exit(0)
+}
+
 /// Ultron is closing: end without the C++ libraries' tidying up (Mac and Linux; Windows stops the other threads first by itself).
 pub fn leave_quietly() {
     #[cfg(unix)]

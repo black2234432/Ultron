@@ -276,7 +276,7 @@ impl Ultron {
     }
 
     fn sculpt_make(&self, maker: &Maker, mut want: Want, mut old: Option<studio::Work>, show: Option<String>, another: bool, picture: &Path) -> anyhow::Result<Made> {
-        let (dir, threads, stop, st) = (sculptor::dir(&self.root), self.brain.threads(), &self.modeler.cancel, &self.carver.studio);
+        let (dir, threads, stop, st) = (sculptor::dir(&self.root), crate::calm::threads(self.brain.threads()), &self.modeler.cancel, &self.carver.studio);
         let artist = self.carver.artist.lock().clone();
         if let (Some(a), Some(x), None) = (&artist, show, &old) {
             self.sculpt_look();
@@ -331,7 +331,7 @@ impl Ultron {
     pub(super) fn sculpt_look(&self) {
         let (Some(a), st) = (self.carver.artist.lock().clone(), &self.carver.studio) else { return };
         for id in st.unseen() {
-            match a.see(&sculptor::dir(&self.root), &st.picture(id), &st.small(id), self.brain.threads()) {
+            match a.see(&sculptor::dir(&self.root), &st.picture(id), &st.small(id), crate::calm::threads(self.brain.threads())) {
                 Ok(v) => st.seen(id, &v),
                 Err(e) => { println!("[studio] picture {id}: {e:#}"); st.seen(id, &[]) }
             }
@@ -371,7 +371,7 @@ impl Ultron {
             let made = std::thread::scope(|s| {
                 // "Stop training" stops the painter too
                 s.spawn(|| while !watch.load(Ordering::SeqCst) { if stop() { pause.0.store(true, Ordering::SeqCst) } std::thread::sleep(Duration::from_millis(50)) });
-                let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| artist.draw(&sculptor::dir(&self.root), &words, &tries, &st.desk(), self.brain.threads(), pause)));
+                let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| artist.draw(&sculptor::dir(&self.root), &words, &tries, &st.desk(), crate::calm::threads(self.brain.threads()), pause)));
                 watch.store(true, Ordering::SeqCst);
                 made.unwrap_or_else(|_| Err(anyhow::anyhow!("it stopped by itself")))
             });

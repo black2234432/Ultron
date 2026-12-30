@@ -277,7 +277,7 @@ pub fn route(raw: &str, ctx: &dyn Context) -> R {
     let lang = detect_lang(&text);
     let low = text.to_lowercase();
     type H = fn(&str, &str, &'static str, &dyn Context) -> R;
-    const HANDLERS: [H; 21] = [stop, pc, lock, show, volume, media, timer, reminder, objective, remember, briefing,
+    const HANDLERS: [H; 22] = [stop, game, pc, lock, show, volume, media, timer, reminder, objective, remember, briefing,
                                calendar, phone, weather, youtube, music, results, search, live, close, open];
     HANDLERS.iter().find_map(|h| h(&text, &low, lang, ctx))
 }
@@ -292,6 +292,23 @@ fn stop(_: &str, low: &str, lang: &'static str, ctx: &dyn Context) -> R {
     }
     ctx.stop_speaking();
     Some(RouteResult::new(t(lang, "Of course, sir.", "Bien, monsieur."), lang).act("voice stopped").quiet())
+}
+
+// games.rs: he closes when a game starts; the owner says what is one
+rx!(GAME_RE, r"(?i)^(.{1,40}?)(?:\s+(is not|isn'?t|isn’t|is|n'est pas|n’est pas|est)|((?:'|’)est(?: pas)?))\s+(?:a|un)\s+(?:video ?game|game|jeu(?: vid[ée]o)?)[\s.!]*$");
+rx!(GAME_C, r"(?i)[\s,]+c[ea]?$");
+fn game(text: &str, _: &str, lang: &'static str, ctx: &dyn Context) -> R {
+    let m = GAME_RE.captures(text)?;
+    let whole = sub(&GAME_C, &m[1], ""); // "Paint, c'est un jeu"
+    let how = m.get(2).or(m.get(3))?.as_str().to_lowercase();
+    let (name, yes) = (strip(&whole, " \"“”«»"), !(how.contains("n't") || how.contains("n’t") || how.contains("not") || how.contains("pas") || how == "isnt"));
+    // "what is a game", "chess and go is a game": not about a program
+    if words(name) > 5 || name.to_lowercase().split(' ').next().is_some_and(|w| ["what", "which", "who", "why", "how", "life", "qu", "que", "quel", "quelle", "qui", "tell", "explain"].contains(&w)) { return None }
+    let res = ctx.pc_command(if yes { "game" } else { "not_game" }, Some(name));
+    if !ok(&res) { return None }
+    let name = res.get("name").map(val).unwrap_or_default();
+    Some(RouteResult::new(if yes { ts(lang, format!("Noted, sir. When {name} starts, I close and leave it the whole PC."), format!("C'est noté, monsieur. Quand {name} démarre, je me ferme et lui laisse tout le PC.")) }
+        else { ts(lang, format!("Noted, sir. I stay when {name} starts."), format!("C'est noté, monsieur. Je reste quand {name} démarre.")) }, lang).act("games"))
 }
 
 rx!(LOCK_RE, r"^(lock|lock (?:yourself|the dashboard|up)|verrouille(?:-toi)?|verrouiller)\b");
