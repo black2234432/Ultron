@@ -310,6 +310,7 @@ An older `models\gemma-4-E2B-it-Q4_K_M.gguf` (3.1 GB) isn't used any more: you c
 - After the game everything comes back by itself, the graphics card too.
 - **If the other PC goes off during the game**, Ultron closes after about 45 seconds, as if there had never been one (with *Close for games* off, he stays, tiny).
 - One answer is written by one PC. Cutting it in two over Wi-Fi would make it slower.
+- In my test (a pretend game of 60 pictures a second, two halves of one computer as the two PCs, the 3 GB brain): the game fell to 36 pictures a second while the same PC wrote an answer, and stayed at 60 while the other one did. On the gaming side Ultron went from 3.4 GB of memory to 0.13.
 - An old PC thinks slowly: that is the price for a game that stays smooth. What you say and ask goes to it encrypted, over your home network only, and isn't saved there.
 
 **You work in another program** (coding, a browser, Blender): Ultron goes easy on the PC. *Settings → Go easy on this PC*, on by default:
