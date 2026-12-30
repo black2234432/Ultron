@@ -1005,19 +1005,21 @@ mod tests {
         b.set_waker(|_, _, _| Ok(Box::new(Sleeper("first"))));
         b.load(Box::new(|_, _, _| Ok(Box::new(Sleeper("first")))));
         let says = || b.reply("hi", "en", &[], &[]).unwrap();
+        // (WAITING is one for the whole program: a question in another test keeps him awake for a moment)
+        let sleeps = || (0..1000).any(|_| b.doze(Duration::ZERO) || { std::thread::sleep(Duration::from_millis(5)); false });
         assert_eq!(says(), "first");
         assert!(!b.doze(Duration::from_secs(60)) && b.status() == "ready"); // just used
         *b.slow.lock() = Duration::ZERO;
-        assert!(b.doze(Duration::ZERO) && b.status() == "asleep" && b.can() && b.engine.lock().is_none());
+        assert!(sleeps() && b.status() == "asleep" && b.can() && b.engine.lock().is_none());
         assert_eq!((says().as_str(), b.status()), ("again", "ready")); // he answers, he doesn't say "one moment"
         // two questions at once wake him once
         *b.slow.lock() = Duration::ZERO;
-        assert!(b.doze(Duration::ZERO));
+        assert!(sleeps());
         std::thread::scope(|s| { for _ in 0..4 { s.spawn(|| assert!(b.rouse())); } });
         assert_eq!(b.status(), "ready");
         // something bigger needs the memory while he sleeps: nobody wakes him until it is done
         *b.slow.lock() = Duration::ZERO;
-        assert!(b.doze(Duration::ZERO) && b.rest() && b.status() == "loading" && !b.rouse());
+        assert!(sleeps() && b.rest() && b.status() == "loading" && !b.rouse());
         b.wake();
         assert_eq!(says(), "again");
     }
