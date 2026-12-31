@@ -424,7 +424,8 @@ mod tests {
     use super::*;
     #[test]
     fn louder_and_softer() {
-        let x: Vec<f32> = (0..2000).map(|i| (i as f32 * 0.07).sin() * 0.8).collect();
+        // like speech: loud for a moment, quieter most of the time
+        let x: Vec<f32> = (0..20000).map(|i| (i as f32 * 0.07).sin() * 0.8 * (-((i % 4000) as f32) / 900.0).exp()).collect();
         let loud = |v: &[f32]| (v.iter().map(|a| a * a).sum::<f32>() / v.len() as f32).sqrt();
         assert_eq!(at_loudness(x.clone(), 1.0), x);
         let (soft, up) = (at_loudness(x.clone(), 0.55), at_loudness(x.clone(), 1.6));

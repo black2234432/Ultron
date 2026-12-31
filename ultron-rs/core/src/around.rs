@@ -65,11 +65,11 @@ pub fn loudness(noise: Option<f32>, usual: Option<f32>, hour: u32) -> f32 {
 pub fn zoom(w: f64, h: f64) -> f64 {
     if w < 1.0 || h < 1.0 { return 1.0 }
     // (upright, the columns go under the conversation: style.css)
-    let (least, best) = if h > w { ((760.0, 1100.0), (1080.0, 1500.0)) } else { ((1280.0, 700.0), (1920.0, 1080.0)) };
+    let (least, best) = if h > w { ((860.0, 1380.0), (1080.0, 1500.0)) } else { ((1280.0, 700.0), (1920.0, 1080.0)) };
     let fit = (w / least.0).min(h / least.1);
     let grow = (w / best.0).min(h / best.1) * 0.9;
     let z = if fit < 1.0 { fit.max(0.55) } else if grow > 1.1 { grow.min(3.0).min(fit) } else { 1.0 };
-    (z * 100.0).round() / 100.0
+    (z * 100.0 + 1e-6).floor() / 100.0 // (down: it has to fit)
 }
 
 impl Ultron {

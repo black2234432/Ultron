@@ -952,11 +952,13 @@ body.face-ok #lockFace { display: flex; }
 
 /* ---------- an upright screen: the conversation on top, the cards beside each other under it ---------- */
 @media (orientation: portrait) and (min-width: 600px) {
-  #dash { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1.05fr) minmax(0, 1fr) auto; }
+  #dash { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, .92fr) minmax(0, 1fr) auto; }
   header.top, footer.bottom { grid-column: 1 / 3; }
   .col.center { grid-column: 1 / 3; grid-row: 2; }
   .col.left { grid-column: 1; grid-row: 3; }
   .col.right { grid-column: 2; grid-row: 3; }
   footer.bottom { grid-row: 4; }
   .orb { --s: clamp(150px, 15vh, 340px); }
+  #cardReminders { min-height: 84px; }
+  #cardComms .list { max-height: 44px; }
 }
