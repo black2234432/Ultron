@@ -146,13 +146,18 @@ pub fn keep_awake(on: bool) {
     if on { *held = std::process::Command::new("/usr/bin/caffeinate").args(["-i", "-w", &std::process::id().to_string()]).spawn().ok(); }
 }
 
-/// On battery with less than 40 % left.
-pub fn battery_low() -> bool {
-    answer_of("/usr/bin/pmset", &["-g", "batt"]).is_some_and(|t| low(&t))
+/// The laptop's battery. None: there is none.
+pub fn power() -> Option<crate::ultron::around::Power> {
+    battery(&answer_of("/usr/bin/pmset", &["-g", "batt"])?)
 }
-fn low(said: &str) -> bool {
-    let percent = said.find('%').and_then(|i| said[..i].rsplit(|c: char| !c.is_ascii_digit()).next()?.parse::<u32>().ok());
-    said.contains("'Battery Power'") && percent.is_some_and(|p| p < 40)
+fn battery(said: &str) -> Option<crate::ultron::around::Power> {
+    let percent = said[..said.find('%')?].rsplit(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
+    Some(crate::ultron::around::Power { plugged: !said.contains("'Battery Power'"), percent })
+}
+
+/// Is there a way out of this Mac at all?
+pub fn network() -> bool {
+    ["-inet", "-inet6"].iter().any(|k| answer_of("/sbin/route", &["-n", "get", k, "default"]).is_some_and(|t| t.contains("interface:")))
 }
 
 // ------------------------------------------------------------------------------------------------- opening things
@@ -185,10 +190,10 @@ mod tests {
     use super::*;
     #[test]
     fn the_battery() {
-        assert!(low("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1234567)\t34%; discharging; 2:10 remaining present: true"));
-        assert!(!low("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1234567)\t84%; discharging; 2:10 remaining present: true"));
-        assert!(!low("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1234567)\t12%; charging; 2:10 remaining present: true"));
-        assert!(!low("Now drawing from 'AC Power'\n"));
+        let of = |t: &str| battery(t).map(|p| (p.plugged, p.percent));
+        assert_eq!(of("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1234567)\t34%; discharging; 2:10 remaining present: true"), Some((false, 34)));
+        assert_eq!(of("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1234567)\t12%; charging; 2:10 remaining present: true"), Some((true, 12)));
+        assert_eq!(of("Now drawing from 'AC Power'\n"), None); // a Mac mini
     }
     #[test]
     fn the_apps_folder() {

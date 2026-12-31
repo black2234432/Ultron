@@ -545,10 +545,29 @@ pub fn keep_awake(on: bool) {
     unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
 }
 
-/// On battery with less than 40 % left.
-pub fn battery_low() -> bool {
+/// The laptop's battery. None: there is none.
+pub fn power() -> Option<crate::ultron::around::Power> {
     use windows::Win32::System::Power::*;
     let mut s = SYSTEM_POWER_STATUS::default();
     // SAFETY: fills one struct.
-    unsafe { GetSystemPowerStatus(&mut s) }.is_ok() && s.ACLineStatus == 0 && s.BatteryLifePercent < 40
+    unsafe { GetSystemPowerStatus(&mut s) }.ok()?;
+    // (flag 128: no battery; 255: Windows doesn't know)
+    if s.BatteryFlag & 128 != 0 || s.BatteryLifePercent > 100 { return None }
+    Some(crate::ultron::around::Power { plugged: s.ACLineStatus != 0, percent: s.BatteryLifePercent as u32 })
+}
+
+/// Is there a way out of this PC at all? Windows knows it; nothing is sent. When it doesn't say: yes.
+pub fn network() -> bool {
+    use windows::Win32::Networking::NetworkListManager::{INetworkListManager, NetworkListManager, NLM_CONNECTIVITY_DISCONNECTED};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED};
+    // (a thread of its own: COM belongs to a thread, and others may use it differently)
+    std::thread::spawn(|| {
+        // SAFETY: COM is started and ended on this thread, and the manager is let go before.
+        unsafe {
+            let started = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+            let said = CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL).and_then(|m| m.GetConnectivity());
+            if started { CoUninitialize() }
+            said.map_or(true, |c| c != NLM_CONNECTIVITY_DISCONNECTED)
+        }
+    }).join().unwrap_or(true)
 }

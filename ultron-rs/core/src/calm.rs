@@ -10,6 +10,8 @@ static ON: AtomicBool = AtomicBool::new(true);
 static WORKING: AtomicBool = AtomicBool::new(false);
 /// The owner plays on this PC, and Ultron shares his work with another one: the threads he may still use here (0: no game).
 static GAME: AtomicUsize = AtomicUsize::new(0);
+/// A laptop on its battery (around.rs).
+static SAVING: AtomicBool = AtomicBool::new(false);
 /// The graphics card's temperature in °C (0: unknown).
 static HEAT: AtomicU64 = AtomicU64::new(0);
 /// Something was just computed on the card.
@@ -30,6 +32,12 @@ pub fn on() -> bool {
 }
 pub fn working() -> bool {
     WORKING.load(Ordering::Relaxed)
+}
+pub fn set_saving(yes: bool) {
+    SAVING.store(yes, Ordering::Relaxed);
+}
+pub fn saving() -> bool {
+    SAVING.load(Ordering::Relaxed)
 }
 /// Called again and again: programs started meanwhile change the priority.
 pub fn set_working(yes: bool) {
@@ -64,7 +72,7 @@ pub fn busy_elsewhere(front: Option<&str>, idle: f64) -> bool {
 /// The processor threads he takes now, out of the `usual` ones.
 pub fn threads(usual: usize) -> usize {
     match GAME.load(Ordering::Relaxed) {
-        0 if working() => (usual / 2).max(1),
+        0 if working() || saving() => (usual / 2).max(1),
         0 => usual,
         n => n.min(usual).max(1),
     }
@@ -239,6 +247,10 @@ mod tests {
         assert_eq!((threads(4), card_pause(s, true)), (4, Duration::ZERO));
         set_working(true);
         assert!(!working());
+        // on the battery: half the processor, whether he goes easy on the PC or not
+        set_saving(true);
+        assert_eq!((threads(4), threads(1)), (2, 1));
+        set_saving(false);
         set_on(true);
         set_heat(0);
         // a game: what he is given, whatever else is going on, and everything again afterwards

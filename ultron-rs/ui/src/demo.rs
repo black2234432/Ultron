@@ -135,7 +135,7 @@ impl Demo {
             ai: (false, false, false),
             prefs: json!({"speak": true, "sounds": true, "briefing": true, "phone_briefing": true, "brief_time": "07:30",
                           "lock_on_start": false, "face_again": "5", "camera": "", "autostart": true, "use_pc": false,
-                          "local_only": true, "gemma": true, "coder": true, "library": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true, "home_on": param("home").is_some(), "home_sync": true, "home_think": true, "home_lend": "little", "game_close": true, "game_share": true, "calm": true}),
+                          "local_only": true, "gemma": true, "coder": true, "library": true, "watch": true, "study_on": true, "study_time": "02:00", "study_minutes": 120, "study_web": true, "home_on": param("home").is_some(), "home_sync": true, "home_think": true, "home_lend": "little", "game_close": true, "game_share": true, "calm": true, "adapt": true}),
             skins: vec![no_skin()],
             made: json!({"models": 3, "photos": 1, "liked": 1, "drawn": 15, "works": [
                 {"id": 4, "name": "IMG_2031", "liked": 0, "photo": true, "look": "", "small": ""}, {"id": 3, "name": "<i>castle</i>", "liked": 0, "photo": false, "look": "sculpture", "small": ""},
@@ -257,7 +257,7 @@ impl Demo {
             "lock_reason": if self.locked { json!(Self::reason()) } else { Value::Null },
             "voice_unlock": self.locked && param("faceid").is_none() && Self::reason() != "strikes",
             "strikes": 0, "max_strikes": 3,
-            "system": {"cpu": 41, "ram_used": 5.6, "ram_total": 7.9}, "speak": param("speak").as_deref() == Some("1"),
+            "system": {"around": if param("around").is_some() { json!({"battery": 17, "low": true, "tight": true, "offline": true}) } else { json!({}) }, "cpu": 41, "ram_used": 5.6, "ram_total": 7.9}, "speak": param("speak").as_deref() == Some("1"),
             "music": if self.sp { json!({"connected": true, "playing": self.playing, "track": "Instant Crush", "artist": "Daft Punk, Julian Casablancas",
                                          "device": "LAPTOP-ULTRON", "art": "", "duration": 337000, "progress": progress}) }
                      else { json!({"connected": false}) },

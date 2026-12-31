@@ -292,7 +292,7 @@ impl Ultron {
     pub fn set_small(&self, f: Small) {
         *self.games.small.lock() = Some(f);
     }
-    pub(super) fn playing(&self) -> bool {
+    pub fn playing(&self) -> bool {
         self.games.play.lock().is_some()
     }
     /// May the brain of this PC answer by itself now?

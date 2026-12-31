@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use ultron_core::{failsafe, platform, Ultron};
@@ -193,6 +193,9 @@ fn place(app: &AppHandle, mode: &str) -> bool {
             let _ = w.set_max_size(Some(s));
         }
     };
+    // any screen: the whole dashboard fits on a small one and stays readable on a huge one
+    let zoom = if mode == "full" { ultron_core::ultron::around::zoom(size.width as f64 / scale, size.height as f64 / scale) } else { 1.0 };
+    let _ = w.set_zoom(zoom);
     if mode == "full" {
         let _ = w.set_always_on_top(false);
         let _ = w.set_position(pos);
@@ -206,6 +209,30 @@ fn place(app: &AppHandle, mode: &str) -> bool {
         let _ = w.set_always_on_top(true);
     }
     true
+}
+
+/// The screen he is on, as `place` sees it.
+fn screen(app: &AppHandle) -> Option<(i32, i32, u32, u32, u64)> {
+    let m = window(app)?.current_monitor().ok()??;
+    Some((m.position().x, m.position().y, m.size().width, m.size().height, (m.scale_factor() * 100.0) as u64))
+}
+/// Another screen is plugged in, the resolution changes, a tablet is turned: he takes its size. Looked at every 3 seconds.
+fn follow_the_screen(app: &AppHandle, core: Arc<Ultron>) {
+    let app = app.clone();
+    let before = Arc::new(Mutex::new(None));
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let (a, core, before) = (app.clone(), core.clone(), before.clone());
+        let look = move || {
+            let now = screen(&a);
+            let mut last = before.lock().unwrap_or_else(|e| e.into_inner());
+            // (behind a game he stays where he is)
+            if now.is_none() || *last == now || core.playing() { return }
+            if last.is_some() { place(&a, &core.mode()); }
+            *last = now;
+        };
+        if app.run_on_main_thread(look).is_err() { return }
+    });
 }
 
 /// Closing the window (Alt+F4, the taskbar's "Close window"): the full dashboard shrinks to the small bar at the
@@ -847,6 +874,7 @@ fn main() {
             if let Some(w) = window(app.handle()) {
                 w.show()?;
             }
+            if !checking { follow_the_screen(app.handle(), core.clone()); }
             if checking {
                 let file = root.join("data").join("window-check.txt");
                 let _ = std::fs::write(&file, "");

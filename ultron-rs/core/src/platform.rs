@@ -13,11 +13,16 @@ pub const PROGRAM: &str = if cfg!(windows) { "ultron.exe" } else if cfg!(target_
 pub const COMMAND: &str = if cfg!(windows) { "ultron.exe" } else if cfg!(target_os = "macos") { "/Applications/Ultron.app/Contents/MacOS/ultron" } else { "ultron" };
 
 #[cfg(windows)]
-pub use crate::hands_win::{battery_low, front_app, idle_seconds, keep_awake};
+pub use crate::hands_win::{front_app, idle_seconds, keep_awake, network, power};
 #[cfg(target_os = "linux")]
-pub use crate::linux::{battery_low, front_app, idle_seconds, keep_awake};
+pub use crate::linux::{front_app, idle_seconds, keep_awake, network, power};
 #[cfg(target_os = "macos")]
-pub use crate::mac::{battery_low, front_app, idle_seconds, keep_awake};
+pub use crate::mac::{front_app, idle_seconds, keep_awake, network, power};
+
+/// On battery with less than 40 % left.
+pub fn battery_low() -> bool {
+    power().is_some_and(|p| !p.plugged && p.percent < 40)
+}
 
 pub fn home() -> PathBuf {
     std::env::var_os("USERPROFILE").filter(|_| cfg!(windows)).or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))

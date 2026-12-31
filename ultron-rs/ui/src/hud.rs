@@ -47,13 +47,15 @@ pub fn body_state() -> &'static str {
 }
 
 /// Frames per second: 24, or `window.ULTRON_FPS` when set. While the owner works in another program: 8, unless he speaks.
-/// During a game: 2, and 8 when he speaks.
+/// During a game: 2, and 8 when he speaks. On the battery: 12, and 8 when it is nearly empty.
 pub fn fps() -> f64 {
     let full = get_global("ULTRON_FPS").as_f64().filter(|f| *f > 0.0).unwrap_or(24.0);
     match (body_has("game"), body_has("speaking") || body_has("listening")) {
         (true, false) => full / 12.0,
         (true, true) => full / 3.0,
-        (false, false) if body_has("calm") => full / 3.0,
+        (false, false) if body_has("calm") || body_has("lowbat") => full / 3.0,
+        // on the battery
+        (false, false) if body_has("saving") => full / 2.0,
         _ => full,
     }
 }

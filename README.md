@@ -320,6 +320,18 @@ An older `models\gemma-4-E2B-it-Q4_K_M.gguf` (3.1 GB) isn't used any more: you c
 - The dashboard draws 8 pictures a second instead of 24. Training waits.
 - **The brain sleeps after 10 minutes without a question** (3 when an online AI answers first) and gives its memory back: 4 GB in my test with Gemma. It wakes when you say "Ultron", open the dashboard or ask something, and remembers what it had read, so only loading the file takes time: 2 seconds in my test, longer from a hard disk (then it also sleeps later).
 
+**He adapts to what is around him.** *Settings → Adapt to what’s around*, on by default. He looks every 20 seconds, asks only Windows (or macOS, Linux), and everything comes back by itself. The bottom bar says what he is adapting to.
+
+| Around him | What he does |
+|---|---|
+| The laptop is on its battery | half of the processor for his brain, 12 pictures a second instead of 24 |
+| The battery is at 20 % or less | he tells you once, 8 pictures a second, and his brain sleeps after 3 minutes without a question |
+| Less than 0.7 GB of memory is free | his brain sleeps after 1 minute without a question, until 1.4 GB is free again |
+| No Wi-Fi and no cable | the online AIs aren't tried: the brain of this PC wakes up and answers at once. When the network is back, so are they |
+| A loud room | he speaks louder. He compares the noise between your words with the days before, so he first has to hear you a few times. Only that number is kept, on this PC |
+| From 22:00 to 7:00 | he speaks more softly, unless the room is loud |
+| Any screen | the whole dashboard fits from about 700x400 points up to 4K and beyond, and an upright screen has its own layout. Another monitor or resolution: he takes its size in about 3 seconds. (This one is always on) |
+
 ## Coding
 
 Ask in your own words, by voice, typing or phone: "Write a Rust function that...", "Corrige ce code : ...", "make me a web page with...". Then go on: "make it faster", "ajoute des commentaires", "continue".

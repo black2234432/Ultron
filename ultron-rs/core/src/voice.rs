@@ -218,6 +218,12 @@ pub trait Player: Send + Sync {
 /// (voice files by language) -> the voice engine and the speakers.
 pub type Loader = Box<dyn FnOnce(&BTreeMap<String, PathBuf>) -> anyhow::Result<(Box<dyn Tts>, Arc<dyn Player>)> + Send>;
 
+/// Softer, or louder without ever going over the top (the loudest parts are pressed together).
+pub fn at_loudness(mut x: Vec<f32>, how: f32) -> Vec<f32> {
+    if how < 1.0 { for v in &mut x { *v *= how } } else if how > 1.0 { for v in &mut x { *v = (*v * how * 1.3).tanh() * 0.97 } }
+    x
+}
+
 // ----------------------------------------------------------------------------- Voice
 
 struct Jobs {
@@ -237,6 +243,8 @@ pub struct Voice {
     generation: AtomicU64,
     synth_active: AtomicBool,
     player: OnceLock<Arc<dyn Player>>,
+    /// how loud, for the room he is in (around.rs); 1: as set
+    loudness: Mutex<f32>,
 }
 
 impl Voice {
@@ -259,6 +267,7 @@ impl Voice {
             generation: AtomicU64::new(0),
             synth_active: AtomicBool::new(false),
             player: OnceLock::new(),
+            loudness: Mutex::new(1.0),
         })
     }
 
@@ -343,12 +352,13 @@ impl Voice {
             };
             if gen == self.generation.load(Ordering::SeqCst) {
                 let s = self.settings_for(&lang);
+                let how = *self.loudness.lock();
                 let length_scale = (1.0 / s.speed.max(0.5)) * s.pitch;
                 let mut out = |audio: Vec<f32>, sr: u32| {
                     if gen != self.generation.load(Ordering::SeqCst) {
                         return false;
                     }
-                    player.push(ultronize(&audio, sr, &s));
+                    player.push(at_loudness(ultronize(&audio, sr, &s), how));
                     true
                 };
                 if let Err(e) = tts.synth(&clean_text(&text, &lang), &lang, length_scale, &mut out) {
@@ -362,6 +372,10 @@ impl Voice {
     /// The settings for one language's voice.
     pub fn settings_for(&self, lang: &str) -> Settings {
         if lang == "fr" { self.french } else { self.settings }
+    }
+
+    pub fn set_loudness(&self, how: f32) {
+        *self.loudness.lock() = how;
     }
 
     pub fn speaking(&self) -> bool {
@@ -402,5 +416,19 @@ impl Voice {
             .map(|(k, p)| (k.clone(), json!(p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())))
             .collect();
         json!({"status": status, "error": error, "voices": voices})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn louder_and_softer() {
+        let x: Vec<f32> = (0..2000).map(|i| (i as f32 * 0.07).sin() * 0.8).collect();
+        let loud = |v: &[f32]| (v.iter().map(|a| a * a).sum::<f32>() / v.len() as f32).sqrt();
+        assert_eq!(at_loudness(x.clone(), 1.0), x);
+        let (soft, up) = (at_loudness(x.clone(), 0.55), at_loudness(x.clone(), 1.6));
+        assert!((loud(&soft) / loud(&x) - 0.55).abs() < 0.01);
+        assert!(loud(&up) > loud(&x) * 1.3 && up.iter().all(|a| a.abs() < 0.98));
     }
 }

@@ -422,6 +422,10 @@ impl Brain {
     pub fn doze_now(&self, seconds: u64) -> bool {
         self.doze_after(Duration::from_secs(seconds))
     }
+    /// The same, but not so soon that a slow disk would load it again and again.
+    pub fn doze_soon(&self, seconds: u64) -> bool {
+        self.doze_after(Duration::from_secs(seconds).max(*self.slow.lock() * 20))
+    }
     fn doze_after(&self, after: Duration) -> bool {
         if self.waker.lock().is_none() || WAITING.load(Ordering::SeqCst) > 0 { return false }
         let Some(mut engine) = self.engine.try_lock() else { return false }; // in the middle of an answer

@@ -243,7 +243,7 @@ impl Llama {
 
     /// Half the cores while the owner works in another program, and only a few during a game.
     fn lent_now(&self, gen: &Gen) -> usize {
-        if gen.threads > 0 { gen.threads } else if calm::working() || calm::game() { calm::threads(self.threads) } else { 0 }
+        if gen.threads > 0 { gen.threads } else if calm::working() || calm::saving() || calm::game() { calm::threads(self.threads) } else { 0 }
     }
 
     fn open(&mut self, lent: usize) -> anyhow::Result<()> {

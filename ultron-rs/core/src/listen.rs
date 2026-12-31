@@ -156,6 +156,13 @@ pub fn speech_span(r: &[f32]) -> Option<(usize, usize)> {
     best
 }
 
+/// How loud a room is by itself: its quietest moments in a recording of a second or more.
+pub fn room_noise(audio: &[f32]) -> Option<f32> {
+    let mut r: Vec<f32> = audio.chunks_exact(FRAME).map(voice_rms).collect();
+    r.sort_by(f32::total_cmp);
+    (r.len() >= 33).then(|| r[r.len() / 10])
+}
+
 /// Only the speech of a recording (0.2 s before it, 0.15 s after it), as loud as Ultron's models like it.
 pub fn only_speech(audio: &[f32]) -> Vec<f32> {
     let r: Vec<f32> = audio.chunks(FRAME).map(voice_rms).collect();
@@ -251,6 +258,8 @@ pub struct Listener {
     loader: Mutex<Option<TranscriberLoader>>,
     /// another PC that listens for this one; None: this one does
     away: Mutex<Option<Away>>,
+    /// how loud the room was between the words, the last time
+    noise: Mutex<Option<f32>>,
     stop: Mutex<Arc<AtomicBool>>,
     cancel: Mutex<Arc<AtomicBool>>,
 }
@@ -269,6 +278,7 @@ impl Listener {
             mic: Mutex::new(None),
             loader: Mutex::new(None),
             away: Mutex::new(None),
+            noise: Mutex::new(None),
             stop: Mutex::new(Arc::new(AtomicBool::new(false))),
             cancel: Mutex::new(Arc::new(AtomicBool::new(false))),
         })
@@ -286,6 +296,10 @@ impl Listener {
 
     pub fn set_away(&self, f: Away) {
         *self.away.lock() = Some(f);
+    }
+    /// The room's own noise when he last listened. Only once.
+    pub fn take_noise(&self) -> Option<f32> {
+        self.noise.lock().take()
     }
     /// Understood on another PC if there is one for it now, else here.
     fn understand(&self, t: &Arc<dyn Transcriber>, audio: &[f32]) -> anyhow::Result<(String, String)> {
@@ -445,6 +459,7 @@ impl Listener {
         if frames.len() >= SR * 2 && frames.iter().all(|x| x.abs() < 0.00003) || frames.is_empty() && !asked {
             return self.finish(seq, json!({"text": "", "lang": null, "reason": "no_sound"}));
         }
+        *self.noise.lock() = room_noise(&frames);
         if reason == Some(End::NoSpeech) || !ep.started {
             return self.finish(seq, json!({"text": "", "lang": null, "reason": "no_speech"}));
         }
@@ -470,5 +485,20 @@ impl Listener {
             }
             Err(e) => self.finish(seq, json!({"text": "", "lang": null, "reason": "error", "error": e.to_string()})),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_room_between_the_words() {
+        let hum = |n: usize, a: f32| (0..n).map(|i| if i % 2 == 0 { a } else { -a }).collect::<Vec<f32>>();
+        // two seconds of a room, one of a voice
+        let mut a = hum(SR * 2, 0.01);
+        a.extend(hum(SR, 0.3));
+        let n = room_noise(&a).unwrap();
+        assert!((n - room_noise(&hum(SR * 2, 0.01)).unwrap()).abs() < 0.0001 && n > 0.0, "{n}");
+        assert_eq!(room_noise(&hum(SR / 2, 0.01)), None);
     }
 }

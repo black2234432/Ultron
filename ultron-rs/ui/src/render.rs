@@ -292,6 +292,16 @@ pub fn ai_label(id: &str) -> String {
 
 fn render_footer(s: &Value) {
     let sys = s.at("system");
+    let round = sys.at("around");
+    let battery = round.opt_num("battery");
+    let mut now: Vec<String> = vec![];
+    if round.on("offline") { now.push("no network".into()) }
+    if let Some(p) = battery { now.push(format!("battery {}%", p as i64)) }
+    if round.on("tight") { now.push("little memory".into()) }
+    set_text("#ftAround", &now.join(" · "));
+    let _ = el("#ftAround").toggle_attribute_with_force("hidden", now.is_empty());
+    let _ = body().class_list().toggle_with_force("saving", battery.is_some());
+    let _ = body().class_list().toggle_with_force("lowbat", round.on("low"));
     set_text("#ftSys", &match sys.opt_num("cpu") {
         Some(cpu) => format!("CPU {}% · RAM {}/{} GB", cpu.round() as i64, sys.str("ram_used"), sys.str("ram_total")),
         None => "CPU — · RAM —".into(),

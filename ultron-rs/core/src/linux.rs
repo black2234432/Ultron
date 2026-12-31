@@ -250,13 +250,27 @@ pub fn keep_awake(on: bool) {
     };
 }
 
-/// On battery with less than 40 % left.
-pub fn battery_low() -> bool {
-    std::fs::read_dir("/sys/class/power_supply").into_iter().flatten().flatten().any(|d| {
+/// The laptop's battery. None: there is none.
+pub fn power() -> Option<crate::ultron::around::Power> {
+    std::fs::read_dir("/sys/class/power_supply").into_iter().flatten().flatten().find_map(|d| {
         let read = |f: &str| std::fs::read_to_string(d.path().join(f)).unwrap_or_default().trim().to_string();
         // (a wireless mouse has a battery too: its scope is "Device")
-        read("type") == "Battery" && read("scope") != "Device" && read("status") == "Discharging" && read("capacity").parse::<u32>().is_ok_and(|c| c < 40)
+        if read("type") != "Battery" || read("scope") == "Device" { return None }
+        Some(crate::ultron::around::Power { plugged: read("status") != "Discharging", percent: read("capacity").parse().ok()? })
     })
+}
+
+/// Is there a way out of this PC at all?
+pub fn network() -> bool {
+    let read = |f: &str| std::fs::read_to_string(f);
+    // (a system that doesn't show its routes: rather believe that there is one)
+    let (Ok(four), six) = (read("/proc/net/route"), read("/proc/net/ipv6_route").unwrap_or_default()) else { return true };
+    routes(&four, &six)
+}
+/// A route to everywhere, that isn't the PC itself ("lo").
+fn routes(four: &str, six: &str) -> bool {
+    four.lines().skip(1).any(|l| { let mut w = l.split_whitespace(); w.next() != Some("lo") && w.next() == Some("00000000") })
+        || six.lines().any(|l| { let w: Vec<&str> = l.split_whitespace().collect(); w.len() > 9 && w[0].bytes().all(|b| b == b'0') && w[1] == "00" && w[9] != "lo" })
 }
 
 /// Graphics cards with memory of their own: (name, GB).
@@ -365,6 +379,15 @@ mod tests {
         assert_eq!(wpctl("Volume: 1.20 [MUTED]"), Some((1.2, true)));
         assert_eq!(pactl("Volume: front-left: 26214 /  40% / -23.87 dB,   front-right: 26214 /  40% / -23.87 dB"), Some(0.4));
         assert_eq!(pactl("Failure: no such sink"), None);
+    }
+    #[test]
+    fn a_way_out() {
+        let head = "Iface\tDestination\tGateway\tFlags\n";
+        assert!(routes(&format!("{head}wlan0\t00000000\t0100A8C0\t0003\n"), ""));
+        assert!(!routes(&format!("{head}docker0\t000011AC\t00000000\t0001\n"), ""));
+        let six = |to: &str, by: &str| format!("{to} 00 {to} 00 {to} ffffffff 00000001 00000000 00200200 {by}\n");
+        let all = "0".repeat(32);
+        assert!(routes(head, &six(&all, "wlan0")) && !routes(head, &six(&all, "lo")));
     }
     #[test]
     fn an_app_of_the_menu() {

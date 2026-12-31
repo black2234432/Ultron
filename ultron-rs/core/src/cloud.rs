@@ -339,6 +339,8 @@ struct Health {
 }
 
 pub struct Clouds {
+    /// this PC has no network at all: nobody there is asked, so nobody waits (around.rs)
+    away: std::sync::atomic::AtomicBool,
     order: Vec<String>,
     clouds: Vec<Arc<dyn Cloud>>,
     limits: HashMap<String, u64>,
@@ -425,7 +427,7 @@ impl Clouds {
                 health.insert(c.id().into(), h);
             }
         }
-        Arc::new(Self { order, clouds, limits, keys_file, usage_file, keys: Mutex::new(keys), health: Mutex::new(health),
+        Arc::new(Self { away: Default::default(), order, clouds, limits, keys_file, usage_file, keys: Mutex::new(keys), health: Mutex::new(health),
                         notice: Mutex::new(None) })
     }
 
@@ -494,9 +496,17 @@ impl Clouds {
         let _ = std::fs::write(&self.usage_file, serde_json::to_string_pretty(&Value::Object(out)).unwrap_or_default());
     }
 
+    /// Is there a network? When it is back, those that couldn't be reached are asked again at once.
+    pub fn set_network(&self, yes: bool) {
+        if self.away.swap(!yes, std::sync::atomic::Ordering::Relaxed) && yes {
+            for s in self.health.lock().values_mut().filter(|s| s.why == Some("offline")) { (s.why, s.until) = (None, 0.0) }
+        }
+    }
+
     /// Can this AI be asked right now? Err = why not.
     fn usable(&self, id: &str) -> Result<String, &'static str> {
         let key = self.key(id).ok_or("no_key")?;
+        if self.away.load(std::sync::atomic::Ordering::Relaxed) { return Err("offline") }
         let mut h = self.health.lock();
         let s = h.entry(id.into()).or_default();
         if s.month != this_month() {
