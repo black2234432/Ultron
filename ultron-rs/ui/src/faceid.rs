@@ -176,7 +176,7 @@ pub fn render(s: &Value) {
     let on = f.on("on");
     let chip = el("#chipFace");
     let txt = if !f.on("ready") { "Face ID · loading" } else if on && f.on("learned") { "Face ID · on" } else { "Face ID · set up" };
-    set_html("#chipFace", &format!("<i class=\"dot {}\"></i>{txt}", if on { "" } else { "dim" }));
+    crate::render::put_html(&chip, &format!("<i class=\"dot {}\"></i>{txt}", if on { "" } else { "dim" }));
     toggle(&chip, "setup", !on && f.on("ready"));
     body_toggle("face-ok", s.on("locked") && on && f.on("ready") && !f.on("pin_only"));
 }

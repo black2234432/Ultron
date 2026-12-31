@@ -154,7 +154,13 @@ pub fn start() {
         }
     });
     interval(1000, || spawn(tick()));
-    interval(120, crate::render::animate_waves);
+    let (mut last, mut bars) = (0.0, vec![]);
+    crate::hud::every_frame(move |now| {
+        let new = crate::hud::due(now, last, 120.0);
+        if new { last = now }
+        // (in the small bar they needn't be as smooth)
+        if new || mode() == "full" { crate::render::animate_waves(&mut bars, new) }
+    });
     crate::hud::start();
     crate::crystal::start();
     crate::face::start();

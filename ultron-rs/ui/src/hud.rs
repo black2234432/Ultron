@@ -48,12 +48,15 @@ pub fn body_state() -> &'static str {
 
 /// Frames per second: 24, or `window.ULTRON_FPS` when set. While the owner works in another program: 8, unless he speaks.
 /// During a game: 2, and 8 when he speaks. On the battery: 12, and 8 when it is nearly empty.
+/// Behind the lock screen: 8.
 pub fn fps() -> f64 {
     let full = get_global("ULTRON_FPS").as_f64().filter(|f| *f > 0.0).unwrap_or(24.0);
     match (body_has("game"), body_has("speaking") || body_has("listening")) {
         (true, false) => full / 12.0,
         (true, true) => full / 3.0,
         (false, false) if body_has("calm") || body_has("lowbat") => full / 3.0,
+        // behind the lock screen
+        (false, false) if body_has("locked") && body_has("mode-full") => full / 3.0,
         // on the battery
         (false, false) if body_has("saving") => full / 2.0,
         _ => full,
@@ -76,20 +79,66 @@ pub fn still() -> bool {
     win().match_media("(prefers-reduced-motion: reduce)").ok().flatten().is_some_and(|m| m.matches())
 }
 
-/// Call `f(now)` on every animation frame, for as long as it returns true.
-pub fn every_frame(mut f: impl FnMut(f64) + 'static) {
-    type Frame = Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>>;
-    let cb: Frame = Rc::new(RefCell::new(None));
-    let me = cb.clone();
-    *cb.borrow_mut() = Some(Closure::new(move |now: f64| {
-        f(now);
-        if let Some(c) = me.borrow().as_ref() {
-            let _ = win().request_animation_frame(c.as_ref().unchecked_ref());
+/// Is the next picture due? (The screen shows pictures at its own moments, so a little early counts too.)
+pub fn due(now: f64, last: f64, step: f64) -> bool {
+    now - last >= step - (step * 0.4).min(20.0)
+}
+
+type Frames = Vec<Box<dyn FnMut(f64)>>;
+thread_local! {
+    static FRAMES: RefCell<Frames> = const { RefCell::new(vec![]) };
+}
+
+/// Call `f(now)` for every picture, `fps()` times a second and at least 8. Everything that moves is drawn at the same
+/// moments: each picture makes the whole glass window be put together again, however little changed.
+pub fn every_frame(f: impl FnMut(f64) + 'static) {
+    let first = FRAMES.with_borrow_mut(|all| { all.push(Box::new(f)); all.len() == 1 });
+    if first { next_frame(0.0) }
+}
+
+/// Asks the browser for the picture that is due at `at`, and only shortly before: until then it can rest.
+fn next_frame(at: f64) {
+    let ask = move || {
+        let draw = Closure::once_into_js(move |now: f64| {
+            FRAMES.with_borrow_mut(|all| all.iter_mut().for_each(|f| f(now)));
+            let step = 1000.0 / fps().max(8.0);
+            // counting from when it was due, not drawn, really gives 24
+            next_frame(if now - at > step { now + step } else { at + step });
+        });
+        let _ = win().request_animation_frame(draw.unchecked_ref());
+    };
+    let rest = at - perf_now() - 12.0;
+    if rest > 4.0 { timeout(rest as i32, ask); } else { ask() }
+}
+
+/// What drifts slowly behind the glass, and the record that turns while music plays: moved here instead of by the
+/// style sheet, which would do it 60 times a second.
+struct Drift {
+    blobs: Vec<web_sys::HtmlElement>,
+    art: Option<web_sys::HtmlElement>,
+    moved: f64,
+}
+
+/// For each blob: seconds there and back, where to (hundredths of the window's width and height), and how much larger.
+const DRIFTS: [(f64, f64, f64, f64); 3] = [(26.0, 4.0, 5.0, 0.1), (32.0, 6.0, -6.0, -0.1), (38.0, 4.0, 5.0, 0.1)];
+
+impl Drift {
+    fn new() -> Self {
+        let find = |s: &str| q(s).and_then(|e| e.dyn_into().ok());
+        Self { blobs: [".b1", ".b2", ".b3"].iter().filter_map(|s| find(s)).collect(), art: find(".np-art"), moved: -1e9 }
+    }
+    fn frame(&mut self, now: f64) {
+        if self.art.as_ref().is_some_and(|a| a.matches(".np.playing .has-art").unwrap_or(false)) {
+            let a = self.art.as_ref().map(|a| a.style());
+            let _ = a.map(|s| s.set_property("rotate", &format!("{:.1}deg", (now / 14_000.0 * 360.0) % 360.0)));
         }
-    }));
-    let first = cb.borrow();
-    if let Some(c) = first.as_ref() {
-        let _ = win().request_animation_frame(c.as_ref().unchecked_ref());
+        // four times a second is a point or less at a time; not at all while the PC is needed elsewhere
+        if now - self.moved < 240.0 || ["calm", "saving", "lowbat", "game"].iter().any(|c| body_has(c)) { return }
+        self.moved = now;
+        for (b, (secs, x, y, more)) in self.blobs.iter().zip(DRIFTS) {
+            let k = (1.0 - (now / 1000.0 / secs * TAU).cos()) / 2.0;
+            let _ = b.style().set_property("transform", &format!("translate({:.2}vw,{:.2}vh) scale({:.4})", x * k, y * k, 1.0 + more * k));
+        }
     }
 }
 
@@ -111,6 +160,7 @@ struct Hud {
     bars: [f64; 72],
     last_draw: f64,
     wait_until: f64,
+    drift: Drift,
 }
 
 impl Hud {
@@ -276,9 +326,10 @@ impl Hud {
             self.resize();
             self.opened = now;
         }
-        if now - self.last_draw >= 1000.0 / fps() - 2.0 {
+        if due(now, self.last_draw, 1000.0 / fps()) {
             self.last_draw = now;
             self.draw(now);
+            self.drift.frame(now);
             count_frame("__hudFrames");
         }
     }
@@ -295,7 +346,7 @@ pub fn start() {
     let Some(ctx) = canvas.get_context("2d").ok().flatten().and_then(|c| c.dyn_into::<Ctx>().ok()) else { return };
     let hud = Rc::new(RefCell::new(Hud {
         canvas: canvas.clone(), ctx, w: 0.0, h: 0.0, dpr: 1.0, last: 0.0, t: 0.0, opened: 0.0, was_hidden: true,
-        sweep: 0.0, spin_a: 0.0, spin_b: 0.0, level: 0.0, energy: 0.0, bars: [0.0; 72], last_draw: 0.0, wait_until: 0.0,
+        sweep: 0.0, spin_a: 0.0, spin_b: 0.0, level: 0.0, energy: 0.0, bars: [0.0; 72], last_draw: 0.0, wait_until: 0.0, drift: Drift::new(),
     }));
     let h = hud.clone();
     let on_resize = Closure::<dyn FnMut()>::new(move || {

@@ -354,6 +354,7 @@ impl Ultron {
         };
         crate::calm::set_game(mine);
         if awake { self.brain.doze_now(if room { 120 } else { 0 }); }
+        self.listener.doze(std::time::Duration::from_secs(if room { 120 } else { 0 }));
         lost && self.prefs.get_bool("game_close")
     }
     /// The game is over: everything as before.

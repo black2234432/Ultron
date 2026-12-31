@@ -106,6 +106,7 @@ impl Ultron {
         if !self.teacher.studying() {
             let little = look.power.is_some_and(|p| !p.plugged && p.percent <= LOW);
             if tight { self.brain.doze_soon(60); } else if little { self.brain.doze_soon(180); }
+            if tight || little { self.listener.doze(std::time::Duration::from_secs(120)); }
         }
     }
     /// The setting was turned off: as if nothing was around him.

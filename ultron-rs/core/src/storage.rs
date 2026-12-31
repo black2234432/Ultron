@@ -38,6 +38,8 @@ impl Storage {
             std::fs::create_dir_all(dir)?;
         }
         let db = Connection::open(path)?;
+        // (with the journal beside it, what he notes needn't wait for the disk; a crash or a power cut never breaks it)
+        db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
         db.execute_batch(SCHEMA)?;
         Ok(Self { db: Mutex::new(db) })
     }
@@ -111,6 +113,13 @@ impl Storage {
                                 vec![Sql::Integer(n)]);
         rows.reverse();
         rows
+    }
+    /// The conversation for the brain, the last message included: 5 to 10 messages before it. It begins at the same message for
+    /// a few questions, instead of one later each time, so what the brain has already read of it stays right.
+    /// `more`: messages still to come, for the conversation as the next question will find it.
+    pub fn dialogue(&self, more: i64) -> Vec<Value> {
+        let all = self.all("SELECT COUNT(*) AS n FROM messages WHERE source != 'system'", vec![]).first().and_then(|r| r["n"].as_i64()).unwrap_or(0);
+        self.recent_dialogue(all - ((all + more - 6).max(0) / 6) * 6)
     }
     pub fn last_reply(&self) -> Option<String> {
         self.all("SELECT text FROM messages WHERE role = 'ultron' ORDER BY id DESC LIMIT 1", vec![])
@@ -200,6 +209,28 @@ impl Storage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_conversation_begins_at_the_same_message_for_a_while() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Storage::open(&dir.path().join("ultron.db")).unwrap();
+        let mut first = vec![];
+        for n in 1..=40 {
+            s.add_message("user", &format!("question {n}"), "typed", None, "en");
+            let d = s.dialogue(0);
+            assert!(d.last().unwrap()["text"] == format!("question {n}") && d.len() <= 11 && (d.len() >= 6 || n < 4), "{n}: {}", d.len());
+            first.push(d[0]["text"].clone());
+            s.add_message("ultron", "answer", "typed", None, "en");
+            // what is read ahead is what the next question comes after
+            let ahead = s.dialogue(1);
+            s.add_message("user", "next", "typed", None, "en");
+            let next = s.dialogue(0);
+            assert_eq!(ahead[..], next[..next.len() - 1]);
+            s.db.lock().execute("DELETE FROM messages WHERE text = 'next'", []).unwrap();
+        }
+        first.dedup();
+        assert!(first.len() <= 14, "{first:?}"); // it moves every third question
+    }
     #[test]
     fn roundtrip() {
         let dir = tempfile::tempdir().unwrap();

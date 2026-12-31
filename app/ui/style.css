@@ -40,8 +40,6 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .glass {
   position: relative;
   background: var(--glass-fill);
-  backdrop-filter: blur(24px) saturate(170%);
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
   border-radius: var(--radius);
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,.22),
@@ -69,6 +67,9 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
     radial-gradient(120% 60% at 15% 0%, rgba(255,255,255,.06), transparent 60%);
 }
 .pill { border-radius: 999px; }
+/* Only what floats over words blurs what is behind it. Behind the rest there is just a soft glow, where blurring can't be seen
+   but made each picture take six times as long. */
+.toast, #skinBar { backdrop-filter: blur(24px) saturate(170%); -webkit-backdrop-filter: blur(24px) saturate(170%); }
 
 /* ================= COMPACT BAR ================= */
 #bar {
@@ -112,9 +113,7 @@ body.hands-ask #bar { box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 0 38px r
 body.listening .bar-time, body.listening .bar-timer, body.understanding .bar-time, body.understanding .bar-timer { display: none; }
 body.listening #bar { box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 0 38px rgba(255,0,0,.7); }
 .mini-wave { display: flex; gap: 3px; align-items: center; margin-left: auto; height: 20px; }
-.mini-wave i { width: 3px; height: 6px; border-radius: 3px; background: var(--red); box-shadow: 0 0 6px var(--red-glow); animation: eq 1.4s ease-in-out infinite; }
-.mini-wave i:nth-child(2) { animation-delay: -.2s } .mini-wave i:nth-child(3) { animation-delay: -.5s }
-.mini-wave i:nth-child(4) { animation-delay: -.8s } .mini-wave i:nth-child(5) { animation-delay: -.3s } .mini-wave i:nth-child(6) { animation-delay: -.65s }
+.mini-wave i { width: 3px; height: 6px; border-radius: 3px; background: var(--red); box-shadow: 0 0 6px var(--red-glow); }
 #bar.alert { animation: alertPulse 1s ease-in-out 6; }
 
 /* ================= FULL DASHBOARD ================= */
@@ -129,12 +128,12 @@ body.listening #bar { box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 0 38px r
 }
 .bg { position: absolute; inset: 0; overflow: hidden; z-index: -1; pointer-events: none;
   background: radial-gradient(120% 90% at 50% 30%, #1a0204 0%, #070000 55%, #000 100%); }
-.blob { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .55; }
-.b1 { width: 46vw; height: 46vw; left: 27vw; top: -8vw; background: radial-gradient(circle, rgba(255,20,20,.45), transparent 65%); animation: drift1 26s ease-in-out infinite; }
-.b2 { width: 30vw; height: 30vw; left: -8vw; top: 52vh; background: radial-gradient(circle, rgba(170,0,20,.55), transparent 65%); animation: drift2 32s ease-in-out infinite; }
-.b3 { width: 28vw; height: 28vw; right: -6vw; top: 8vh; background: radial-gradient(circle, rgba(200,20,40,.4), transparent 65%); animation: drift1 38s ease-in-out infinite reverse; }
+.blob { position: absolute; border-radius: 50%; opacity: .55; will-change: transform; } /* moved by hud.rs */
+.b1 { width: 46vw; height: 46vw; left: 27vw; top: -8vw; background: radial-gradient(circle, rgba(255,20,20,0.477) 0%, rgba(255,20,20,0.343) 25%, rgba(255,20,20,0.157) 45%, rgba(255,20,20,0.038) 61%, rgba(255,20,20,0.000) 70%); }
+.b2 { width: 30vw; height: 30vw; left: -8vw; top: 52vh; background: radial-gradient(circle, rgba(170,0,20,0.583) 0%, rgba(170,0,20,0.420) 25%, rgba(170,0,20,0.192) 45%, rgba(170,0,20,0.047) 61%, rgba(170,0,20,0.000) 70%); }
+.b3 { width: 28vw; height: 28vw; right: -6vw; top: 8vh; background: radial-gradient(circle, rgba(200,20,40,0.424) 0%, rgba(200,20,40,0.305) 25%, rgba(200,20,40,0.140) 45%, rgba(200,20,40,0.034) 61%, rgba(200,20,40,0.000) 70%); }
 .streak { position: absolute; width: 160vmax; height: 1px; left: -30vmax; transform-origin: center;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,.07), transparent); }
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.045), transparent); }
 .s1 { top: 30%; transform: rotate(-32deg); } .s2 { top: 62%; transform: rotate(32deg); }
 
 header.top { grid-column: 1 / 4; display: flex; align-items: center; gap: 18px; padding: 10px 12px 10px 26px; }
@@ -175,6 +174,7 @@ header.top { grid-column: 1 / 4; display: flex; align-items: center; gap: 18px; 
   box-shadow: inset 0 1px 2px rgba(0,0,0,.5); }
 .progress i { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, #7a0000, var(--red), #ff8080);
   box-shadow: 0 0 12px var(--red-glow); transition: width .6s var(--ease); }
+#timerBar { transition: none; } /* it moves every second */
 
 .mini-input { display: flex; align-items: center; margin-top: 10px; height: 38px; padding: 0 6px 0 16px; flex: none;
   background: rgba(0,0,0,.35); box-shadow: inset 0 1px 3px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.07); }
@@ -233,7 +233,7 @@ header.top { grid-column: 1 / 4; display: flex; align-items: center; gap: 18px; 
   color: #fff; text-shadow: 0 0 14px #f00, 0 0 2px #fff; }
 .orb-state { display: flex; align-items: center; gap: 14px; margin-top: 8px; font-size: 11px; letter-spacing: .4em; color: var(--red-hi); height: 24px; }
 .wave { display: flex; gap: 3px; align-items: center; height: 24px; }
-.wave i { width: 3px; border-radius: 3px; background: var(--red); box-shadow: 0 0 6px var(--red-glow); height: 4px; transition: height .12s; }
+.wave i { width: 3px; border-radius: 3px; background: var(--red); box-shadow: 0 0 6px var(--red-glow); height: 4px; }
 /* WebGL crystal ball (ultron-rs/ui/src/crystal.rs); the CSS orb above is the fallback */
 /* the 24 fps HUD ring around the orb (ultron-rs/ui/src/hud.rs) */
 #hudCanvas { position: absolute; left: -15%; top: -15%; width: 130%; height: 130%; pointer-events: none; z-index: 0; }
@@ -449,12 +449,9 @@ body.locked #dash > :not(.bg), body.locked #dash > :not(.bg) * { visibility: hid
 @keyframes spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
 @keyframes breathe { 0%, 100% { transform: scale(1); filter: brightness(1); } 50% { transform: scale(1.06); filter: brightness(1.18); } }
 @keyframes talk { from { transform: scale(.96); filter: brightness(1); } to { transform: scale(1.12); filter: brightness(1.35); } }
-@keyframes eq { 0%, 100% { height: 5px; } 50% { height: 16px; } }
 @keyframes blink { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
 @keyframes msgIn { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 @keyframes dashIn { from { opacity: 0; transform: scale(.985); } }
-@keyframes drift1 { 50% { transform: translate(4vw, 5vh) scale(1.1); } }
-@keyframes drift2 { 50% { transform: translate(6vw, -6vh) scale(.9); } }
 @keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
 @keyframes alertPulse { 50% { box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 0 46px rgba(255,0,0,.9); } }
 
@@ -473,7 +470,7 @@ body.locked #dash > :not(.bg), body.locked #dash > :not(.bg) * { visibility: hid
 /* ---------- step 5: voice ID chip, lock-screen mic, voice set-up ---------- */
 button.chip { font-family: inherit; color: var(--text-2); cursor: pointer; border: 0; }
 button.chip:hover { border-color: rgba(255,90,90,.55); color: #fff; }
-.chip.setup .dot { animation: blink 1.2s infinite; }
+.chip.setup .dot { animation: blink 1.2s 10; }
 .lock-mic { display: none; white-space: nowrap; margin: 22px auto 0; align-items: center; gap: 10px; padding: 12px 22px; border-radius: 999px; cursor: pointer;
   font: inherit; font-size: 12px; letter-spacing: .14em; color: #fff; text-transform: uppercase;
   background: linear-gradient(180deg, rgba(255,60,60,.28), rgba(120,0,0,.32)); border: 1px solid rgba(255,90,90,.45);
@@ -523,7 +520,6 @@ body.mode-bar #vid { display: none !important; }
   box-shadow: inset 0 1px 1px rgba(255,255,255,.25), 0 0 16px rgba(255,0,0,.25); border: 1px solid rgba(255,90,90,.35); }
 .np-art svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .np-art.has-art svg { display: none; }
-.np.playing .np-art.has-art { animation: spin 14s linear infinite; }
 .np-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; cursor: default; }
 .np-text b { font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-text small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .02em; }
@@ -556,7 +552,7 @@ body.mode-bar #vid { display: none !important; }
 @media (max-width: 1250px) { .wake { width: 96px; gap: 1px; } } /* leave room for the song's name */
 .np-pct { width: 34px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; flex: none; }
 .np-prog { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: linear-gradient(90deg, #7a0000, var(--red), #ff8080);
-  box-shadow: 0 0 8px var(--red-glow); transition: width 1s linear; }
+  box-shadow: 0 0 8px var(--red-glow); }
 @media (max-height: 800px) { .np { height: 46px; margin-top: 8px; } .np-art { width: 32px; height: 32px; } }
 
 #spm { position: fixed; inset: 0; display: none; place-items: center; z-index: 60;

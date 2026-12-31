@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub const SR: usize = 16000;
 pub const FRAME: usize = 480; // 30 ms
@@ -32,8 +32,8 @@ pub trait Transcriber: Send + Sync {
     fn transcribe(&self, audio: &[f32]) -> anyhow::Result<(String, String)>;
 }
 
-/// Makes the transcriber (slow: it loads Whisper), in a background thread.
-pub type TranscriberLoader = Box<dyn FnOnce(&Path, &Settings) -> anyhow::Result<Arc<dyn Transcriber>> + Send>;
+/// Makes the transcriber (slow: it loads Whisper), in a background thread; again after each sleep (`doze`).
+pub type TranscriberLoader = Box<dyn Fn(&Path, &Settings) -> anyhow::Result<Arc<dyn Transcriber>> + Send + Sync>;
 
 #[derive(Clone, Debug)]
 pub struct Settings {
@@ -251,11 +251,14 @@ pub struct Listener {
     pub device: Option<String>,
     model_dir: PathBuf,
     live: Mutex<Live>,
+    /// None while it sleeps (`doze`)
     transcriber: Mutex<Option<Arc<dyn Transcriber>>>,
+    /// when it was last needed
+    used: Mutex<Instant>,
     /// the wake word path also uses Whisper: one at a time
     model_lock: Mutex<()>,
     mic: Mutex<Option<Arc<dyn Mic>>>,
-    loader: Mutex<Option<TranscriberLoader>>,
+    loader: Mutex<Option<Arc<TranscriberLoader>>>,
     /// another PC that listens for this one; None: this one does
     away: Mutex<Option<Away>>,
     /// how loud the room was between the words, the last time
@@ -274,6 +277,7 @@ impl Listener {
             live: Mutex::new(Live { status: if enabled { "idle" } else { "off" }, error: None, state: "idle", level: 0.0,
                                     seq: 0, result: None, last_audio: None }),
             transcriber: Mutex::new(None),
+            used: Mutex::new(Instant::now()),
             model_lock: Mutex::new(()),
             mic: Mutex::new(None),
             loader: Mutex::new(None),
@@ -291,7 +295,7 @@ impl Listener {
     /// The app gives the microphone and how to load Whisper (the core has neither).
     pub fn set_parts(&self, mic: Arc<dyn Mic>, loader: TranscriberLoader) {
         *self.mic.lock() = Some(mic);
-        *self.loader.lock() = Some(loader);
+        *self.loader.lock() = Some(Arc::new(loader));
     }
 
     pub fn set_away(&self, f: Away) {
@@ -302,11 +306,44 @@ impl Listener {
         self.noise.lock().take()
     }
     /// Understood on another PC if there is one for it now, else here.
-    fn understand(&self, t: &Arc<dyn Transcriber>, audio: &[f32]) -> anyhow::Result<(String, String)> {
+    fn understand(&self, audio: &[f32]) -> anyhow::Result<(String, String)> {
         let away = self.away.lock().clone();
         if let Some(r) = away.and_then(|f| f(audio)) { return Ok(r) }
         let _one = self.model_lock.lock();
-        t.transcribe(audio)
+        let t = self.awake()?;
+        let said = t.transcribe(audio);
+        *self.used.lock() = Instant::now();
+        said
+    }
+
+    /// The speech model, loaded again if it slept.
+    fn awake(&self) -> anyhow::Result<Arc<dyn Transcriber>> {
+        let mut held = self.transcriber.lock();
+        *self.used.lock() = Instant::now();
+        if let Some(t) = held.as_ref() { return Ok(t.clone()) }
+        let load = self.loader.lock().clone().filter(|_| self.status() == "ready").ok_or_else(|| anyhow::anyhow!("no speech model"))?;
+        let t = load(&self.model_dir, &self.cfg)?;
+        println!("[listen] awake again in {:.1}s", self.used.lock().elapsed().as_secs_f32());
+        *held = Some(t.clone());
+        Ok(t)
+    }
+    /// Nobody has spoken for so long: the speech model (half a GB) leaves the memory. It is back in a second or two, while
+    /// the owner is still talking (`rouse`).
+    pub fn doze(&self, after: Duration) -> bool {
+        if self.status() != "ready" || self.state() != "idle" || self.used.lock().elapsed() < after { return false }
+        let Some(_one) = self.model_lock.try_lock() else { return false };
+        let slept = self.transcriber.lock().take().is_some();
+        if slept { println!("[listen] asleep: nobody spoke") }
+        slept
+    }
+    /// The owner begins to speak: it will be needed in a moment.
+    pub fn rouse(self: &Arc<Self>) {
+        *self.used.lock() = Instant::now();
+        // (busy: it is being loaded or in use)
+        let asleep = self.transcriber.try_lock().is_some_and(|t| t.is_none());
+        if !asleep || self.status() != "ready" { return }
+        let me = self.clone();
+        std::thread::Builder::new().name("whisper-load".into()).spawn(move || if let Err(e) = me.awake() { println!("[listen] {e}") }).ok();
     }
 
     pub fn status(&self) -> &'static str {
@@ -323,7 +360,7 @@ impl Listener {
 
     /// Loads Whisper in the background (status: loading -> ready / not_installed / error).
     pub fn load_async(self: &Arc<Self>) {
-        let Some(loader) = self.loader.lock().take() else { return };
+        let Some(loader) = self.loader.lock().clone() else { return };
         {
             let mut l = self.live.lock();
             if l.status != "idle" {
@@ -366,6 +403,7 @@ impl Listener {
             l.level = 0.0;
             l.seq
         };
+        self.rouse();
         let stop = Arc::new(AtomicBool::new(false));
         let cancel = Arc::new(AtomicBool::new(false));
         *self.stop.lock() = stop.clone();
@@ -387,11 +425,10 @@ impl Listener {
 
     /// Transcribes a clip outside a session (used for "Ultron, <command>" in one breath).
     pub fn transcribe(&self, audio: &[f32]) -> (String, Option<String>) {
-        let Some(t) = self.transcriber.lock().clone() else { return (String::new(), None) };
         if self.status() != "ready" {
             return (String::new(), None);
         }
-        match self.understand(&t, audio) {
+        match self.understand(audio) {
             Ok((text, lang)) => (clean_transcript(&text), Some(lang)),
             Err(e) => {
                 println!("[listen] {e}");
@@ -470,11 +507,8 @@ impl Listener {
             l.level = 0.0;
             l.last_audio = Some(audio.clone());
         }
-        let Some(t) = self.transcriber.lock().clone() else {
-            return self.finish(seq, json!({"text": "", "lang": null, "reason": "error", "error": "no speech model"}));
-        };
         let t0 = Instant::now();
-        let res = self.understand(&t, &audio);
+        let res = self.understand(&audio);
         match res {
             Ok((text, lang)) => {
                 let text = clean_transcript(&text);
@@ -491,6 +525,36 @@ impl Listener {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ears_sleep_and_wake_up() {
+        struct Quiet;
+        impl Mic for Quiet {
+            fn open(&self, _: Arc<AtomicBool>) -> anyhow::Result<Frames> { Ok(Box::new(std::iter::empty())) }
+        }
+        struct Hears;
+        impl Transcriber for Hears {
+            fn transcribe(&self, _: &[f32]) -> anyhow::Result<(String, String)> { Ok(("open Steam".into(), "en".into())) }
+        }
+        static LOADED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let l = Listener::new(Path::new("nowhere"), &json!({}));
+        assert!(!l.doze(Duration::ZERO)); // nothing is there yet
+        l.set_parts(Arc::new(Quiet), Box::new(|_, _| { LOADED.fetch_add(1, Ordering::SeqCst); Ok(Arc::new(Hears) as Arc<dyn Transcriber>) }));
+        l.load_async();
+        let wait = |f: &dyn Fn() -> bool| (0..400).any(|_| f() || { std::thread::sleep(Duration::from_millis(5)); false });
+        assert!(wait(&|| l.status() == "ready"));
+        assert!(!l.doze(Duration::from_secs(60)) && l.doze(Duration::ZERO) && !l.doze(Duration::ZERO));
+        // asleep he still says he is ready, and he understands: he wakes up for it
+        assert!(l.status() == "ready" && l.transcriber.lock().is_none());
+        assert_eq!((l.transcribe(&[0.0; 160]).0.as_str(), LOADED.load(Ordering::SeqCst)), ("open Steam", 2));
+        // his name is heard: he is awake before the sentence ends, and only once
+        assert!(l.doze(Duration::ZERO));
+        l.rouse();
+        assert!(wait(&|| l.transcriber.lock().is_some()));
+        l.rouse();
+        l.transcribe(&[0.0; 160]);
+        assert_eq!(LOADED.load(Ordering::SeqCst), 3);
+    }
     #[test]
     fn the_room_between_the_words() {
         let hum = |n: usize, a: f32| (0..n).map(|i| if i % 2 == 0 { a } else { -a }).collect::<Vec<f32>>();

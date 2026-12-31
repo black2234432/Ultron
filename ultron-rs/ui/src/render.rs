@@ -29,6 +29,11 @@ pub fn render_all(s: &Value) {
     crate::show::update(s);
 }
 
+/// Nothing is touched when it already says this: what moves in it goes on, and nothing is drawn again.
+pub fn put_html(e: &web_sys::Element, html: &str) {
+    if e.inner_html() != html { e.set_inner_html(html) }
+}
+
 /// Redraw `sel` only when `sig` changed.
 fn changed(sel: &str, sig: &str) -> bool {
     let e = el(sel);
@@ -374,9 +379,7 @@ fn render_ai_chip(s: &Value) {
     let ok = next != "local" || b.str("status") == "ready" || !away.is_empty();
     let html = format!("<i class=\"dot {}\"></i>AI · {}", if ok { "" } else { "dim" }, esc(&if away.is_empty() { ai_label(&next) } else { away.clone() }));
     let chip = el("#chipAi");
-    if chip.inner_html() != html {
-        chip.set_inner_html(&html);
-    }
+    put_html(&chip, &html);
     let _ = chip.set_attribute("title", &if !away.is_empty() {
         format!("{away}, your other PC, answers. If it goes off, this PC does.")
     } else if next == "local" {
@@ -398,7 +401,7 @@ fn render_guard(s: &Value) {
         _ => ("Voice ID · on", true, false),
     };
     let chip = el("#chipVoice");
-    chip.set_inner_html(&format!("<i class=\"dot {}\"></i>{}", if on { "" } else { "dim" }, esc(txt)));
+    put_html(&chip, &format!("<i class=\"dot {}\"></i>{}", if on { "" } else { "dim" }, esc(txt)));
     toggle(&chip, "setup", setup);
     let _ = chip.set_attribute("title", &if g.on("error") { g.str("error") } else { "Set up or test your voice ID".into() });
     let a = app();
@@ -415,7 +418,7 @@ fn render_music(s: &Value) {
     let (m, v, np) = (s.at("music"), s.at("volume"), el("#np"));
     let connected = m.on("connected");
     let chip = el("#chipSpotify");
-    chip.set_inner_html(&format!("<i class=\"dot {}\"></i>Spotify · {}", if connected { "" } else { "dim" }, if connected { "on" } else { "connect" }));
+    put_html(&chip, &format!("<i class=\"dot {}\"></i>Spotify · {}", if connected { "" } else { "dim" }, if connected { "on" } else { "connect" }));
     toggle(&chip, "setup", !connected);
     toggle(&np, "off", !connected);
     toggle(&np, "playing", m.on("playing"));
@@ -460,9 +463,7 @@ fn render_links(s: &Value) {
     let ph_txt = if !connected { "connect" } else if problem == "offline" { "offline" } else if !problem.is_empty() { "check" } else { "on" };
     let ph_html = format!("<i class=\"dot {}\"></i>Phone · {ph_txt}", if connected && problem.is_empty() { "" } else { "dim" });
     let chip = el("#chipPhone");
-    if chip.inner_html() != ph_html {
-        chip.set_inner_html(&ph_html);
-    }
+    put_html(&chip, &ph_html);
     toggle(&chip, "setup", !connected);
     let tag = el("#calTag");
     let cp = cal.str("problem");
@@ -488,14 +489,27 @@ pub fn build_waves() {
 }
 
 /// The small wave bars beside the orb: calm when idle, following the sound while someone talks.
-pub fn animate_waves() {
+/// Their heights now, and where they are going; `new`: somewhere else from now on.
+pub fn animate_waves(bars: &mut Vec<(f64, f64)>, new: bool) {
     let a = app();
     let listening = a.listening.get();
     let active = body_has("speaking") || body_has("thinking") || listening;
     let amp = if a.following.get() || listening { 3.0 + a.voice_level.get() * 26.0 } else { 20.0 };
     let now = now_ms();
-    for (n, i) in all(".wave i").iter().enumerate() {
-        let h = if active { 4.0 + random() * amp } else { 4.0 + (now / 600.0 + n as f64 * 0.6).sin().abs() * 5.0 };
-        style(i, "height", &format!("{h}px"));
+    if mode() == "full" {
+        let all = all(".wave i");
+        bars.resize(all.len(), (4.0, 4.0));
+        for (n, (i, (h, to))) in all.iter().zip(bars).enumerate() {
+            if !active { *to = 4.0 + (now / 600.0 + n as f64 * 0.6).sin().abs() * 5.0 } else if new { *to = 4.0 + random() * amp }
+            *h += (*to - *h) * 0.5;
+            style(i, "height", &format!("{h:.1}px"));
+        }
+    }
+    // the small ones in the top bar, each at its own moment
+    if mode() == "bar" {
+        for (i, late) in all("#barWave i").iter().zip([0.0, 0.2, 0.5, 0.8, 0.3, 0.65]) {
+            let h = 10.5 - 5.5 * ((now / 1000.0 + late) / 1.4 * std::f64::consts::TAU).cos();
+            style(i, "height", &format!("{h:.1}px"));
+        }
     }
 }

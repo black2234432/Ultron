@@ -232,6 +232,15 @@ fn err(e: &str) -> Value {
     json!({"ok": false, "error": e})
 }
 
+/// A component pasted for the dashboard would fill the whole memory of the brain on this PC.
+fn shorten(history: &mut [Value]) {
+    for h in history {
+        if let Some(s) = h["text"].as_str().filter(|s| s.len() > 1500) {
+            h["text"] = json!(s.chars().take(500).collect::<String>() + "…");
+        }
+    }
+}
+
 impl Ultron {
     pub fn new(root: &Path, exe: &Path) -> anyhow::Result<Arc<Self>> {
         Self::with_http(root, exe, Arc::new(RealHttp))
@@ -304,6 +313,13 @@ impl Ultron {
         let teacher = Teacher::new(root)?;
         let carver = carver::Carver::new(root)?;
         Ok(Arc::new_cyclic(|me: &Weak<Ultron>| {
+            let w = me.clone();
+            brain.set_ahead(Box::new(move || {
+                let Some(u) = w.upgrade() else { return Default::default() };
+                let mut history = u.store.dialogue(1);
+                shorten(&mut history);
+                (u.store.memories(30), history)
+            }));
             let w0 = me.clone();
             clouds.on_notice(Box::new(move |_, sentence| if let Some(u) = w0.upgrade() {
                 let next = u.brain.next_source();
@@ -363,6 +379,7 @@ impl Ultron {
             me.check_due();
             me.learn_tick();
             me.calm_tick();
+            me.read_ahead();
             me.around_tick();
         }).ok();
         crate::calm::set_on(self.prefs.get_bool("calm"));
@@ -375,6 +392,13 @@ impl Ultron {
         }
         self.switch_autostart();
         self.start_setup();
+    }
+
+    /// After an answer, when he has finished speaking: the brain reads the conversation, so that the next question
+    /// only needs its own words read.
+    fn read_ahead(&self) {
+        let quiet = !self.voice.speaking() && self.listener.state() == "idle" && !crate::calm::saving() && !self.playing() && !self.teacher.studying();
+        if quiet && now() - *self.teacher.spoke.lock() > 2.0 { self.brain.read_ahead(); }
     }
 
     /// Every 4 seconds: is the owner working in another program, how warm is the graphics card, is the brain still needed?
@@ -390,6 +414,7 @@ impl Ultron {
         // an AI on the internet answers first: the one on this PC is only there for when it can't
         let minutes = if self.brain.next_source() == crate::cloud::LOCAL { 10 } else { 3 };
         if !self.teacher.studying() { self.brain.doze(std::time::Duration::from_secs(minutes * 60)); }
+        self.listener.doze(std::time::Duration::from_secs(600));
     }
     fn look_who_works(&self) {
         if !crate::calm::on() { return }
@@ -566,6 +591,8 @@ impl Ultron {
     /// Loads Whisper and starts the always-on "Ultron" ear (once the app has handed over the models).
     pub fn start_ears(self: &Arc<Self>) {
         self.listener.load_async();
+        let ears = self.listener.clone();
+        self.gate.set_heard(Arc::new(move || ears.rouse()));
         let (w1, w2) = (Arc::downgrade(self), Arc::downgrade(self));
         self.gate.start(
             Arc::new(move |w| if let Some(me) = Weak::upgrade(&w1) { me.on_wake(w) }),
@@ -1108,14 +1135,9 @@ impl Ultron {
                 (r.reply.clone(), r.action(), r.silent)
             }
             _ => {
-                let mut history = self.store.recent_dialogue(6);
-                // a component pasted for the dashboard would fill the whole memory of the brain on this PC
+                let mut history = self.store.dialogue(0);
                 let before = history.len().saturating_sub(1);
-                for h in &mut history[..before] {
-                    if let Some(s) = h["text"].as_str().filter(|s| s.len() > 1500) {
-                        h["text"] = json!(s.chars().take(500).collect::<String>() + "…");
-                    }
-                }
+                shorten(&mut history[..before]);
                 let studied = self.teacher.learn.find(&bare, 2);
                 // a question about the owner's own files is answered from them
                 let tools = if studied.iter().any(|f| f.own) { None } else { self.tools_reply(&bare, lang, &history) };

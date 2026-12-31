@@ -57,6 +57,7 @@ pub struct Llama {
     model: &'static LlamaModel,
     /// A very small model made to guess what `model` says next (leaked and given back the same way).
     helper: Option<&'static LlamaModel>,
+    path: std::path::PathBuf,
     template: Option<LlamaChatTemplate>,
     ctx: u32,
     threads: usize,
@@ -126,6 +127,21 @@ pub fn shared(a: &[LlamaToken], b: &[LlamaToken]) -> usize {
     a.iter().zip(b).take_while(|(x, y)| x == y).count()
 }
 
+/// A file cut short by a power cut, or a damaged one, isn't given to llama.cpp.
+fn sums(file: &Path) -> Option<String> {
+    let of = |p: &Path| std::fs::read(p).ok().map(|b| {
+        // FNV-1a, eight bytes at a time
+        let one = b.chunks(8).fold(0xcbf29ce484222325u64, |h, c| {
+            let mut w = [0; 8];
+            w[..c.len()].copy_from_slice(c);
+            (h ^ u64::from_le_bytes(w)).wrapping_mul(0x100000001b3).rotate_left(23)
+        });
+        format!("{} {one:x}", b.len())
+    });
+    let first = of(file)?;
+    Some(format!("{first} {}", of(&file.with_extension("read2")).unwrap_or_default()))
+}
+
 /// The helper of a model: `<name>.helper` next to it.
 pub fn helper_of(path: &Path) -> std::path::PathBuf {
     path.with_extension("helper")
@@ -172,7 +188,7 @@ fn load_on(path: &Path, threads: usize, ctx: u32, on_card: bool) -> anyhow::Resu
     // without its helper a model says the same things, only slower
     let helper = side.is_file().then(|| LlamaModel::load_from_file(backend()?, &side, &params()?).map_err(anyhow::Error::from)
         .map(|m| &*Box::leak(Box::new(m)))).and_then(|h| h.map_err(|e| eprintln!("[brain] the helper didn't load: {e}")).ok());
-    Ok(Llama { model, helper, template, ctx, threads, batch_threads: cpus.max(threads), lent: 0, session: None, read: Vec::new(), card: None, on_card })
+    Ok(Llama { path: path.into(), model, helper, template, ctx, threads, batch_threads: cpus.max(threads), lent: 0, session: None, read: Vec::new(), card: None, on_card })
 }
 
 impl Llama {
@@ -213,6 +229,44 @@ impl Llama {
                 eprintln!("[brain] without the helper: {e}");
                 Ok(Session::Alone(main))
             }
+        }
+    }
+
+    /// What the kept instructions were read with: this Ultron, this model, this memory. Anything else reads them again.
+    fn mark(&self) -> String {
+        let file = |p: &Path| std::fs::metadata(p).map(|m| format!("{} {:?}", m.len(), m.modified().ok())).unwrap_or_default();
+        format!("{}\n{}\n{}\n{} {} {}", std::env::current_exe().map(|p| file(&p)).unwrap_or_default(), file(&self.path), file(&helper_of(&self.path)),
+                self.ctx, self.on_card, self.helper.is_some())
+    }
+    /// The instructions, read and kept on the disk (never the conversation or the memories). The mark goes last.
+    fn keep(&mut self, to: &Path) {
+        let (mark, read, text) = (self.mark(), self.read.clone(), to.with_extension("read.txt"));
+        let side = to.with_extension("read2");
+        let _ = (std::fs::remove_file(&text), std::fs::remove_file(&side));
+        let done = match self.session.as_mut() {
+            Some(Session::Alone(c)) => c.state_seq_save_file(to, 0, &read).is_ok(),
+            Some(Session::Helped(h)) => h.target_context_mut().state_seq_save_file(to, 0, &read).is_ok()
+                // (a helper that looks into the model's own memory has nothing of its own to keep, only the 8 bytes that say so)
+                && (h.draft_context_mut().state_seq_get_size_ext(0, LlamaStateSeqFlags::empty()) <= 8
+                    || h.draft_context_mut().state_seq_save_file(&side, 0, &read).is_ok()),
+            None => false,
+        };
+        let sum = if done { sums(to) } else { None };
+        if let Some(sum) = sum { let _ = std::fs::write(text, format!("{mark}\n{sum}")); }
+    }
+    fn recall(&mut self, from: &Path) -> bool {
+        let Ok(said) = std::fs::read_to_string(from.with_extension("read.txt")) else { return false };
+        if sums(from).is_none_or(|sum| said != format!("{}\n{sum}", self.mark())) { return false }
+        let (room, side) = (self.ctx as usize, from.with_extension("read2"));
+        let read = match self.session.as_mut() {
+            Some(Session::Alone(c)) => c.state_seq_load_file(from, 0, room).ok(),
+            Some(Session::Helped(h)) => h.target_context_mut().state_seq_load_file(from, 0, room).ok()
+                .filter(|_| !side.exists() || h.draft_context_mut().state_seq_load_file(&side, 0, room).is_ok()),
+            None => None,
+        };
+        match read {
+            Some((tokens, _)) => { self.read = tokens; true }
+            None => { self.forget(); false }
         }
     }
 
@@ -398,7 +452,13 @@ impl Engine for Llama {
     }
 
     fn warm(&mut self, messages: &[Msg]) {
-        let _ = self.chat(messages, &Gen { max_tokens: 0, ..CHAT });
+        // (a question asked meanwhile goes first, and keeps what was read)
+        let _ = self.chat(messages, &Gen { max_tokens: 0, background: true, ..CHAT });
+    }
+    fn learn(&mut self, instructions: &[Msg]) {
+        let kept = self.path.with_extension("read");
+        if self.open(self.lent_now(&CHAT)).is_err() || (self.recall(&kept) && !self.read.is_empty()) { return }
+        if self.chat(instructions, &Gen { max_tokens: 0, ..CHAT }).is_ok() { self.keep(&kept); }
     }
 
     fn note(&mut self) -> Option<Note> {

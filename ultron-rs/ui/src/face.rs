@@ -7,7 +7,7 @@
 //! picture looks for that body along its line of sight. No graphics card: about ten thousand points, 24 times a second while
 //! he does something, 12 while he waits, none in the full dashboard.
 use crate::app::{app, mode};
-use crate::hud::{colour, every_frame, fps, still};
+use crate::hud::{colour, due, every_frame, fps, still};
 use crate::util::*;
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -532,15 +532,13 @@ impl Face {
         // "reduce motion": he only changes with what he does
         let still = still();
         if still && what == self.doing && self.last > 0.0 { return }
-        // the screen draws 60 times a second: counting from when a picture was due, not drawn, really gives 24
         let step = 1000.0 / if quiet { fps() / 2.0 } else { fps() };
-        let late = now - self.last - step;
-        if late < 0.0 && what == self.doing { return }
+        if !due(now, self.last, step) && what == self.doing { return }
         // 2 points for each of the screen's: soft edges. Never more than 3 times the bar's size
         let side = ((self.canvas.client_width() as f64 * win().device_pixel_ratio().max(1.0) * 2.0).round() as usize).min(168);
         if side < 8 { return }
         let dt = ((now - self.last) / 1000.0).min(0.2);
-        self.last = if late > step || late < 0.0 { now } else { self.last + step };
+        self.last = now;
         if what != self.doing { (self.doing, self.since) = (what, now) }
         let next = shape(what);
         if next != self.shape || self.shown.is_empty() {

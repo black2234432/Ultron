@@ -144,6 +144,8 @@ pub trait Engine: Send {
     fn chat(&mut self, messages: &[Msg], gen: &Gen) -> anyhow::Result<String>;
     /// Reads these messages ahead of time, writing nothing, so the first real question starts sooner.
     fn warm(&mut self, _messages: &[Msg]) {}
+    /// The same for the instructions, that are the same at every start: they may be kept on the disk.
+    fn learn(&mut self, instructions: &[Msg]) { self.warm(instructions) }
     /// Before it leaves the memory: what it has already read, a small piece, so that it needn't read it again (`remind`).
     fn note(&mut self) -> Option<Note> { None }
     /// false: this note can't be used.
@@ -190,7 +192,12 @@ pub struct Brain {
     helper: Mutex<Option<Arc<dyn Helper>>>,
     /// the PC that gave the last answer, when it wasn't this one
     helped: Mutex<Option<String>>,
+    /// what the next question will come after: the memories and the conversation
+    ahead: Mutex<Option<Ahead>>,
+    /// an answer was given and the brain hasn't read it with the conversation yet
+    unread: AtomicBool,
 }
+pub type Ahead = Box<dyn Fn() -> (Vec<String>, Vec<Value>) + Send>;
 
 /// How far Ultron goes for an answer (the chat bar): short, as usual, detailed, as deep as he can.
 pub const EFFORTS: usize = 4;
@@ -216,7 +223,7 @@ impl Brain {
             path: Mutex::new(path), download: Mutex::new(None), threads: threads.unwrap_or((cpus / 2).max(2)), ctx,
             status: Mutex::new((status, None)), loader: Mutex::new(None), waker: Mutex::new(None), engine: Mutex::new(None),
             used: Mutex::new(Instant::now()), slow: Default::default(), note: Default::default(), rousing: Default::default(),
-            clouds: Mutex::new(None), last: Mutex::new(String::new()), local_only: AtomicBool::new(false), pick: Mutex::new(String::new()), effort: AtomicUsize::new(USUAL), helper: Mutex::new(None), helped: Mutex::new(None), held: Default::default(),
+            clouds: Mutex::new(None), last: Mutex::new(String::new()), local_only: AtomicBool::new(false), pick: Mutex::new(String::new()), effort: AtomicUsize::new(USUAL), helper: Mutex::new(None), helped: Mutex::new(None), held: Default::default(), ahead: Default::default(), unread: Default::default(),
         })
     }
 
@@ -519,7 +526,8 @@ impl Brain {
                 let t1 = std::time::Instant::now();
                 let note = self.note.lock().take();
                 if let Some(e) = held.as_mut() {
-                    if !note.is_some_and(|n| e.remind(n)) { e.warm(&Self::messages("", "en", &[], &[], &Local::now())); }
+                    if !note.is_some_and(|n| e.remind(n)) { e.learn(&Self::messages("", "en", &[], &[], &Local::now())); }
+                    if self.ahead.lock().is_some() { e.warm(&self.coming()); }
                 }
                 println!("[brain] instructions read in {:.1}s", t1.elapsed().as_secs_f32());
             }
@@ -801,6 +809,7 @@ impl Brain {
         let _waiting = Waiting::new();
         let mut engine = self.usual();
         let engine = engine.as_mut().ok_or("no engine")?;
+        self.unread.store(true, Ordering::SeqCst);
         Self::write_reply(user_text, lang, history, memory, studied, &mut |m| engine.chat(&self.with_effort(m.to_vec()), &self.chat_gen()))
     }
     /// Too long for the model's memory: forgets the oldest messages first, then the oldest saved memories.
@@ -961,8 +970,29 @@ impl Brain {
             return; // the other PC answers next
         }
         if let Some(e) = self.usual().as_mut() {
-            e.warm(&Self::messages("", "en", &[], &[], &Local::now()));
+            e.warm(&self.coming());
         }
+    }
+    pub fn set_ahead(&self, f: Ahead) {
+        *self.ahead.lock() = Some(f);
+    }
+    /// The next question, as far as it is known.
+    fn coming(&self) -> Vec<Msg> {
+        let (memory, history) = self.ahead.lock().as_ref().map(|f| f()).unwrap_or_default();
+        let mut m = Self::messages("", "en", &history, &memory, &Local::now());
+        if !history.is_empty() { m.truncate(m.len() - 2); }
+        m
+    }
+    /// The brain is free: it reads the conversation with its last answer. A question asked meanwhile goes first.
+    pub fn read_ahead(self: &Arc<Self>) {
+        if !self.unread.load(Ordering::SeqCst) || WAITING.load(Ordering::SeqCst) > 0 || self.status() != "ready" { return }
+        self.unread.store(false, Ordering::SeqCst);
+        let me = self.clone();
+        std::thread::Builder::new().name("read-ahead".into()).spawn(move || {
+            let Some(mut engine) = me.engine.try_lock() else { return };
+            if me.held.lock().0 != me.path() { return }
+            if let Some(e) = engine.as_mut() { e.warm(&me.coming()); }
+        }).ok();
     }
 }
 

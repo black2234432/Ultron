@@ -11,7 +11,7 @@
 //!   speaking   the rim flares and heats with Ultron's voice
 //!   locked     dim and slow
 //! It stops drawing while the dashboard is hidden (top-bar mode) to save the laptop's integrated graphics.
-use crate::hud::{count_frame, every_frame, fps};
+use crate::hud::{count_frame, due, every_frame, fps};
 use crate::util::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -636,7 +636,7 @@ pub fn start() {
         // 24 frames a second: smooth to the eye, and less than half the work of 60 for the laptop's graphics chip.
         // While the brain writes its answer it needs every core: the orb slows to 12 frames a second.
         let frame_ms = 1000.0 / fps();
-        if now - last_draw < (if body_has("thinking") { 2.0 * frame_ms } else { frame_ms }) - 2.0 {
+        if !due(now, last_draw, if body_has("thinking") { 2.0 * frame_ms } else { frame_ms }) {
             return;
         }
         last_draw = now;

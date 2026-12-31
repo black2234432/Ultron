@@ -79,7 +79,8 @@ pub fn all_in(root: &Element, sel: &str) -> Vec<Element> {
 }
 
 pub fn set_text(sel: &str, text: &str) {
-    el(sel).set_text_content(Some(text));
+    let e = el(sel);
+    if e.text_content().as_deref() != Some(text) { e.set_text_content(Some(text)) }
 }
 
 pub fn text(sel: &str) -> String {

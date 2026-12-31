@@ -292,3 +292,31 @@ fn sleeps_and_remembers() {
     println!("[calm] changing to half the cores: {half:.2}s; 40 words in {there:.1}s with half, {here:.1}s with all");
     assert!(half < read * 0.6);
 }
+
+/// At the next start the instructions are there in a moment, and he answers the same. A damaged file is read again.
+#[test]
+fn instructions_stay_on_the_disk() {
+    let Some(path) = model() else { return };
+    let sure = Gen { max_tokens: 30, temperature: 0.01, ..CHAT };
+    let messages = Brain::messages("Why is the sky blue?", "en", &[], &[], &chrono::Local::now());
+    let kept = path.with_extension("read");
+    let _ = std::fs::remove_file(&kept);
+    let start = || {
+        let mut engine = ultron_brain::load(&path, 4, 2048).unwrap();
+        let t = Instant::now();
+        engine.learn(&messages);
+        let took = t.elapsed().as_secs_f32();
+        (took, engine.chat(&messages, &sure).unwrap())
+    };
+    let (first, said) = start();
+    assert!(kept.is_file(), "nothing was kept");
+    let (second, again) = start();
+    println!("[model] instructions: {first:.2}s the first time, {second:.2}s at the next start");
+    assert!(second < first * 0.4 && said == again, "{said:?} {again:?}");
+    let mut bytes = std::fs::read(&kept).unwrap();
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 255;
+    std::fs::write(&kept, bytes).unwrap();
+    let (third, still) = start();
+    assert!(third > first * 0.5 && still == said, "a damaged file was used");
+}

@@ -522,7 +522,10 @@ pub struct WakeWatcher {
     pub level: Mutex<f32>,
     pub error: Mutex<Option<String>>,
     pub running: AtomicBool,
+    /// his name was heard and the sentence goes on: what it needs may get ready
+    pub heard: Mutex<Option<Heard>>,
 }
+pub type Heard = Arc<dyn Fn() + Send + Sync>;
 
 impl WakeWatcher {
     pub fn new(kws: Option<Box<dyn Spotter>>, silence_seconds: f64, max_seconds: f64) -> Arc<Self> {
@@ -535,6 +538,7 @@ impl WakeWatcher {
             level: Mutex::new(0.0),
             error: Mutex::new(None),
             running: AtomicBool::new(false),
+            heard: Mutex::new(None),
         })
     }
 
@@ -620,6 +624,7 @@ impl WakeWatcher {
             // (half of the time louder than that: music, not words)
             let thr = (noise * 3.0).max(s[s.len() / 2] * 1.4).max(0.003);
             let hit = self.kws.lock().as_mut().is_some_and(|k| k.feed(&frame));
+            if hit { if let Some(f) = self.heard.lock().as_ref() { f() } }
             let Some(u) = utt.as_mut() else {
                 if pre.len() == 15 {
                     pre.pop_front();
@@ -801,6 +806,7 @@ pub struct Gatekeeper {
     mic: Mutex<Option<Arc<dyn Mic>>>,
     spotter: Mutex<Option<SpotterFactory>>,
     loader: Mutex<Option<(SpeakerLoader, bool)>>,
+    heard: Mutex<Option<Heard>>,
 }
 
 fn with_defaults(cfg: &Value, defaults: Value) -> Value {
@@ -839,6 +845,7 @@ impl Gatekeeper {
             mic: Mutex::new(None),
             spotter: Mutex::new(None),
             loader: Mutex::new(None),
+            heard: Mutex::new(None),
         })
     }
 
@@ -846,6 +853,11 @@ impl Gatekeeper {
         *self.mic.lock() = Some(parts.mic);
         *self.spotter.lock() = Some(parts.spotter);
         *self.loader.lock() = Some((parts.speaker, parts.installed));
+    }
+
+    /// Called as soon as his name is heard, while the owner still speaks. Before `start`.
+    pub fn set_heard(&self, f: Heard) {
+        *self.heard.lock() = Some(f);
     }
 
     pub fn max_strikes(&self) -> u32 {
@@ -874,6 +886,7 @@ impl Gatekeeper {
                 let mic = me.mic.lock().clone().ok_or_else(|| anyhow::anyhow!("no microphone"))?;
                 let w = WakeWatcher::new(me.make_kws(), num(me.wake_cfg.get("silence_seconds")).unwrap_or(0.7),
                                          num(me.wake_cfg.get("max_seconds")).unwrap_or(10.0));
+                *w.heard.lock() = me.heard.lock().clone();
                 let m = me.clone();
                 w.start(mic, on_wake, paused, Arc::new(move |a: &[f32]| m.matches(a)));
                 *me.watcher.lock() = Some(w);

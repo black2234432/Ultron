@@ -319,6 +319,10 @@ An older `models\gemma-4-E2B-it-Q4_K_M.gguf` (3.1 GB) isn't used any more: you c
 - On a graphics card he makes pauses between the words, longer ones from 75 °C, and from 83 °C he works at most a fifth of the time until it has cooled down. (The temperature is read from NVIDIA cards, and from AMD ones on Linux.)
 - The dashboard draws 8 pictures a second instead of 24. Training waits.
 - **The brain sleeps after 10 minutes without a question** (3 when an online AI answers first) and gives its memory back: 4 GB in my test with Gemma. It wakes when you say "Ultron", open the dashboard or ask something, and remembers what it had read, so only loading the file takes time: 2 seconds in my test, longer from a hard disk (then it also sleeps later).
+- **His ears sleep too** after 10 minutes without a word (half a GB). They wake up while you are still saying "Ultron, …". The small part that listens for his name never sleeps.
+- **He reads ahead.** When he has finished an answer, the brain here reads it with the rest of the conversation, so your next question starts at once. The same ten questions took 2.2 s each on average instead of 3.8 s (Gemma, 4 cores, no graphics card).
+- **He remembers his instructions.** He no longer reads them again at every start: they are kept beside the brain (`models\*.read`, 7 MB, only his own instructions, never your conversations): 1.4 s instead of 6.4 s. After an update he reads them once more.
+- **The dashboard draws less.** Everything moves at the same 24 pictures a second; before, small things made the whole window be drawn 60 times a second. Blurring is only used where it can be seen. One picture costs a sixth of what it did, and the small bar half.
 
 **He adapts to what is around him.** *Settings → Adapt to what’s around*, on by default. He looks every 20 seconds, asks only Windows (or macOS, Linux), and everything comes back by itself. The bottom bar says what he is adapting to.
 
