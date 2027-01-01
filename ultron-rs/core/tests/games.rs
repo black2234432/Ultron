@@ -68,6 +68,7 @@ fn a_game_closes_him() {
     };
     let mut old = game("Celeste");
     let u = open(d.path());
+    for k in ["gemma", "coder"] { call(&u, "settings_set", json!([k, false])); } // (2.5 GB would be downloaded)
     let left = Arc::new(AtomicUsize::new(0));
     let l = left.clone();
     u.set_quitter(Box::new(move || { l.fetch_add(1, Ordering::SeqCst); }));

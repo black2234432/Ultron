@@ -275,6 +275,7 @@ fn a_game_on_one_and_the_work_on_the_other() {
         p.u.listener().load_async();
     }
     linked(&strong, &weak);
+    for p in [&strong, &weak] { for k in ["gemma", "coder"] { p.set(k, json!(false)) } } // (2.5 GB would be downloaded)
     strong.set("home_lend", json!("full"));
     weak.set("home_lend", json!("little"));
     let (quit, small) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(vec![])));
