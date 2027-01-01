@@ -280,13 +280,13 @@ impl Ultron {
         let Some(me) = self.me.upgrade() else { return (said, "opening") };
         self.opening.busy.store(true, Ordering::SeqCst);
         self.opening.cancel.store(false, Ordering::SeqCst);
-        let turn = from_phone_now().then(|| self.phone.this_turn());
+        let asker = self.asker();
         let spawned = std::thread::Builder::new().name("opening".into()).spawn(move || {
             struct Free(Arc<Ultron>);
             impl Drop for Free { fn drop(&mut self) { self.0.opening.busy.store(false, Ordering::SeqCst) } }
             let tell = |msg: &str| {
                 me.store.add_message("ultron", msg, "system", Some("opening"), lang);
-                if let Some(turn) = turn { me.phone.wait_for_reply(turn); me.phone.notify(msg) } else { me.push_event(json!({"type": "pc", "text": msg, "lang": lang})) }
+                me.tell(&asker, msg, || json!({"type": "pc", "text": msg, "lang": lang}));
             };
             let done = {
                 let _free = Free(me.clone());
@@ -297,11 +297,9 @@ impl Ultron {
             // "open it anyway": then what came after it too
             if let Some(l) = me.opening.left.lock().as_mut() { l.2 = after.clone() }
             if done && !after.is_empty() && !me.barred() {
-                FROM_PHONE.with(|f| f.set(turn.is_some()));
-                let r = me.send_message(&after, "system");
-                FROM_PHONE.with(|f| f.set(false));
+                let r = as_asked_from(asker.place(), || me.send_message(&after, "system"));
                 if let Some(s) = r["reply"].as_str() {
-                    if turn.is_some() { me.phone.notify(s) } else { me.push_event(json!({"type": "pc", "text": s, "lang": lang})) }
+                    me.tell(&asker, s, || json!({"type": "pc", "text": s, "lang": lang}));
                 }
             }
             me.brain_back();

@@ -17,6 +17,9 @@ use std::sync::atomic::{AtomicU16, AtomicU64, AtomicUsize};
 use std::sync::mpsc;
 use std::time::Duration;
 
+#[path = "watch.rs"]
+pub(super) mod watch;
+
 const SERVICE: &str = "_ultron-home._tcp.local.";
 /// How often linked PCs say hello, and how long without one until a PC counts as off (seconds).
 const HELLO: f64 = 5.0;
@@ -45,6 +48,8 @@ struct Saved {
     pcs: Vec<Peer>,
     #[serde(default)]
     devices: Vec<Device>,
+    #[serde(default)]
+    watches: Vec<watch::Watch>,
 }
 
 /// What a linked PC says about itself.
@@ -106,6 +111,8 @@ pub struct Home {
     resting: AtomicBool,
     steady: Mutex<Option<f64>>,
     syncing: Mutex<()>,
+    /// the page for the owner's watches
+    watch: watch::Door,
 }
 
 impl Home {
@@ -287,6 +294,7 @@ impl Ultron {
                     hello = now();
                     u.home_hello();
                 }
+                u.watch_door();
                 if now() - *u.home.looked.lock() < 5.0 && now() - look > 4.0 {
                     look = now();
                     u.home_states();
@@ -338,6 +346,8 @@ impl Ultron {
         h.near.lock().clear();
         h.seen.lock().clear();
         *h.code.lock() = None;
+        *h.watch.code.lock() = None;
+        self.watch_door();
         self.home_rest();
     }
 
@@ -860,7 +870,7 @@ impl Ultron {
                     None => err("no_answer"),
                 }
             }
-            _ => return None,
+            _ => self.watch_call(method, &s(0))?,
         };
         let mut r = r;
         r["home"] = self.home_view();
@@ -932,7 +942,7 @@ impl Ultron {
         seen.dedup_by(|a, b| a["id"] == b["id"]);
         seen.sort_by_key(|d| (d["can"] != true, d["name"].as_str().unwrap_or("").to_lowercase()));
         let code = h.code.lock().as_ref().filter(|c| now() < c.until && c.tries < TRIES).map(|c| json!({"code": c.code, "left": (c.until - now()).round()}));
-        json!({"on": self.home_on(), "name": pc_name(), "problem": *h.problem.lock(), "code": code, "play": self.play_view(), "pcs": pcs, "near": near, "devices": devices, "seen": seen,
+        json!({"on": self.home_on(), "name": pc_name(), "problem": *h.problem.lock(), "code": code, "play": self.play_view(), "pcs": pcs, "near": near, "devices": devices, "seen": seen, "watch": self.watch_view(),
                "settings": {"home_on": self.home_on(), "home_sync": self.prefs.get_bool("home_sync"), "home_think": self.prefs.get_bool("home_think"), "home_lend": self.home_lend()}})
     }
 }

@@ -89,6 +89,21 @@ fn render(v: &Value) {
     set_text("#hmCodeNote", &if shown.is_empty() { String::new() } else { format!("Type it on your other PC. Good for {}.", wait(code.num("left"))) });
     set_text("#hmShow", if shown.is_empty() { "Show a code" } else { "Hide the code" });
 
+    // the watches, and the address one opens the first time
+    let w = v.at("watch");
+    let add = w.at("code");
+    toggle(&el("#hmmCard"), "hm-w", add.is_object());
+    put("#hmWatches", w.list("list").iter().map(|d| row(&d.str("id"), true, &d.str("name"), "may talk to him at home", "<button class=\"lr-x\" type=\"button\" data-act=\"forget\" title=\"Remove it\">✕</button>")).collect());
+    set_text("#hmWatch", if add.is_object() { "Hide" } else { "Add a watch" });
+    if add.is_object() {
+        let q = add.at("qr");
+        put("#hmQr", if q.is_object() { format!("<svg viewBox=\"-3 -3 {0} {0}\" role=\"img\" aria-label=\"Address for your phone's camera\"><path d=\"{1}\"/></svg>", js_num(q.num("n") + 6.0), esc(&q.str("d"))) } else { String::new() });
+        let code = add.str("code");
+        set_text("#hmAt", &if add.str("at").is_empty() { "This PC isn't on a network".into() } else { add.str("at") });
+        set_text("#hmWCode", &if code.len() == 6 { format!("{} {}", &code[..3], &code[3..]) } else { String::new() });
+        set_text("#hmWLeft", &format!("Good for {}.", wait(add.num("left"))));
+    }
+
     if !typing("#hmDevices") {
         let mut html: String = v.list("devices").iter().map(|d| {
             let (id, st) = (d.str("id"), d.at("state"));
@@ -212,6 +227,15 @@ pub fn bind() {
     on("#hmShow", "click", |_| {
         let shown = !text("#hmCode").is_empty();
         spawn(async move { act(if shown { "home_code_stop" } else { "home_code" }, vec![]).await; });
+    });
+    on("#hmWatch", "click", |_| {
+        let shown = has(&el("#hmmCard"), "hm-w");
+        spawn(async move { act(if shown { "home_watch_stop" } else { "home_watch_code" }, vec![]).await; });
+    });
+    on("#hmWatches", "click", |e| {
+        let Some(b) = closest(&e, "[data-act]") else { return };
+        let id = id_of(&b);
+        if sure(&b, "Sure?") { spawn(async move { act("home_watch_forget", vec![json!(id)]).await; }) }
     });
     on("#hmPcs", "click", |e| {
         let Some(b) = closest(&e, "[data-act]") else { return };

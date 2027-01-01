@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="{lang}"><head><meta charset="utf-8"><title>Ultron</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="disabled-adaptations" content="watch">
+<meta name="referrer" content="no-referrer">{again}
+<style>
+* { box-sizing: border-box; margin: 0; }
+html { background: #000; color: #f6e9e9; font: 15px/1.35 -apple-system, "Segoe UI", Roboto, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+body { max-width: 420px; margin: 0 auto; padding: 10px 8px 22px; display: grid; gap: 9px; }
+header { display: flex; align-items: center; gap: 9px; font-size: 12px; letter-spacing: .18em; color: #ff5a5a; }
+header i { width: 22px; height: 22px; flex: none; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #ff9a9a, #e61d1d 45%, #3a0505); box-shadow: 0 0 12px #e61d1d; }
+.wait header i { animation: beat 1s ease-in-out infinite alternate; }
+@keyframes beat { to { transform: scale(.72); opacity: .6; } }
+.you { color: #d7a9a9; font-size: 13px; }
+.he { padding: 10px 12px; border-radius: 16px; background: linear-gradient(140deg, #2a1012, #160709); border: 1px solid #4d1b1e; white-space: pre-wrap; overflow-wrap: anywhere; }
+.he + .he { margin-top: -3px; }
+form { display: grid; gap: 7px; }
+input, button, .go { width: 100%; min-height: 44px; border-radius: 22px; font: inherit; text-align: center; color: #fff; border: 1px solid #5c1f22; background: #1c0a0c; padding: 8px 12px; }
+input::placeholder { color: #c48f8f; }
+input:focus, button:focus-visible, a:focus-visible { outline: 2px solid #ff5a5a; outline-offset: 1px; }
+.go { background: linear-gradient(#ff4d4d, #c81414); border-color: #ff6b6b; font-weight: 600; text-decoration: none; display: grid; place-items: center; }
+.quick { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 7px; }
+small, a { color: #d7a9a9; font-size: 13px; }
+ol { padding-left: 20px; display: grid; gap: 9px; }
+code { display: block; margin-top: 4px; padding: 9px; border-radius: 10px; background: #1c0a0c; border: 1px solid #5c1f22; color: #fff; font-size: 13px; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.code { font-size: 24px; letter-spacing: .2em; }
+/* a round watch cuts the corners: the top and the end stay in the middle */
+@media (max-width: 320px) and (min-aspect-ratio: 1/1) and (max-aspect-ratio: 1/1) {
+  body { padding: 13vmin 9vmin 30vmin; }
+  header { justify-content: center; }
+  header span { display: none; }
+  .you, small { text-align: center; }
+}
+@media (max-width: 320px) { html { font-size: 16px; } .quick { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .wait header i { animation: none; } }
+</style></head>
+<body class="{class}"><header><i></i><span>ULTRON</span></header>
+{body}
+</body></html>

@@ -742,6 +742,29 @@ Ultron talks to your phone through **your own Telegram bot**: free, and only you
 - Anyone else who writes to your bot is ignored (you see it in **Comms**). While Ultron is locked, the bot only answers "locked".
 - What goes to your phone is set by `notify:` under `telegram:` in `config\settings.yaml` (reminders and calendar alerts by default; add `timers` for every timer). Timers you start from the phone always come back to the phone.
 
+## Your watch: Apple Watch, Galaxy Watch and any other
+
+Ultron answers on your wrist in three ways. There is nothing to add to Ultron, and nothing passes through an outside server (except Telegram, if you use it).
+
+| Your watch | How | Where it works |
+|---|---|---|
+| **Apple Watch** | A shortcut: say "Hey Siri, Ultron", speak, and Ultron's answer is read aloud or shown | At home, on your Wi-Fi |
+| **Galaxy Watch, Pixel Watch and other Wear OS watches** | Ultron's watch page, in the watch's browser (Samsung Internet is free in the Play Store) | At home, on your Wi-Fi |
+| **Any watch that shows your phone's messages** (Apple, Garmin, Fitbit, Huawei, Amazfit…) | Your Ultron bot in [Telegram](#your-phone-telegram): reminders and answers arrive on the watch. Where the watch lets you reply to messages, your reply is an order | Anywhere |
+
+**Add a watch** (once):
+1. In the dashboard open **Home**, switch it on, and click **Add a watch**. A square to scan, an address and 6 digits appear for 5 minutes.
+2. **Wear OS:** open that address in the watch's browser and type the digits. Keep the page in the browser's bookmarks.
+   **Apple Watch:** scan the square with the **iPhone**'s camera, then tap **Continue**. The page shows the six steps to make the shortcut, with your own address ready to copy. If the iPhone asks whether Shortcuts may use the local network, allow it.
+3. That's all. The watch is in the list under **My watches**; the ✕ removes it at once.
+
+The page fits round and square watches. It has a box to speak or type in, and buttons for today's calendar, the weather, a 5 minute timer, the music, your lights and finding your phone. It follows the watch's language (English or French).
+
+- **Safe by default:** the page exists only while **Home** is on and there is a watch (or a code) for it, and only answers addresses of your own network. Each watch has its own secret key; Ultron keeps only its fingerprint. Five wrong codes and the code is over. While Ultron is locked with your PIN, it only says "locked".
+- **Not encrypted:** watches refuse home-made certificates, so the words travel in the clear on your Wi-Fi. Use it only on a Wi-Fi with a password that you trust. For that reason a watch can't make Ultron use the mouse and keyboard or your connected tools: ask those on the PC or from Telegram.
+- **The PC's address can change** when your router restarts. If the watch stops finding Ultron, compare it with the address shown by **Add a watch** and correct it in the shortcut or bookmark, or have your router always give this PC the same address.
+- There is no Ultron app in the App Store: an app for the Apple Watch needs Apple's own language and a paid Apple developer account.
+
 ## Google Calendar
 
 **Connect it once** (about 10 minutes, free). Click **Google · connect** on the Calendar card: the window has an **Open** button for each step.

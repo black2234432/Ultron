@@ -87,12 +87,39 @@ struct Timer {
 }
 
 thread_local! {
-    /// true while a message from your phone is handled (Python: self._tl.origin == "phone")
-    static FROM_PHONE: Cell<bool> = const { Cell::new(false) };
+    /// where the message being handled comes from: HERE, PHONE or WATCH
+    static ASKED_FROM: Cell<u8> = const { Cell::new(HERE) };
+}
+const HERE: u8 = 0;
+const PHONE: u8 = 1;
+const WATCH: u8 = 2;
+
+fn as_asked_from<T>(place: u8, f: impl FnOnce() -> T) -> T {
+    struct Back(u8);
+    impl Drop for Back { fn drop(&mut self) { ASKED_FROM.with(|a| a.set(self.0)) } }
+    let _back = Back(ASKED_FROM.with(|a| a.replace(place)));
+    f()
+}
+/// Asked from away: the phone or a watch.
+fn from_phone_now() -> bool {
+    ASKED_FROM.with(Cell::get) != HERE
+}
+fn from_watch_now() -> bool {
+    ASKED_FROM.with(Cell::get) == WATCH
 }
 
-fn from_phone_now() -> bool {
-    FROM_PHONE.with(Cell::get)
+/// Who waits for the result of a longer job.
+enum Asker {
+    Here,
+    /// the message it answers
+    Phone(u64),
+    /// its page shows what comes in the chat as long as this is held
+    Watch(#[allow(dead_code)] home::watch::Count),
+}
+impl Asker {
+    fn place(&self) -> u8 {
+        match self { Asker::Here => HERE, Asker::Phone(_) => PHONE, Asker::Watch(_) => WATCH }
+    }
 }
 
 #[derive(Default)]
@@ -922,7 +949,7 @@ impl Ultron {
 
     // ------------------------------------------------------------------ web search (step 7)
     /// Runs on its own thread: search, let the brain read the snippets, then say the answer.
-    fn run_search(&self, sid: i64, query: &str, lang: &str, phone: Option<u64>) {
+    fn run_search(&self, sid: i64, query: &str, lang: &str, asker: Asker) {
         let t0 = now();
         let mut sources: Vec<Value> = Vec::new();
         let found = self.web.read().search(query, lang);
@@ -952,14 +979,8 @@ impl Ultron {
         }
         self.store.add_message("ultron", &answer, "system", Some(&action), lang);
         self.store.log("search", query);
-        if let Some(turn) = phone {
-            // asked from the phone: the answer goes back there (after "One moment, sir"), the laptop stays quiet
-            self.phone.wait_for_reply(turn);
-            self.phone.notify(&answer);
-        } else {
-            self.push_event(json!({"type": "search_done", "text": answer, "lang": lang, "id": sid,
-                                   "ok": status == "done", "seconds": ((now() - t0) * 10.0).round() / 10.0}));
-        }
+        self.tell(&asker, &answer, || json!({"type": "search_done", "text": answer, "lang": lang, "id": sid,
+                                             "ok": status == "done", "seconds": ((now() - t0) * 10.0).round() / 10.0}));
         self.store.update_search(sid, status, Some(&answer), Some(&json!(sources))); // last: marks it finished
     }
 
@@ -978,6 +999,22 @@ impl Ultron {
         out
     }
 
+    fn asker(&self) -> Asker {
+        match ASKED_FROM.with(Cell::get) {
+            HERE => Asker::Here,
+            PHONE => Asker::Phone(self.phone.this_turn()),
+            _ => Asker::Watch(self.watch_count()),
+        }
+    }
+    /// The result of a longer job, already in the chat: to the phone after "One moment, sir", or aloud on this PC.
+    /// What was asked from away leaves the laptop quiet.
+    fn tell(&self, asker: &Asker, msg: &str, event: impl FnOnce() -> Value) {
+        match asker {
+            Asker::Here => self.push_event(event()),
+            Asker::Phone(turn) => { self.phone.wait_for_reply(*turn); self.phone.notify(msg) }
+            Asker::Watch(_) => {}
+        }
+    }
     fn push_event(&self, ev: Value) {
         self.live.lock().events.push(ev);
     }
@@ -1087,9 +1124,7 @@ impl Ultron {
             return Some(t(lang, "Ultron is locked, sir. Unlock it on the laptop with your PIN.",
                           "Ultron est verrouillé, monsieur. Déverrouillez-le sur l'ordinateur avec votre code PIN.").into());
         }
-        FROM_PHONE.with(|f| f.set(true));
-        let res = self.send_message(text, "phone");
-        FROM_PHONE.with(|f| f.set(false));
+        let res = as_asked_from(PHONE, || self.send_message(text, "phone"));
         let short: String = text.chars().take(48).collect();
         self.store.log("phone", &format!("From your phone: {short}"));
         if res["ok"] == true { res["reply"].as_str().map(str::to_string) } else { None }
@@ -1125,7 +1160,7 @@ impl Ultron {
         let answering = (!from_phone_now()).then(crate::brain::Answering::start);
         *self.teacher.spoke.lock() = now();
         self.carver.pause.0.store(true, Ordering::SeqCst); // no practice while the owner is here
-        let own = self.show_reply(&bare, lang).or_else(|| self.opening_reply(&bare, home, lang)).or_else(|| self.hands_reply(&bare, lang)).or_else(|| self.tools_answer(&bare)).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.live_reply(&bare, lang)).or_else(|| self.library_reply(&bare, lang)).or_else(|| self.picture_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.draw_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
+        let own = self.show_reply(&bare, lang).or_else(|| self.opening_reply(&bare, home, lang)).or_else(|| self.hands_reply(&bare, lang)).or_else(|| if from_watch_now() { None } else { self.tools_answer(&bare) }).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.live_reply(&bare, lang)).or_else(|| self.library_reply(&bare, lang)).or_else(|| self.picture_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.draw_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
         let routed = if own.is_some() { None } else { router::route(if home.is_some() { &bare } else { text }, self) };
         let own = if routed.is_none() { own.or_else(|| self.code_reply(&bare, lang, true)).or_else(|| self.sculpt_guess(&bare, lang)) } else { own };
         let (reply, action, silent) = match (own, routed) {
@@ -1140,7 +1175,7 @@ impl Ultron {
                 shorten(&mut history[..before]);
                 let studied = self.teacher.learn.find(&bare, 2);
                 // a question about the owner's own files is answered from them
-                let tools = if studied.iter().any(|f| f.own) { None } else { self.tools_reply(&bare, lang, &history) };
+                let tools = if studied.iter().any(|f| f.own) || from_watch_now() { None } else { self.tools_reply(&bare, lang, &history) };
                 if let Some((reply, action)) = tools { (reply, Some(action.to_string()).filter(|a| !a.is_empty()), false) } else {
                 let reply = self.brain.reply_with(&bare, lang, &history, &self.store.memories(30), &studied).unwrap_or_else(|e| ts(lang,
                     format!("Something went wrong in my brain, sir: {e}"), format!("Un problème est survenu dans mon cerveau, monsieur : {e}")));
@@ -1172,6 +1207,14 @@ impl Ultron {
     /// "use my PC to ...", and "yes", "no" or "stop" while it works or waits. (reply, action)
     fn hands_reply(&self, text: &str, lang: &'static str) -> Option<(String, &'static str)> {
         let say = |en: &str, fr: &str| t(lang, en, fr).to_string();
+        // the line to a watch isn't encrypted: from there he can be stopped, nothing more
+        if from_watch_now() {
+            if self.hands.running() && hands::is_stop(text) {
+                self.hands.stop();
+                return Some((say("Stopping, sir.", "J'arrête, monsieur."), "pc stopped"));
+            }
+            return hands::parse(text).map(|_| (Self::not_from_a_watch(lang), "pc"));
+        }
         if self.hands.running() {
             if hands::is_stop(text) && !(self.hands.asking() && hands::yes_or_no(text) == Some(false)) {
                 self.hands.stop();
@@ -1204,8 +1247,14 @@ impl Ultron {
         Some(self.hands_ask(hands::Job { task, ..Default::default() }, lang))
     }
 
+    fn not_from_a_watch(lang: &str) -> String {
+        t(lang, "I only use the mouse and the keyboard when you ask me on the PC or from your phone, sir.",
+          "Je n'utilise la souris et le clavier que si vous me le demandez sur le PC ou depuis votre téléphone, monsieur.").into()
+    }
+
     /// Starts, or asks first: once for ever before the first time, and always for what is needed.
     pub(crate) fn hands_ask(&self, job: hands::Job, lang: &'static str) -> (String, &'static str) {
+        if from_watch_now() { return (Self::not_from_a_watch(lang), "pc") }
         if !self.hands.available() {
             return (t(lang, "I can't use this computer, sir.", "Je ne peux pas utiliser cet ordinateur, monsieur.").into(), "pc");
         }
@@ -1248,20 +1297,15 @@ impl Ultron {
             return busy();
         }
         self.store.log("pc", &format!("Using the PC: {}", if job.again.is_some() { "doing it again" } else { &job.task }.chars().take(80).collect::<String>()));
-        let turn = phone.then(|| self.phone.this_turn());
-        let _ = std::thread::Builder::new().name("hands".into()).spawn(move || me.hands_work(&job, lang, turn));
+        let asker = if phone { Asker::Phone(self.phone.this_turn()) } else { Asker::Here };
+        let _ = std::thread::Builder::new().name("hands".into()).spawn(move || me.hands_work(&job, lang, asker));
         (t(lang, "Right away, sir. Press Escape to stop me.", "Tout de suite, monsieur. Appuyez sur Échap pour m'arrêter.").into(), "using the pc")
     }
 
-    fn hands_work(&self, job: &hands::Job, lang: &str, phone: Option<u64>) {
+    fn hands_work(&self, job: &hands::Job, lang: &str, asker: Asker) {
         let tell = |msg: &str, action: &str| {
             self.store.add_message("ultron", msg, "system", Some(action), lang);
-            if let Some(turn) = phone {
-                self.phone.wait_for_reply(turn);
-                self.phone.notify(msg);
-            } else {
-                self.push_event(json!({"type": "pc", "text": msg, "lang": lang}));
-            }
+            self.tell(&asker, msg, || json!({"type": "pc", "text": msg, "lang": lang}));
         };
         let end = self.hands.run(job, lang, &hands::Helpers {
             think: &|m| self.brain.ask_clouds(m, hands::STEP_TOKENS).ok_or_else(|| self.needs_cloud(lang)),
@@ -1317,15 +1361,15 @@ impl Ultron {
                     return Some((say("I'm still working on the last design, sir.", "Je travaille encore sur le dernier design, monsieur."), "dashboard"));
                 }
                 self.design_said.store(false, Ordering::SeqCst);
-                let (text, phone) = (text.to_string(), from_phone_now().then(|| self.phone.this_turn()));
-                let _ = std::thread::Builder::new().name("design".into()).spawn(move || me.design(&text, lang, phone));
+                let (text, asker) = (text.to_string(), self.asker());
+                let _ = std::thread::Builder::new().name("design".into()).spawn(move || me.design(&text, lang, asker));
                 (say("I'm drawing it, sir. It takes a minute or two.", "Je le dessine, monsieur. Cela prend une minute ou deux."), "designing")
             }
         })
     }
 
     /// Runs on its own thread: an AI writes the design, it is checked, and shown. One second try if it can't be used.
-    fn design(&self, request: &str, lang: &str, phone: Option<u64>) {
+    fn design(&self, request: &str, lang: &str, asker: Asker) {
         let before = self.skin.now();
         let mut retry: Option<(String, String)> = None;
         let mut msg = None;
@@ -1361,12 +1405,7 @@ impl Ultron {
         self.store.add_message("ultron", &msg, "system", Some(action), lang);
         self.store.log("system", "Dashboard design");
         self.designing.store(false, Ordering::SeqCst);
-        if let Some(turn) = phone {
-            self.phone.wait_for_reply(turn);
-            self.phone.notify(&msg);
-        } else {
-            self.push_event(json!({"type": "design", "text": msg, "lang": lang}));
-        }
+        self.tell(&asker, &msg, || json!({"type": "design", "text": msg, "lang": lang}));
     }
 
     // ------------------------------------------------------------------ apps (config/apps.yaml)
@@ -2130,8 +2169,8 @@ impl Context for Ultron {
         let Some(me) = self.me.upgrade() else { return err("disabled") };
         let sid = self.store.add_search(query, lang);
         let (q, l) = (query.to_string(), lang.to_string());
-        let phone = from_phone_now().then(|| self.phone.this_turn());
-        if std::thread::Builder::new().name("web-search".into()).spawn(move || me.run_search(sid, &q, &l, phone)).is_err() {
+        let asker = self.asker();
+        if std::thread::Builder::new().name("web-search".into()).spawn(move || me.run_search(sid, &q, &l, asker)).is_err() {
             return err("disabled");
         }
         json!({"ok": true, "id": sid})

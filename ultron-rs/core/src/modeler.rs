@@ -93,7 +93,7 @@ impl Ultron {
     /// One long job at a time: "stop" cancels it, and its result comes in the chat, by voice or on the phone.
     pub(super) fn in_background(&self, what: &'static str, lang: &'static str, work: impl FnOnce() -> String + Send + 'static) {
         let Some(me) = self.me.upgrade() else { return };
-        let turn = from_phone_now().then(|| self.phone.this_turn());
+        let asker = self.asker();
         let m = &self.modeler;
         *m.doing.lock() = (what, now());
         m.busy.store(true, Ordering::SeqCst);
@@ -110,12 +110,7 @@ impl Ultron {
             }
             me.store.add_message("ultron", &msg, "system", Some("blender"), lang);
             *me.modeler.last.lock() = now();
-            if let Some(turn) = turn {
-                me.phone.wait_for_reply(turn);
-                me.phone.notify(&msg);
-            } else {
-                me.push_event(json!({"type": "pc", "text": msg, "lang": lang}));
-            }
+            me.tell(&asker, &msg, || json!({"type": "pc", "text": msg, "lang": lang}));
         });
         if spawned.is_err() {
             m.busy.store(false, Ordering::SeqCst);

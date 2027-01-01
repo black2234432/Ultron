@@ -41,6 +41,7 @@ tokio = { version = "1.54.2", features = ["rt-multi-thread", "time", "process", 
 rmcp = { version = "3.17", default-features = false, features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "reqwest"] }
 which = "8"
 png = "0.18.1"  # screenshots
+qrcodegen = "1.8"  # the address for a watch, as a picture for the phone's camera
 
 [dev-dependencies]
 anthropic = { version = "0.3", features = ["test-util"] }

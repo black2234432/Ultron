@@ -247,11 +247,11 @@ pub fn render_messages(msgs: &[Value]) {
         if !a.shown.borrow_mut().insert(id as i64) {
             continue;
         }
-        if fresh && m.str("source") == "phone" {
+        if fresh && ["phone", "watch"].contains(&m.str("source").as_str()) {
             crate::face::about("phone");
         }
         let who = if m.str("role") == "user" {
-            format!("You · {}", match m.str("source").as_str() { "voice" => "🎙 voice", "phone" => "📱 phone", _ => "⌨ typed" })
+            format!("You · {}", match m.str("source").as_str() { "voice" => "🎙 voice", "phone" => "📱 phone", "watch" => "⌚ watch", _ => "⌨ typed" })
         } else {
             "Ultron".to_string()
         };
@@ -259,7 +259,7 @@ pub fn render_messages(msgs: &[Value]) {
         bubble.set_class_name(&format!("msg {}", if m.str("role") == "user" { "user" } else { "ultron" }));
         bubble.set_inner_html(&format!("<small>{who} · {}</small>{}{}", hhmm(m.num("ts")), crate::code::html(&m.str("text")),
             if m.on("action") { format!("<div class=\"act\">action: {}</div>", esc(&m.str("action"))) } else { String::new() }));
-        if m.str("role") == "user" && m.str("source") != "phone" {
+        if m.str("role") == "user" && !["phone", "watch"].contains(&m.str("source").as_str()) {
             // the bubble shown the moment you pressed Enter: this is the same message, now saved
             if let Some(now) = chat.query_selector(".msg.now").ok().flatten() {
                 now.remove();

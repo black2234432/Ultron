@@ -155,7 +155,7 @@ impl Demo {
                         s("note", "", "", "the city comes from the second sheet", "explained: \"the city comes from the second sheet\""), s("type", "edit", "B2", "Rabat", "wrote \"Rabat\" in edit \"B2\""), s("keys", "", "", "ctrl+s", "pressed ctrl+s")]},
                     {"id": 1, "name": "<b>Save</b> the invoices", "ts": 1.0, "how": "", "steps": [s("click", "button", "Download", "", "clicked button \"Download\"")]}]})
             },
-            home: json!({"name": "LAPTOP-ULTRON", "problem": null, "code": null,
+            home: json!({"name": "LAPTOP-ULTRON", "problem": null, "code": null, "watch": {"list": [{"id": "w1", "name": "Apple Watch"}], "code": null},
                 "play": if param("game").is_some() { json!({"game": "Hollow Knight", "with": "OLD-LAPTOP", "theirs": 4, "mine": 2, "room": true}) } else { Value::Null },
                 "pcs": if param("game").is_some() { json!([{"id": "p2", "name": "OLD-LAPTOP", "on": true, "lend": "little", "ready": true, "cores": 8, "shares": true, "thinks": true}]) } else { json!([{"id": "p1", "name": "GAMING-PC", "on": true, "lend": "full", "ready": true, "cores": 16, "shares": true, "thinks": true}, {"id": "p2", "name": "OLD-LAPTOP", "on": false}]) },
                 "near": [{"id": "p3", "name": "<b>SALON</b>-PC"}],
@@ -713,6 +713,9 @@ impl Demo {
                 match m {
                     "home_code" => h["code"] = json!({"code": "482913", "left": 300}),
                     "home_code_stop" => h["code"] = Value::Null,
+                    "home_watch_code" => h["watch"]["code"] = json!({"code": "482913", "left": 300, "at": "192.168.1.20:48652", "qr": {"n": 21, "d": (0..441).filter(|i| i * 7 % 5 < 2).map(|i| format!("M{} {}h1v1h-1z", i % 21, i / 21)).collect::<String>()}}),
+                    "home_watch_stop" => h["watch"]["code"] = Value::Null,
+                    "home_watch_forget" => h["watch"]["list"] = json!([]),
                     "home_link" if arg(1) == "482913" => {
                         list(h, "near", &mut |l| l.retain(|p| p["id"] != id));
                         list(h, "pcs", &mut |l| l.push(json!({"id": id, "name": "SALON-PC", "on": true, "lend": "off", "shares": true})));
