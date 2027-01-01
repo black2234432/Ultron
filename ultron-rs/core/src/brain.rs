@@ -618,7 +618,7 @@ impl Brain {
     pub fn public(history: &[Value]) -> Vec<Value> {
         let mut public: Vec<Value> = vec![];
         for h in history {
-            if [crate::ultron::FROM_FILES, crate::ultron::FROM_TOOLS, coder::FROM_MINE].iter().any(|a| h["action"] == *a) {
+            if [crate::ultron::FROM_FILES, crate::ultron::FROM_TOOLS, crate::ultron::FROM_COACH, coder::FROM_MINE].iter().any(|a| h["action"] == *a) {
                 public.pop();
             } else {
                 public.push(h.clone());

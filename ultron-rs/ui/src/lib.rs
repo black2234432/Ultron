@@ -9,6 +9,7 @@ mod demo;
 mod face;
 mod faceid;
 mod hud;
+mod coach;
 mod home;
 mod lattice;
 mod learn;

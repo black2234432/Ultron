@@ -1,0 +1,33 @@
+# when (b breakfast, l lunch, s snack, d dinner);English;French;food:grams of an ordinary portion
+b;Oats with banana and yogurt;Flocons d'avoine, banane et yaourt;oats:50,banana:120,yogurt:125
+b;Eggs, wholemeal bread and a tomato;Oeufs, pain complet et une tomate;egg:110,wholemeal bread:70,tomato:120,olive oil:5
+b;Greek yogurt with fruit and almonds;Yaourt grec, fruits et amandes;greek yogurt:200,fruit:150,almonds:20
+b;Baghrir with honey, a yogurt and an orange;Baghrir au miel, yaourt et orange;baghrir:120,honey:10,yogurt:125,orange:140
+b;Bissara with bread and olive oil;Bissara, pain et huile d'olive;bissara:300,bread:60,olive oil:5
+b;Avocado and a boiled egg on toast;Avocat et oeuf dur sur toast;avocado:70,egg:55,toast:60
+b;Peanut butter on bread and a banana;Beurre de cacahuète sur du pain et une banane;peanut butter:25,wholemeal bread:70,banana:120
+b;Sweet potato with chickpeas and olive oil;Patate douce, pois chiches et huile d'olive;sweet potato:200,chickpeas:100,olive oil:5
+l;Grilled chicken, rice and salad;Poulet grillé, riz et salade;chicken:150,rice:200,moroccan salad:180,olive oil:5
+l;Chicken tagine with vegetables and bread;Tajine de poulet aux légumes et pain;chicken tagine:400,bread:70
+l;Lentils with rice and a carrot salad;Lentilles, riz et salade de carottes;lentils:250,rice:130,carrot:80,olive oil:10
+l;Baked fish, potatoes and green beans;Poisson au four, pommes de terre et haricots verts;fish:180,potato:250,green beans:180,olive oil:10
+l;Kefta with quinoa and a tomato salad;Kefta, quinoa et salade de tomates;kefta:120,quinoa:180,moroccan salad:180
+l;Couscous with seven vegetables and meat;Couscous aux sept légumes et viande;couscous:450
+l;Chickpeas, bulgur and grilled vegetables;Pois chiches, boulgour et légumes grillés;chickpeas:200,bulgur:180,vegetables:200,olive oil:10
+l;Tuna, potatoes, egg and salad;Thon, pommes de terre, oeuf et salade;tuna:120,potato:200,egg:55,salad:120,olive oil:10
+l;Tofu with rice and vegetables;Tofu, riz et légumes;tofu:180,rice:200,vegetables:200,olive oil:5
+s;An apple and a few almonds;Une pomme et quelques amandes;apple:150,almonds:20
+s;Greek yogurt with honey;Yaourt grec au miel;greek yogurt:170,honey:10
+s;Three dates and a glass of milk;Trois dattes et un verre de lait;dates:30,milk:200
+s;Carrots with hummus;Carottes et houmous;carrot:160,hummus:60
+s;A banana;Une banane;banana:120
+s;Fresh cheese with fruit;Fromage blanc et fruits;cottage cheese:150,fruit:150
+s;A boiled egg and an orange;Un oeuf dur et une orange;egg:55,orange:140
+d;Harira, a boiled egg and bread;Harira, oeuf dur et pain;harira:350,egg:55,bread:60,dates:20
+d;Salmon, sweet potato and broccoli;Saumon, patate douce et brocoli;salmon:140,sweet potato:200,broccoli:180
+d;Vegetable omelette, salad and bread;Omelette aux légumes, salade et pain;omelette:180,vegetables:150,salad:120,bread:50
+d;Turkey, zaalouk and bread;Dinde, zaalouk et pain;turkey:150,zaalouk:150,bread:60
+d;Vegetable soup, tuna and wholemeal bread;Soupe de légumes, thon et pain complet;soup:350,tuna:120,wholemeal bread:70,olive oil:5
+d;White beans in tomato with salad;Loubia à la tomate et salade;beans:300,tomato:120,salad:120,olive oil:10
+d;Grilled sardines, potatoes and a Moroccan salad;Sardines grillées, pommes de terre et salade marocaine;sardines:130,potato:200,moroccan salad:180
+d;Tofu, quinoa and spinach;Tofu, quinoa et épinards;tofu:150,quinoa:180,spinach:150,olive oil:5

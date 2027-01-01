@@ -8,6 +8,7 @@ pub mod brain;
 pub mod calm;
 pub mod briefing;
 pub mod cloud;
+pub mod coach;
 pub mod devices;
 pub mod docs;
 pub mod gcal;

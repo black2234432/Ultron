@@ -150,14 +150,14 @@ impl Request {
         let kind = self.head("content-type");
         let text = String::from_utf8_lossy(&self.body);
         let sent = if kind.contains("json") {
-            serde_json::from_str::<Value>(&text).ok().and_then(|v| v[name].as_str().map(String::from))
+            serde_json::from_str::<Value>(&text).ok().and_then(|v| v[name].as_str().map(String::from).or_else(|| v[name].as_f64().map(|n| n.to_string())))
         } else if let Some(b) = kind.split("boundary=").nth(1).filter(|_| kind.contains("multipart")) {
             let mark = format!("--{}", b.split(';').next().unwrap_or(b).trim_matches('"'));
             text.split(mark.as_str()).filter_map(|p| p.split_once("\r\n\r\n")).find(|(h, _)| h.contains(&format!("name=\"{name}\""))).map(|(_, v)| v.trim_end_matches("\r\n").to_string())
         } else if kind.starts_with("text/plain") {
             (name == "say").then(|| text.into_owned())
         } else { find(&self.body) };
-        sent.or_else(|| find(self.query.as_bytes())).unwrap_or_default().trim().chars().take(600).collect()
+        sent.or_else(|| find(self.query.as_bytes())).unwrap_or_default().trim().chars().take(if name == "say" || name == "text" { 600 } else { 6000 }).collect()
     }
     fn french(&self) -> bool {
         self.head("accept-language").trim_start().to_ascii_lowercase().starts_with("fr")
@@ -193,8 +193,8 @@ fn page(fr: bool, waiting: bool, body: &str) -> Say {
 
 /// The buttons: what is written on them, and what they say.
 fn quick(fr: bool, lights: bool, phone: bool) -> Vec<(&'static str, &'static str)> {
-    let mut all = if fr { vec![("Aujourd'hui", "qu'est-ce que j'ai aujourd'hui ?"), ("Météo", "quel temps fait-il ?"), ("Minuteur 5 min", "mets un minuteur de 5 minutes"), ("Musique · pause", "mets la musique en pause"), ("Chanson suivante", "chanson suivante")] }
-        else { vec![("Today", "what's on my calendar today?"), ("Weather", "what's the weather?"), ("Timer 5 min", "set a 5 minute timer"), ("Music · pause", "pause the music"), ("Next song", "next song")] };
+    let mut all = if fr { vec![("Aujourd'hui", "qu'est-ce que j'ai aujourd'hui ?"), ("Que manger ?", "qu'est-ce que je peux manger ?"), ("Mon bilan", "mon bilan"), ("Un verre d'eau", "j'ai bu un verre d'eau"), ("Météo", "quel temps fait-il ?"), ("Minuteur 5 min", "mets un minuteur de 5 minutes"), ("Musique · pause", "mets la musique en pause"), ("Chanson suivante", "chanson suivante")] }
+        else { vec![("Today", "what's on my calendar today?"), ("What to eat?", "what should I eat?"), ("My day", "how is my day going?"), ("Glass of water", "I drank a glass of water"), ("Weather", "what's the weather?"), ("Timer 5 min", "set a 5 minute timer"), ("Music · pause", "pause the music"), ("Next song", "next song")] };
     if lights { all.push(if fr { ("Éteindre les lumières", "éteins toutes les lumières") } else { ("Lights off", "turn off all the lights") }) }
     if phone { all.push(if fr { ("Trouver mon téléphone", "fais sonner mon téléphone") } else { ("Find my phone", "find my phone") }) }
     all
@@ -261,6 +261,11 @@ impl Ultron {
             }
             ("w", None) => self.watch_page(r.french(), key),
             ("w", Some("apple")) => self.watch_apple(r, key),
+            // what the watch counted, sent by a shortcut on its phone
+            ("health", None) => {
+                let fr = r.french();
+                Say::Words(self.coach_watch(&r.field("steps"), &r.field("active"), &r.field("weight"), if fr { "fr" } else { "en" }))
+            }
             ("ask", None) => {
                 let fr = if said.is_empty() { r.french() } else { detect_lang(&said) == "fr" };
                 if !said.is_empty() && !self.watch_ask(&said) {
@@ -316,7 +321,7 @@ impl Ultron {
     /// How to make the shortcut: an Apple Watch has no browser of its own.
     fn watch_apple(&self, r: &Request, key: &str) -> Say {
         let at = format!("http://{}", r.head("host"));
-        let (ask, open) = (esc(&format!("{at}/ask/{key}")), esc(&format!("{at}/w/{key}")));
+        let (ask, open, health) = (esc(&format!("{at}/ask/{key}")), esc(&format!("{at}/w/{key}")), esc(&format!("{at}/health/{key}")));
         let fr = r.french();
         let steps = if fr { format!("<p><b>Ultron sur votre Apple Watch</b></p><small>Faites ceci une fois, sur l'iPhone.</small><ol>\
             <li>Ouvrez <b>Raccourcis</b>, touchez <b>+</b> et nommez-le <b>Ultron</b>.</li>\
@@ -327,6 +332,15 @@ impl Ultron {
             <li>Touchez <b>ⓘ</b> et activez <b>Afficher sur l'Apple Watch</b>.</li></ol>\
             <p>Dites ensuite « Dis Siri, Ultron » à votre montre, ou touchez le raccourci.</p>\
             <small>La page peut aussi s'ouvrir sur la montre : envoyez-vous ce lien par Messages et touchez-le sur la montre.</small><code>{open}</code>\
+            <p><b>Vos pas et vos calories</b></p><small>Un second raccourci, pour que votre coach les connaisse.</small><ol>\
+            <li>Nouveau raccourci : nommez-le <b>Ma santé</b>.</li>\
+            <li>Ajoutez <b>Rechercher des échantillons de santé</b>. Type : <b>Pas</b>. Date de début : <b>aujourd'hui</b>. Regrouper par : <b>Jour</b>.</li>\
+            <li>Ajoutez la même action avec le type <b>Énergie active</b>.</li>\
+            <li>Ajoutez <b>Obtenir le contenu de l'URL</b> et collez ceci :<code>{health}</code></li>\
+            <li>Méthode : <b>POST</b>. Corps : <b>Formulaire</b>. Deux champs texte : <b>steps</b> avec les premiers échantillons, <b>active</b> avec les seconds.</li>\
+            <li>Ajoutez <b>Afficher le résultat</b>, lancez-le et autorisez l'accès à Santé. Comparez le nombre avec l'app Santé.</li>\
+            <li>Pour que ce soit automatique : onglet <b>Automatisation</b>, <b>+</b>, <b>App</b>, une app que vous ouvrez souvent, <b>Exécuter immédiatement</b>, puis ce raccourci.</li></ol>\
+            <small>Un iPhone verrouillé ne donne pas vos données de santé : cela marche quand vous l'utilisez.</small>\
             <small>Ces adresses sont votre clé : ne les donnez à personne.</small><a class=\"go\" href=\"/w/{key}\">Ouvrir la page</a>") }
             else { format!("<p><b>Ultron on your Apple Watch</b></p><small>Do this once, on the iPhone.</small><ol>\
             <li>Open <b>Shortcuts</b>, tap <b>+</b> and name it <b>Ultron</b>.</li>\
@@ -337,6 +351,15 @@ impl Ultron {
             <li>Tap <b>ⓘ</b> and switch on <b>Show on Apple Watch</b>.</li></ol>\
             <p>Then say \"Hey Siri, Ultron\" to your watch, or tap the shortcut.</p>\
             <small>The page can open on the watch too: send yourself this link with Messages and tap it on the watch.</small><code>{open}</code>\
+            <p><b>Your steps and calories</b></p><small>A second shortcut, so that your coach knows them.</small><ol>\
+            <li>New shortcut: name it <b>My health</b>.</li>\
+            <li>Add <b>Find Health Samples</b>. Type: <b>Steps</b>. Start Date: <b>is today</b>. Group by: <b>Day</b>.</li>\
+            <li>Add the same action with the type <b>Active Energy</b>.</li>\
+            <li>Add <b>Get Contents of URL</b> and paste this:<code>{health}</code></li>\
+            <li>Method: <b>POST</b>. Request Body: <b>Form</b>. Two text fields: <b>steps</b> with the first samples, <b>active</b> with the second.</li>\
+            <li>Add <b>Show Result</b>, run it and allow it to read Health. Compare the number with the Health app.</li>\
+            <li>To make it automatic: <b>Automation</b> tab, <b>+</b>, <b>App</b>, an app you open often, <b>Run Immediately</b>, then this shortcut.</li></ol>\
+            <small>A locked iPhone doesn't give your health data: this works while you use it.</small>\
             <small>These addresses are your key: give them to nobody.</small><a class=\"go\" href=\"/w/{key}\">Open the page</a>") };
         page(fr, false, &steps)
     }
@@ -412,6 +435,7 @@ impl Ultron {
                 let at = chrono::DateTime::from_timestamp(end as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
                 b += &format!("<small>⏱ {} · {at}</small>", esc(&label));
             }
+            if let Some(l) = self.coach_line(if fr { "fr" } else { "en" }) { b += &format!("<small>{}</small>", esc(&l)) }
             let lights = self.home.devices().iter().any(|d| d.kind == "light");
             let buttons: String = quick(fr, lights, self.phone.connected()).iter().map(|(name, says)| format!("<button name=\"say\" value=\"{}\">{}</button>", esc(says), esc(name))).collect();
             let (hint, go) = if fr { ("Parlez ou écrivez", "Demander") } else { ("Speak or type", "Ask") };

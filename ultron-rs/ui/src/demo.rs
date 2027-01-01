@@ -47,6 +47,7 @@ pub struct Demo {
     skins: Vec<Value>,
     learn: Value,
     home: Value,
+    coach: Value,
     show: Value,
     mcp: Value,
     made: Value,
@@ -155,6 +156,10 @@ impl Demo {
                         s("note", "", "", "the city comes from the second sheet", "explained: \"the city comes from the second sheet\""), s("type", "edit", "B2", "Rabat", "wrote \"Rabat\" in edit \"B2\""), s("keys", "", "", "ctrl+s", "pressed ctrl+s")]},
                     {"id": 1, "name": "<b>Save</b> the invoices", "ts": 1.0, "how": "", "steps": [s("click", "button", "Download", "", "clicked button \"Download\"")]}]})
             },
+            coach: json!({"profile": {"sex": "m", "age": 25, "cm": 178, "kg": 78, "goal": "lose", "diet": "all", "avoid": "nuts", "care": false, "steps": 8000, "nudge": true, "phone": false}, "known": true, "aim": "lose", "why": "",
+                "steps": 6420, "moved": 310, "felt": true, "burned": 1490, "eaten": [1090, 74, 120, 31], "target": 2130, "protein": 125, "water": 750, "row": 0, "idea": null,
+                "foods": [{"id": 1, "ts": today() + 28500.0, "name": "2 eggs, wholemeal bread", "kcal": 300}, {"id": 2, "ts": today() + 37200.0, "name": "coffee with milk", "kcal": 110}, {"id": 3, "ts": today() + 47400.0, "name": "chicken tagine, bread", "kcal": 680}],
+                "week": (0..7).map(|i| json!({"day": (String::from(js_sys::Date::new(&((today() - (6 - i) as f64 * 86400.0 + 43200.0) * 1000.0).into()).to_iso_string())[..10].to_string()), "steps": ([7210, 9340, 4120, 8050, 11200, 8430, 6420][i as usize])})).collect::<Vec<_>>()}),
             home: json!({"name": "LAPTOP-ULTRON", "problem": null, "code": null, "watch": {"list": [{"id": "w1", "name": "Apple Watch"}], "code": null},
                 "play": if param("game").is_some() { json!({"game": "Hollow Knight", "with": "OLD-LAPTOP", "theirs": 4, "mine": 2, "room": true}) } else { Value::Null },
                 "pcs": if param("game").is_some() { json!([{"id": "p2", "name": "OLD-LAPTOP", "on": true, "lend": "little", "ready": true, "cores": 8, "shares": true, "thinks": true}]) } else { json!([{"id": "p1", "name": "GAMING-PC", "on": true, "lend": "full", "ready": true, "cores": 16, "shares": true, "thinks": true}, {"id": "p2", "name": "OLD-LAPTOP", "on": false}]) },
@@ -704,6 +709,25 @@ impl Demo {
                     one("microsoft-learn", "Microsoft Learn", "Microsoft's own help for Windows, Office, Azure and code. Free, without a key.", "", false, true),
                     one("airtable", "Airtable", "Your Airtable tables: reads and changes what you tick when you make the key.", "Key (starts with pat)", true, true),
                     one("elevenlabs", "ElevenLabs", "Voices, sounds and music, saved on your desktop. Uses your ElevenLabs credit. Needs uv.", "ElevenLabs key", true, true)]});
+                r
+            }
+            m if m.starts_with("coach_") => {
+                let c = &mut self.coach;
+                let mut r = json!({"ok": true});
+                match m {
+                    "coach_water" => c["water"] = json!(c.num("water") + 250.0),
+                    "coach_profile" => for (k, v) in args.first().and_then(Value::as_object).into_iter().flatten() { c["profile"][k] = v.clone() },
+                    "coach_food" => {
+                        c["foods"].as_array_mut().unwrap().push(json!({"id": now(), "ts": now(), "name": arg(0), "kcal": 250}));
+                        c["eaten"][0] = json!(c["eaten"][0].as_f64().unwrap_or(0.0) + 250.0);
+                        r["said"] = json!(format!("Noted, sir: {}, about 250 calories.", arg(0).as_str().unwrap_or("")));
+                    }
+                    "coach_remove" => { let id = args[0].as_f64(); c["foods"].as_array_mut().unwrap().retain(|f| f["id"].as_f64() != id) }
+                    "coach_idea" => c["idea"] = json!({"name": "Salmon, sweet potato and broccoli", "parts": "150 g salmon, 210 g sweet potato, 190 g broccoli", "kcal": 570, "protein": 42}),
+                    "coach_eat" => c["idea"] = Value::Null,
+                    _ => {}
+                }
+                r["coach"] = c.clone();
                 r
             }
             m if m.starts_with("home_") => {

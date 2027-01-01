@@ -73,6 +73,9 @@ pub mod opening;
 mod tooling;
 #[path = "home.rs"]
 mod home;
+#[path = "coaching.rs"]
+mod coaching;
+pub use coaching::FROM_COACH;
 pub use teacher::{Seen, Teacher, FROM_FILES};
 pub use tooling::{FROM_TOOLS, WITH_TOOLS};
 
@@ -233,6 +236,7 @@ pub struct Ultron {
     teacher: Teacher,
     /// linked PCs and home devices (home.rs)
     home: home::Home,
+    coaching: coaching::Coaching,
     /// Face ID (faceguard.rs, faceid.rs)
     face: faceguard::FaceGuard,
     games: games::Games,
@@ -286,6 +290,7 @@ impl Ultron {
         }).as_object().unwrap().clone();
         let prefs = Prefs::new(root.join("data").join("prefs.json"), defaults);
         let store = Storage::open(&root.join("data").join("ultron.db"))?;
+        let coaching = coaching::Coaching::new(root)?;
         let cities = settings.get("weather.cities").as_sequence().map(|s| s.iter().filter_map(|c| Some(City {
             name: c.get("name")?.as_str()?.to_string(),
             lat: c.get("lat")?.as_f64()?,
@@ -377,7 +382,7 @@ impl Ultron {
             spotify, spotify_logged: AtomicBool::new(false),
             phone, phone_logged: AtomicBool::new(false), notify_phone,
             cal, cal_logged: AtomicBool::new(false), alerted: Mutex::new(HashSet::new()),
-            show: Arc::new(crate::show::Show::new(root)), show_after: AtomicBool::new(false), mcp: Arc::new(crate::mcp::Mcp::new(root)), tool_talk: Mutex::new(None), opening: opening::Opening::new(root), hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), saying: AtomicUsize::new(0), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root), face: faceguard::FaceGuard::new(root), games: Default::default(), around: Default::default(), calmed: Mutex::new(0.0),
+            show: Arc::new(crate::show::Show::new(root)), show_after: AtomicBool::new(false), mcp: Arc::new(crate::mcp::Mcp::new(root)), tool_talk: Mutex::new(None), opening: opening::Opening::new(root), hands: Arc::new(Hands::new()), first_yes: Mutex::new(None), skin: Skin::new(root), designing: AtomicBool::new(false), design_said: AtomicBool::new(true), saying: AtomicUsize::new(0), modeler: modeler::Modeler::new(root), carver, shelf: Default::default(), easel: Default::default(), teacher, home: home::Home::new(root), coaching, face: faceguard::FaceGuard::new(root), games: Default::default(), around: Default::default(), calmed: Mutex::new(0.0),
         }}))
     }
 
@@ -408,6 +413,7 @@ impl Ultron {
             me.calm_tick();
             me.read_ahead();
             me.around_tick();
+            me.coach_tick();
         }).ok();
         crate::calm::set_on(self.prefs.get_bool("calm"));
         self.back_from_game();
@@ -691,6 +697,9 @@ impl Ultron {
             return Ok(v);
         }
         if let Some(v) = method.starts_with("show_").then(|| self.show_call(method, args)).flatten() {
+            return Ok(v);
+        }
+        if let Some(v) = method.starts_with("coach_").then(|| self.coach_call(method, args)).flatten() {
             return Ok(v);
         }
         if let Some(v) = method.starts_with("home_").then(|| self.home_call(method, args)).flatten() {
@@ -1160,7 +1169,7 @@ impl Ultron {
         let answering = (!from_phone_now()).then(crate::brain::Answering::start);
         *self.teacher.spoke.lock() = now();
         self.carver.pause.0.store(true, Ordering::SeqCst); // no practice while the owner is here
-        let own = self.show_reply(&bare, lang).or_else(|| self.opening_reply(&bare, home, lang)).or_else(|| self.hands_reply(&bare, lang)).or_else(|| if from_watch_now() { None } else { self.tools_answer(&bare) }).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.live_reply(&bare, lang)).or_else(|| self.library_reply(&bare, lang)).or_else(|| self.picture_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.draw_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
+        let own = self.show_reply(&bare, lang).or_else(|| self.opening_reply(&bare, home, lang)).or_else(|| self.hands_reply(&bare, lang)).or_else(|| if from_watch_now() { None } else { self.tools_answer(&bare) }).or_else(|| self.home_reply(&bare, lang)).or_else(|| self.coach_reply(&bare, lang)).or_else(|| self.live_reply(&bare, lang)).or_else(|| self.library_reply(&bare, lang)).or_else(|| self.picture_reply(&bare, lang)).or_else(|| self.sculpt_reply(&bare, lang)).or_else(|| self.blender_reply(&bare, lang)).or_else(|| self.draw_reply(&bare, lang)).or_else(|| self.skin_reply(&bare, lang)).or_else(|| self.learn_reply(&bare, lang)).or_else(|| self.code_reply(&bare, lang, false));
         let routed = if own.is_some() { None } else { router::route(if home.is_some() { &bare } else { text }, self) };
         let own = if routed.is_none() { own.or_else(|| self.code_reply(&bare, lang, true)).or_else(|| self.sculpt_guess(&bare, lang)) } else { own };
         let (reply, action, silent) = match (own, routed) {

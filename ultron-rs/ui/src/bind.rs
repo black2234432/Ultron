@@ -927,6 +927,7 @@ pub fn bind_ui() {
     crate::skin::bind();
     crate::learn::bind();
     crate::home::bind();
+    crate::coach::bind();
     crate::show::bind();
     crate::tools::bind();
     crate::faceid::bind();
@@ -1067,6 +1068,10 @@ pub fn bind_ui() {
         }
         if body_has("setm-open") {
             if esc_key { close_settings(); }
+            return;
+        }
+        if body_has("cch-open") {
+            if esc_key { crate::coach::close(); }
             return;
         }
         if body_has("hom-open") {

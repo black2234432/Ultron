@@ -1,0 +1,127 @@
+# English names;French names;usual portion g[/one slice g];per 100 g: kcal;protein;carbs;fat;what it is
+# m meat, f fish and seafood, e egg, d milk, g gluten, n nuts, h honey, l a drink or a soup (1 g = 1 ml), u counted one by one
+# Usual values, rounded: a home dish can differ by a third.
+egg,eggs;œuf;55;143;12.5;1;9.5;eu
+omelette,omelet,scrambled eggs;omelette,œufs brouillés;120;155;10.5;1;12;e
+chicken,chicken breast;poulet,blanc de poulet;150;165;31;0;3.6;m
+turkey;dinde;150;150;29;0;3.5;m
+beef,steak;boeuf,steak,bifteck;150;220;26;0;13;m
+minced meat,ground beef,kefta;viande hachée,kefta;120;250;25;1;16;m
+lamb;agneau;150;260;25;0;17;m
+sausage,sausages,merguez;saucisse,merguez;100;300;16;2;26;m
+fish,white fish,cod;poisson,cabillaud,merlan;150;105;22;0;1.5;f
+salmon;saumon;150;205;22;0;13;f
+tuna;thon;100;130;28;0;1.5;f
+sardines,sardine;sardines;100;205;24;0;11.5;f
+shrimp,shrimps,prawns;crevettes;120;99;23;0.5;0.8;f
+tofu;tofu;130;130;14;2.5;8;
+lentils,lentil;lentilles;200;115;9;20;0.4;
+chickpeas,chickpea;pois chiches;180;160;8.5;26;2.6;
+beans,white beans;haricots,haricot blanc,loubia;200;125;8.5;22;0.6;
+hummus,houmous;houmous;60;240;7.5;15;17;
+falafel;falafel;100;330;13;32;18;
+rice;riz;180;130;2.7;28;0.3;
+pasta,spaghetti,noodles,macaroni;pâtes,spaghetti,nouilles,macaroni;220;155;5.8;31;0.9;g
+pasta bolognese,spaghetti bolognese;pâtes bolognaise,spaghetti bolognaise;350;145;7.5;17;5;mg
+lasagna,lasagne;lasagne;300;150;8;13;7.5;mgd
+quinoa;quinoa;180;120;4.4;21;1.9;
+bulgur;boulgour;180;85;3;18.5;0.2;g
+couscous;couscous;400;130;6.5;17;4;mg
+plain couscous;semoule;180;112;3.8;23;0.2;g
+potato,potatoes;pomme de terre,patate;200;87;2;20;0.1;
+sweet potato,sweet potatoes;patate douce;200;90;2;21;0.2;
+mashed potatoes,mashed potato;purée;250;110;2;15;4.5;d
+fries,french fries;frites;150;310;3.5;41;15;
+crisps,chips,potato chips;chips;30;535;6.5;53;33;
+bread,khobz,baguette;pain,khobz,baguette;60/35;265;9;50;2;g
+wholemeal bread,whole wheat bread,brown bread;pain complet;60/35;245;10;42;3.3;g
+toast;biscotte,toast;30/30;300;10;54;4;g
+msemen;msemen,msemmen;90;330;7.5;47;12.5;gu
+baghrir;baghrir;60;190;5;38;1.5;gu
+harcha;harcha;90;340;7;45;15;gdu
+croissant;croissant;60;410;8;45;21;gdu
+chocolate croissant;pain au chocolat,chocolatine;70;420;7.5;45;23;gdu
+pancake,pancakes,crepe;crêpe,pancake;60;220;6.5;29;9;gdeu
+cereal,cereals,cornflakes;céréales;45;375;7.5;80;4;g
+oats,oatmeal,porridge;flocons d'avoine,avoine,porridge;50;375;13;60;7;g
+granola,muesli;granola,muesli;50;430;10;62;16;gn
+pizza;pizza;400/110;260;11;31;10;gd
+burger,hamburger,cheeseburger;burger,hamburger,cheeseburger;220;260;13;21;13.5;mgdu
+hot dog;hot dog;150;270;10;23;15;mgu
+sandwich;sandwich;200;240;11;26;10;g
+chicken sandwich;sandwich au poulet;220;220;14;24;7.5;mg
+tuna sandwich;sandwich au thon;220;225;13;25;8;fg
+kebab,shawarma,doner,tacos,taco;kebab,chawarma,shawarma,tacos;350;215;12;19;10;mgdu
+wrap;wrap;220;220;11;24;9;g
+tagine,tajine;tajine,tagine;400;115;9;7;6;m
+chicken tagine,chicken tajine;tajine de poulet,tagine de poulet;400;110;11;6;5;m
+rfissa;rfissa;400;175;11;17;7.5;mg
+pastilla,bastilla;pastilla,bastilla;250;270;13;22;15;mgen
+harira;harira;300;65;3.5;10;1.3;gl
+bissara;bissara,bessara;300;85;5.5;12;2;l
+zaalouk,eggplant salad;zaalouk;120;90;1.5;7;6.5;
+soup,vegetable soup;soupe,soupe de légumes,potage;300;45;1.5;7;1.2;l
+salad,green salad;salade,salade verte;120;35;1.3;4;1.6;
+moroccan salad,tomato salad;salade marocaine,salade de tomates;180;50;1;5;3;
+caesar salad;salade césar;300;140;9;7;9;mgdef
+vegetables,veggies,mixed vegetables;légumes;200;50;2.3;8;0.8;
+tomato,tomatoes;tomate;120;18;0.9;3.9;0.2;u
+cucumber;concombre;120;14;0.7;2.5;0.1;
+carrot,carrots;carotte;80;41;0.9;9;0.2;u
+broccoli;brocoli;180;35;2.5;6;0.4;
+green beans;haricots verts;180;33;1.9;6;0.3;
+spinach;épinards;150;25;2.9;3;0.4;
+avocado;avocat;100;160;2;8.5;15;
+olives,olive;olive;30;150;1;4;15;
+corn,sweetcorn;maïs;120;96;3.4;20;1.5;
+apple;pomme;150;53;0.3;13;0.2;u
+banana;banane;120;89;1.1;22;0.3;u
+orange,mandarin,clementine;orange,mandarine,clementine;140;47;0.9;11;0.1;u
+date,dates;datte;10;282;2.5;73;0.4;u
+grapes;raisin;120;69;0.7;17;0.2;
+strawberries,strawberry;fraises;150;33;0.7;7;0.3;
+watermelon;pastèque;300;30;0.6;7.5;0.2;
+melon;melon;250;34;0.8;8;0.2;
+mango;mangue;200;60;0.8;14;0.4;
+peach,pear;pêche,poire;150;48;0.6;12;0.2;u
+fig,figs;figue;50;74;0.8;18;0.3;u
+pomegranate;grenade;150;83;1.7;17;1.2;
+fruit,fruits,fruit salad;fruit,salade de fruits;150;55;0.7;13;0.2;
+yogurt,yoghurt;yaourt,yogourt;125;65;4;6;2.5;du
+greek yogurt,skyr;yaourt grec,skyr;170;75;9;4;2.5;d
+cheese;fromage;30/25;350;23;2;28;d
+cottage cheese,fresh cheese;fromage blanc,fromage frais;100;95;11;4;4;d
+milk;lait;250;48;3.3;4.8;1.6;dl
+plant milk,soy milk,almond milk;lait végétal,lait de soja,lait d'amande;250;35;2;2.5;1.8;l
+butter;beurre;10;740;0.8;0.5;82;d
+olive oil,oil;huile d'olive,huile;10;890;0;0;99;
+mayonnaise,mayo;mayonnaise;15;680;1;2;75;e
+ketchup;ketchup;15;105;1.2;25;0.1;
+honey;miel;15;305;0.3;82;0;h
+jam;confiture;20;250;0.4;61;0.1;
+sugar;sucre;6;400;0;100;0;
+peanut butter;beurre de cacahuète;20;600;25;14;50;n
+almonds,almond;amandes;30;600;21;9;51;n
+nuts,walnuts;noix,fruits secs;30;630;17;11;58;n
+peanuts;cacahuètes,arachide;30;590;26;14;49;n
+protein shake,whey,protein powder;shake protéiné,whey,protéine en poudre;30;380;75;8;6;d
+protein bar;barre protéinée;55;360;33;35;11;dnu
+chocolate;chocolat;25;540;6.5;56;31;dn
+dark chocolate;chocolat noir;20;570;8;42;40;
+biscuit,biscuits,cookies,cookie;biscuit,cookie;15;480;6;66;21;gdu
+cake;gâteau;100/100;370;5;50;17;gde
+chebakia;chebakia;40;460;6;58;22;gnhu
+sellou,sfouf;sellou,sfouf;40;480;11;48;27;gnh
+ice cream;glace;100;205;3.5;24;11;d
+candy,sweets;bonbons;30;380;0;94;0.5;
+popcorn;pop corn;30;430;10;65;14;
+coffee,black coffee,espresso;café,café noir,expresso;100;2;0.1;0;0;l
+coffee with milk,latte,cappuccino;café au lait,latte,cappuccino;250;45;2.6;4;1.9;dl
+tea,green tea;thé,thé vert;200;1;0;0.2;0;l
+mint tea,moroccan tea;thé à la menthe;150;32;0;8;0;l
+juice,orange juice;jus,jus d'orange;250;45;0.6;10;0.1;l
+soda,coke,cola,lemonade;soda,coca,cola,limonade;330;42;0;10.6;0;l
+diet coke,coke zero;coca zero,coca light;330;1;0;0;0;l
+energy drink;boisson énergisante;250;45;0;11;0;l
+smoothie;smoothie;300;60;1;13;0.5;l
+water;eau;250;0;0;0;0;l

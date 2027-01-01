@@ -967,3 +967,35 @@ body.face-ok #lockFace { display: flex; }
   #cardReminders { min-height: 84px; }
   #cardComms .list { max-height: 44px; }
 }
+
+/* ================= COACH (coach.rs) ================= */
+body.cch-open #cch { display: grid; }
+#btnCoach.on { color: #fff; box-shadow: inset 0 0 0 1px rgba(255,90,90,.7); }
+.cc-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.cc-tiles > div { display: grid; align-content: start; justify-items: start; gap: 5px; min-height: 96px; padding: 11px 14px; border-radius: 18px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06); }
+.cc-tiles b { font-size: 22px; font-weight: 600; line-height: 1.1; color: #fff; font-variant-numeric: tabular-nums; }
+.cc-bar { position: relative; width: 100%; height: 5px; border-radius: 9px; overflow: hidden; background: rgba(255,255,255,.09); }
+.cc-bar::after { content: ""; position: absolute; inset: 0; width: var(--at, 0%); border-radius: 9px; background: var(--red); transition: width .5s; }
+#cch .lr-cols { margin-top: 16px; }
+#ccFoods { height: 208px; }
+#ccSaid:empty, #ccWhy:empty { display: none; }
+#ccFoods .lr-row { padding: 6px 8px 6px 12px; }
+#ccIdea { display: grid; align-content: start; gap: 5px; min-height: 92px; padding: 12px 14px; border-radius: 16px; background: rgba(255,40,40,.07); border: 1px solid rgba(255,60,60,.28); }
+#ccIdea b { font-size: 13.5px; font-weight: 600; color: #fff; }
+#cchCard:not(.cc-has) #ccAte { display: none; }
+#ccWeek { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+#ccWeek > div { display: grid; grid-template-rows: 14px 62px 16px; gap: 3px; justify-items: center; font-size: 10.5px; color: var(--text-2); }
+#ccWeek i { align-self: end; width: 100%; max-width: 22px; height: max(3px, var(--at, 0%)); border-radius: 6px 6px 2px 2px; background: rgba(255,255,255,.2); }
+#ccWeek .good i { background: var(--red); }
+.cc-me { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.cc-me label { display: grid; gap: 3px; font-size: 11.5px; color: var(--text-2); }
+.lr-card .cc-me :is(input, select) { width: 100%; min-width: 0; height: 30px; font: inherit; font-size: 12.5px; color: #fff; background: #1a0506; border: 1px solid rgba(255,90,90,.35); border-radius: 10px; padding: 3px 8px; }
+.cc-me :is(input, select):focus-visible { outline: 2px solid var(--red-hi); outline-offset: 1px; }
+#cch .lr-opt { line-height: 1.35; }
+#cch .lr-foot { flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) { .cc-bar::after { transition: none; } }
+#cch .lr-cols { flex: none; }
+#cchCard { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #4a1010 transparent; }
+/* the clock needs the room of the two languages on a laptop screen */
+@media (max-width: 1700px) { .chip-lang { display: none; } .win-btns { gap: 6px; } .chips { gap: 6px; } .top .chip { padding-inline: 11px; letter-spacing: .08em; } }
+@media (max-width: 1340px) { .chips { gap: 4px; } .top .chip { padding-inline: 9px; letter-spacing: .03em; } }

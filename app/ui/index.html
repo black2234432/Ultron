@@ -39,10 +39,12 @@
       <button class="chip" id="chipSpotify" title="Connect Spotify"><i class="dot dim"></i>Spotify</button>
       <button class="chip" id="chipPhone" title="Your phone, through Telegram"><i class="dot dim"></i>Phone</button>
       <button class="chip" id="chipAi" title="Who answers: ChatGPT, then Claude, then Grok, then the brain on this PC"><i class="dot"></i>AI · This PC</button>
-      <span class="chip">FR · EN</span>
+      <span class="chip chip-lang">FR · EN</span>
       <span class="chip clock" id="clock">--</span>
     </div>
     <div class="win-btns">
+      <button class="round glass" id="btnCoach" title="Coach · Santé et repas">
+        <svg viewBox="0 0 24 24"><path d="M12 20S3.5 15 3.5 9.2A4.6 4.6 0 0 1 12 6.8a4.6 4.6 0 0 1 8.5 2.4C20.5 15 12 20 12 20z"/><path d="M6.5 12h3l1.5-2.8 2 5 1.5-2.2h3"/></svg></button>
       <button class="round glass" id="btnHome" title="Home · Maison">
         <svg viewBox="0 0 24 24"><path d="M3.5 11.5L12 4l8.5 7.5M6 9.8V19.5h12V9.8"/><path d="M9.5 15.2a3.6 3.6 0 0 1 5 0M12 17.6v.01"/></svg></button>
       <button class="round glass" id="btnShow" title="Show him what to do · Montrez-lui">
@@ -522,6 +524,54 @@
     </div>
     <p class="err" id="hmErr"></p>
     <div class="lr-foot"><button class="vbtn" id="hmClose" type="button">Close</button></div>
+  </div>
+</div>
+
+<!-- steps, calories and meals (coach.rs) -->
+<div id="cch" class="setup-modal">
+  <div class="glass lock-card lr-card" id="cchCard">
+    <header><h1>COACH</h1><p>SANTÉ ET REPAS · EVERYTHING STAYS ON THIS PC</p></header>
+    <div class="cc-tiles">
+      <div><small>Steps</small><b id="ccSteps"></b><i class="cc-bar" id="ccStepsBar"></i><small id="ccStepsNote"></small></div>
+      <div><small>Burned</small><b id="ccBurned"></b><small id="ccBurnedNote"></small></div>
+      <div><small>Eaten</small><b id="ccEaten"></b><i class="cc-bar" id="ccEatenBar"></i><small id="ccEatenNote"></small></div>
+      <div><small>Protein</small><b id="ccProtein"></b><i class="cc-bar" id="ccProteinBar"></i><small id="ccProteinNote"></small></div>
+      <div><small>Water</small><b id="ccWater"></b><button class="lr-chip" id="ccDrink" type="button">+ a glass</button></div>
+    </div>
+    <div class="lr-cols">
+      <section>
+        <h4>Eaten today</h4>
+        <input class="sp-input" id="ccFood" maxlength="200" placeholder="2 eggs and bread, then Enter" aria-label="What you ate" autocomplete="off" spellcheck="false">
+        <small id="ccSaid"></small>
+        <div class="lr-list" id="ccFoods"></div>
+      </section>
+      <section>
+        <h4>What to eat now</h4>
+        <div id="ccIdea"></div>
+        <div class="lr-add"><button class="vbtn" id="ccNext" type="button">Give me an idea</button><button class="vbtn" id="ccAte" type="button">I ate it</button></div>
+        <h4>Steps, last 7 days</h4>
+        <div id="ccWeek"></div>
+      </section>
+      <section>
+        <h4>About you</h4>
+        <div class="cc-me">
+          <label>Age<input type="number" data-me="age" min="13" max="110" inputmode="numeric"></label>
+          <label>Height, cm<input type="number" data-me="cm" min="120" max="230" inputmode="numeric"></label>
+          <label>Weight, kg<input type="number" data-me="kg" min="30" max="300" step="0.1" inputmode="decimal"></label>
+          <label>Body<select data-me="sex"><option value="">rather not say</option><option value="m">man</option><option value="f">woman</option></select></label>
+          <label>Goal<select data-me="goal"><option value="lose">lose weight</option><option value="keep">stay in shape</option><option value="gain">build muscle</option></select></label>
+          <label>Steps a day<input type="number" data-me="steps" min="1000" max="50000" step="500" inputmode="numeric"></label>
+          <label>I eat<select data-me="diet"><option value="all">everything</option><option value="vegetarian">vegetarian</option><option value="vegan">vegan</option></select></label>
+          <label>Never give me<input type="text" data-me="avoid" maxlength="200" placeholder="nuts, milk…" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <label class="lr-opt" for="ccCare"><input type="checkbox" id="ccCare" data-me="care"><i class="switch"></i><span>I'm pregnant, ill, or had trouble with eating</span></label>
+        <label class="lr-opt" for="ccNudge"><input type="checkbox" id="ccNudge" data-me="nudge"><i class="switch"></i><span>Remind me: lunch, a walk, my day</span></label>
+        <label class="lr-opt" for="ccPhone"><input type="checkbox" id="ccPhone" data-me="phone"><i class="switch"></i><span>On my phone too, through Telegram</span></label>
+        <small id="ccWhy"></small>
+      </section>
+    </div>
+    <p class="err" id="ccErr"></p>
+    <div class="lr-foot"><button class="vid-forget" id="ccWipe" type="button">Forget everything</button><small>Estimates, not medical advice. With an allergy, always read the label.</small><button class="vbtn" id="ccClose" type="button">Close</button></div>
   </div>
 </div>
 

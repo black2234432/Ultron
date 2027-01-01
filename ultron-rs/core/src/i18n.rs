@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 static FR_WORDS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(le|la|les|un|une|des|du|mets|mettre|ouvre|ouvrir|lance|minuteur|rappelle|ajoute|cherche|recherche|souviens|retiens|verrouille|bonjour|bonsoir|salut|merci|quoi|est-ce|c'est|qu'est|pour|moi|toi|dans|avec|quel|quelle|comment|pourquoi|aujourd'hui|demain|météo|heure|objectif|tâche|s'il|stp|svp|je|tu|nous|vous|mon|ma|mes|joue|jouer|ferme|fermer|quitte|quitter|chanson|chansons|musique|suivant|suivante|titre|morceau|baisse|monte|coupe|reprends|passe|sourdine|capture|ordinateur|ordi|plus|moins|fort)\b",
+        r"(?i)\b(le|la|les|un|une|des|du|mets|mettre|ouvre|ouvrir|lance|minuteur|rappelle|ajoute|cherche|recherche|souviens|retiens|verrouille|bonjour|bonsoir|salut|merci|quoi|est-ce|c'est|qu'est|pour|moi|toi|dans|avec|quel|quelle|comment|pourquoi|aujourd'hui|demain|météo|heure|objectif|tâche|s'il|stp|svp|je|tu|nous|vous|mon|ma|mes|joue|jouer|ferme|fermer|quitte|quitter|chanson|chansons|musique|suivant|suivante|titre|morceau|baisse|monte|coupe|reprends|passe|sourdine|capture|ordinateur|ordi|plus|moins|fort|j['’]ai|pas|faim|repas|bilan|manger|combien)\b",
     )
     .unwrap()
 });

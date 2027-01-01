@@ -765,6 +765,32 @@ The page fits round and square watches. It has a box to speak or type in, and bu
 - **The PC's address can change** when your router restarts. If the watch stops finding Ultron, compare it with the address shown by **Add a watch** and correct it in the shortcut or bookmark, or have your router always give this PC the same address.
 - There is no Ultron app in the App Store: an app for the Apple Watch needs Apple's own language and a paid Apple developer account.
 
+## Your coach: steps, calories and meals
+
+Ultron counts your steps and calories, keeps a diary of what you eat, and proposes meals that fit the rest of your day. Open the window with the **heart** at the top, and fill in **About you** first (age, height, weight, goal, what you never eat).
+
+| Say or type (PC, phone or watch) | What happens |
+|---|---|
+| "I ate 2 eggs and a slice of bread" / "j'ai mangé un tajine de poulet et du pain" | Noted, with its calories and what is left today |
+| "what should I eat?" / "qu'est-ce que je peux manger ce soir ?" · "something else" · "I ate it" | A meal for this hour, in the right amounts |
+| "plan my meals" / "fais-moi un menu" | Breakfast, lunch, snack and dinner |
+| "how many steps have I done?" · "how is my day going?" / "mon bilan" · "how was my week?" | Steps, calories burned and eaten, protein, water |
+| "I walked 6,000 steps" · "I ran for 30 minutes" · "I weigh 77 kg" · "I drank a glass of water" | Noted |
+| "a quiche is 410 calories" | He remembers a food he didn't know |
+| "give me a workout" / "propose-moi une séance de sport" | 20 minutes without equipment, another one each day |
+| "my step goal is 9000" · "undo my last meal" | Changes the goal; takes back the last meal |
+| "am I eating enough protein?" | Answered by the AI on this PC, from your own numbers |
+
+**Steps and calories from your watch**
+- **Apple Watch:** on the iPhone, open the page you got when you [added the watch](#your-watch-apple-watch-galaxy-watch-and-any-other) (or add it again). Under **Your steps and calories** it shows a second shortcut, **My health**, which reads the Health app and sends today's numbers to your PC. An automation can run it each time you open an app. An iPhone that is locked doesn't give Health data, and both must be on your Wi-Fi.
+- **Galaxy Watch, other Wear OS and the rest:** there is no automatic way yet. Say or type your steps ("I walked 6,000 steps"), on the watch page too. An app that can send a web request can post `steps` and `active` to `http://<address>/health/<key>`.
+
+**How he counts.** Calories at rest: the Mifflin-St Jeor formula. Moving: what your watch measured, or else your steps and sports. Foods: a list of about 120 usual ones, Moroccan dishes included, with rounded values: a home dish can differ by a third. To lose weight he takes at most 15% (500 calories) off, and never goes under what your body needs at rest. Under 18, if you are light for your height, or if you tick the box for pregnancy, illness or trouble with eating, he makes no diet.
+
+**These are estimates, not medical advice.** With an allergy, always read the label: he only knows the usual ingredients.
+
+**Private:** everything is in `data\coach.db` on your PC, and **Forget everything** empties it. His answers about you are kept from ChatGPT, Claude and Grok, and only the AI on your PC (or your own linked PC) reads your numbers. Two things leave the PC only if you choose: what you write to him in Telegram passes through Telegram, and so do his reminders if you switch on **On my phone too**. What the watch sends at home isn't encrypted. A message he doesn't recognise as food or health is ordinary chat, answered by the AI you chose.
+
 ## Google Calendar
 
 **Connect it once** (about 10 minutes, free). Click **Google · connect** on the Calendar card: the window has an **Open** button for each step.
