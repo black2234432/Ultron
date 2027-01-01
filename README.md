@@ -857,3 +857,13 @@ Ultron is written in Rust: one `ultron.exe`, no Python to install. The dashboard
 - **Run the tests:** in `ultron-rs`, `cargo test --workspace` (GitHub runs them on Windows, Mac and Linux on every push)
 
 See [`PLAN.md`](PLAN.md) for the full design.
+
+## Licence
+
+Ultron's own code is under the [MIT licence](LICENSE): anyone may use, change, share and sell it, as long as the licence text stays with it.
+
+Other people's work keeps its own licence:
+
+- **eSpeak NG**, which turns text into sounds for his voice, is built into the program and is under the [GPL 3.0 or later](https://github.com/espeak-ng/espeak-ng/blob/master/COPYING). Whoever shares the finished program (`ultron.exe`, the installer, the Mac and Linux packages) must follow the GPL for it, which includes offering the source code.
+- **The AI models, voices and 3D models** he downloads belong to their makers. Those with a licence table above say which one they use.
+- **The avatars' shapes** come from Open Bot Avatar: [its licence](docs/licenses/open-bot-avatar.txt).
