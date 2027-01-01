@@ -781,6 +781,8 @@ Ultron counts your steps and calories, keeps a diary of what you eat, and propos
 | "my step goal is 9000" · "undo my last meal" | Changes the goal; takes back the last meal |
 | "am I eating enough protein?" | Answered by the AI on this PC, from your own numbers |
 
+![The Coach window, with sample numbers](docs/screenshots/coach.png)
+
 **Steps and calories from your watch**
 - **Apple Watch:** on the iPhone, open the page you got when you [added the watch](#your-watch-apple-watch-galaxy-watch-and-any-other) (or add it again). Under **Your steps and calories** it shows a second shortcut, **My health**, which reads the Health app and sends today's numbers to your PC. An automation can run it each time you open an app. An iPhone that is locked doesn't give Health data, and both must be on your Wi-Fi.
 - **Galaxy Watch, other Wear OS and the rest:** there is no automatic way yet. Say or type your steps ("I walked 6,000 steps"), on the watch page too. An app that can send a web request can post `steps` and `active` to `http://<address>/health/<key>`.
